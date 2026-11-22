@@ -290,7 +290,7 @@ function lowDraw(list) {
   lowLights(cam);
   lowScenery(r, LOW.eye[0], -LOW.eye[1]);
   perfAdd('walls', t); t = performance.now();
-  if (list.length) { GL3D.scene.fog = LOW.fog; r.render(GL3D.scene, cam); GL3D.scene.fog = null; }
+  if (list.length) { GL3D.scene.fog = gl3DHaze(0, 1, LOW.fog.near, LOW.fog.far); r.render(GL3D.scene, cam); GL3D.scene.fog = null; } // the haze by depth from the eye, as the ground
   lowLightsBack();
   perfAdd('gl3d', t); PERF.gl3d = list.length;
   return true;

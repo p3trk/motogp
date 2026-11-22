@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.28.1 (2026-11-22)
+- Fix: the 3D bikes now fade into the haze with the track. In the tilted cameras, opponents far ahead were drawn sharp where the track under them had already faded into the haze.
+- Bug workflow: writing "bug: <description>" reproduces the bug with a failing test first, then plans and fixes it (.claude/skills/bug).
+- Tests: unit tests for the bikes' haze (gl3DHaze, gl3DMaterial and a reproduction of the bug).
+
 ## v1.28.0 (2026-11-20)
 - New camera Chase (GDD 11o phase 6): a low follow shot about 4.5 m behind the bike and 1.6 m up, drawn in real 3D. The horizon stays level and the bike leans in the view; the camera follows the bike's heading with a short delay, so corners show a little of the bike's side. Above 200 km/h it drops back and the view widens.
 - Walls, boards, trees, stands, the Wing and the paddock stand up at eye height, lit by the same sun, with a blue sky in Chase and a soft shadow under each bike.

@@ -32,3 +32,8 @@
 - Before merging a feature branch into `dev`: `npm run test:unit` (about 15 s, no browser) must pass. The browser tests are not required.
 - Release: the full suite `npm test` (unit + Playwright, about 5 min) must pass on `dev` before `dev` is merged into `main`.
 - The tests need no `node_modules` link in a worktree: Node finds the main checkout's one from `.claude/worktrees/<name>`.
+
+# Bugs
+
+- When Petr writes **`bug: <description>`**, follow the `bug` skill (`.claude/skills/bug/SKILL.md`): reproduce the bug with a test
+  that fails first, then plan, fix, verify and merge the fix branch (`fix/<slug>`) into `dev`.

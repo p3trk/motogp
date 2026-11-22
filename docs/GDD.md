@@ -1239,7 +1239,7 @@ Asked by Petr (2026-11-19): the track should be 3D, with trees and other objects
 2. Keep Classic and Top-down as 2D? **Yes, as fallback and for phones that cannot run it.**
 3. Real brand names on boards? **No, fictional only, as for the teams.**
 
-## 11q. Camera edit and own cameras (proposed, version set at Release)
+## 11q. Camera edit and own cameras (approved 2026-11-23, questions as recommended; version set at Release)
 
 Asked by Petr (2026-11-23): "adjust position of camera by controls and allow to save new camera in a game". Today a camera is changed only with the sliders of the pause-menu Camera tuning panel (§11a), and each camera has one set of values. This adds (1) **Camera edit**, moving the camera with keys while looking at the game, and (2) **own cameras**, saved under a name and picked like the built-in ones.
 

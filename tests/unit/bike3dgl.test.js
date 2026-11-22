@@ -251,3 +251,33 @@ test('gl3DBikeFrame: in the Chase frame (y turned round) at real size, the lean 
   assert.ok(Math.abs(Math.hypot(...f.X) - 1) < 1e-9, 'real size');
   assert.ok(f.Z[1] < 0, 'leaning right (positive lean) moves the top to the bike\'s right: -y in the Chase frame');
 });
+test('gl3DDraw: bug, a bike far ahead in the haze fades like the ground under it (no sharp bikes where the track is hazed)', () => {
+  const { G, b } = tiltedRider();
+  G.GL3D.scene = new G.THREE.Scene(); G.gl3DAddLights(G.GL3D.scene);
+  // the bike far ahead on the straight, where its road point is in the haze band (the far 22 % of the ground canvas)
+  const hs = G.T.corners.find(c => c.name === 'Hangar Straight');
+  let row = -1;
+  for (let d = 100; d < 900 && !(row > 0.02 * G.RH && row < 0.15 * G.RH); d += 2) {
+    placeAt(G, b, hs.s + 100 + d, 0); row = G.worldToCanvas(b.x, b.y)[1];
+  }
+  assert.ok(row > 0.02 * G.RH && row < 0.15 * G.RH, `sanity: bike in the haze band, canvas row ${row} of ${G.RH}`);
+  const groundHaze = 1 - row / (0.22 * G.RH); // drawWorldLayer: the haze over the top 22 % of the ground, 1 at the far edge
+  const seen = [];
+  const stub = { setPixelRatio() {}, setSize() {}, clear() {}, render(s) { if (s === G.GL3D.scene) seen.push(s.fog && { colour: s.fog.color.getHex(), near: s.fog.near, far: s.fog.far }); } };
+  Object.assign(G.GL3D, { ok: true, renderer: stub, canvas: {}, cam: { projectionMatrix: { set() {} }, matrixWorldInverse: { identity() {} } } });
+  G.gl3DDraw([b]);
+  assert.equal(seen.length, 1, 'the bikes were drawn');
+  const fog = seen[0];
+  assert.ok(fog, 'the bikes are drawn with the haze');
+  assert.equal(fog.colour, 0xc9d8de, 'the haze colour of the ground');
+  // the haze depth of the bike (by distance along the ground, as the walls): its material's shader and its place
+  const body = G.gl3DMesh(b).find(m => m.userData.role === 'body'), sh = { uniforms: {}, vertexShader: 'void main() {\n#include <fog_vertex>\n}' };
+  assert.equal(typeof body.material.onBeforeCompile, 'function', 'the bike material has the ground-distance haze');
+  body.material.onBeforeCompile(sh);
+  assert.match(sh.vertexShader, /vFogDepth = -\(mvPosition\.y \* fogCa \+ mvPosition\.z \* fogSa\) \* fogSa/);
+  const ca = sh.uniforms.fogCa.value, sa = sh.uniforms.fogSa.value, e = body.matrixWorld.elements;
+  near(ca, Math.cos(G.tiltA()), 1e-9); near(sa, Math.sin(G.tiltA()), 1e-9);
+  const depth = -(e[13] * ca + e[14] * sa) * sa, haze = G.clamp((depth - fog.near) / (fog.far - fog.near), 0, 1);
+  near(haze, groundHaze, 0.05, 'the bike is as hazed as the ground under it');
+  G.GL3D.ok = false;
+});

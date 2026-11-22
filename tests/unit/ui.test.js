@@ -67,6 +67,26 @@ test('fuelWarn: phone fuel messages at 3 laps and 1 lap left, once each', () => 
   b.fuel = 20; G.fuelWarn(b); assert.equal(b.fuelWarned.three, false, 'reset after a restart');
 });
 
+test('drawHUD: bug, fuel laps left jumps at the end of lap 1 instead of following the real use', () => {
+  // the rider burns about 1.5 L a lap, half as much again as the 1.0 L the game assumes at the start
+  const { G, W, b, T } = play('sprint', undefined, { fuelPct: 0.5 }); b.autopilot = true;
+  const lapsLeft = () => { const c = rec(G); G.drawHUD(1 / 60); const t = texts(c).find(x => x.startsWith('≈ ')); return Number.parseFloat(t.slice(2)); };
+  const f0 = b.fuel; let d0 = null, before = null, after = null;
+  const sample = () => { const real = b.fuel / ((f0 - b.fuel) / ((b.dist - d0) / T.L)); return [lapsLeft(), real]; };
+  for (let k = 0; k < 120 * 400 && after === null; k++) {
+    const pd = b.dist; G.simStep(1 / 120);
+    if (W.phase === 'run') {
+      if (d0 === null) d0 = pd;
+      b.fuel -= 0.5 * (b.dist - pd) / T.L;
+    }
+    if (b.lap === 0 && before === null && b.s > 0.9 * T.L && b.s < 0.95 * T.L && b.dist - d0 > T.L / 2) before = sample();
+    if (b.lap === 1 && b.s > 0.1 * T.L) after = sample();
+  }
+  assert.ok(before && after, 'lap 1 completed');
+  near(before[0], before[1], before[1] * 0.12, 'laps left before the line, shown vs real');
+  near(after[0], after[1], after[1] * 0.12, 'laps left after the line, shown vs real');
+});
+
 // --- HUD drawing -----------------------------------------------------------
 test('drawPhoneDash: speed, gear, lean and slide on the phone dashboard', () => {
   const { G, b } = play('practice', { width: 844, height: 390 });

@@ -161,9 +161,10 @@ function wallPosts(list, mat) {
 // edge fades as a whole, so nothing needs cutting at the horizon line (GDD 11o phase 5: open sky, no bar). The frame
 // is the camera's (gl3DPlanePoint): ground row v and height z sit at y = v cos a - z sin a, z = v sin a + z cos a, so
 // v = y cos a + z sin a, and the haze depth is -v sin a, as for the 2D haze over the ground canvas
-function walls3DFog(mat) {
+// U: the uniforms (the walls' by default; the 3D bikes have their own, gl3DHaze)
+function walls3DFog(mat, U = WALLS3D.fogU) {
   mat.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, WALLS3D.fogU);
+    Object.assign(sh.uniforms, U);
     sh.vertexShader = 'uniform float fogCa; uniform float fogSa;\n' + sh.vertexShader.replace('#include <fog_vertex>',
       '#ifdef USE_FOG\n  vFogDepth = -(mvPosition.y * fogCa + mvPosition.z * fogSa) * fogSa;\n#endif');
   };

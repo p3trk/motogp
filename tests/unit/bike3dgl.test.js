@@ -281,3 +281,19 @@ test('gl3DDraw: bug, a bike far ahead in the haze fades like the ground under it
   near(haze, groundHaze, 0.05, 'the bike is as hazed as the ground under it');
   G.GL3D.ok = false;
 });
+test('gl3DHaze: one fog in the haze colour, its range and the depth direction set for the frame', () => {
+  const { G } = load();
+  const f = G.gl3DHaze(0.6, 0.8, 100, 200);
+  assert.equal(f.color.getHex(), 0xc9d8de); assert.equal(f.near, 100); assert.equal(f.far, 200);
+  assert.equal(G.GL3D.fogU.fogCa.value, 0.6); assert.equal(G.GL3D.fogU.fogSa.value, 0.8);
+  assert.equal(G.gl3DHaze(0, 1, 240, 600), f, 'the same fog, made once');
+  assert.equal(f.near, 240); assert.equal(G.GL3D.fogU.fogCa.value, 0); assert.equal(G.GL3D.fogU.fogSa.value, 1);
+});
+test('gl3DMaterial: every bike material takes the haze from the bikes\' own uniforms', () => {
+  const { G } = load();
+  for (const role of ['body', 'tyre']) {
+    const m = G.gl3DMaterial(role, 0xff0000), sh = { uniforms: {}, vertexShader: 'void main() {\n#include <fog_vertex>\n}' };
+    m.onBeforeCompile(sh);
+    assert.equal(sh.uniforms.fogCa, G.GL3D.fogU.fogCa, role); assert.notEqual(sh.uniforms.fogCa, G.WALLS3D.fogU.fogCa, role);
+  }
+});

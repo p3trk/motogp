@@ -7432,7 +7432,7 @@ function drawParticles(vis) {
 // The 3D camera uses the same projection as worldToScreen (CSS perspective(P) rotateX(a)), so a bike lands where the
 // road under it is. The bikes are composited after the road warp and the speed blur, as the 2D bikes are seen.
 // If WebGL or three.js is missing, or the view is not tilted, the 2D sprites are drawn as before.
-const GL3D = { ok: null, canvas: null, renderer: null, scene: null, cam: null, meshes: new Map(), geo: null }; // meshes: bike -> its role meshes
+const GL3D = { ok: null, canvas: null, renderer: null, scene: null, cam: null, meshes: new Map(), geo: null, fog: null, fogU: { fogCa: { value: 0 }, fogSa: { value: 1 } } }; // meshes: bike -> its role meshes
 function gl3DInit() {
   if (GL3D.ok !== null) return GL3D.ok;
   GL3D.ok = false;
@@ -7572,9 +7572,17 @@ const GL3D_FINISH = {
   helmet: { specular: 0xaaaaaa, shininess: 90 }, trim: { specular: 0xaaaaaa, shininess: 90 },
   visor: { specular: 0xffffff, shininess: 140 }, suit: { specular: 0x222222, shininess: 30 }, stripe: { specular: 0x222222, shininess: 30 }
 };
+// a bike material, with the haze by distance along the ground like the walls (walls3DFog, gl3DHaze)
 function gl3DMaterial(role, colour) {
   const opts = { color: new THREE.Color(colour), side: THREE.DoubleSide }, finish = GL3D_FINISH[role];
-  return finish ? new THREE.MeshPhongMaterial(Object.assign(opts, finish)) : new THREE.MeshLambertMaterial(opts);
+  return walls3DFog(finish ? new THREE.MeshPhongMaterial(Object.assign(opts, finish)) : new THREE.MeshLambertMaterial(opts), GL3D.fogU);
+}
+// the bikes' haze for this frame: the haze colour of the ground, from near to far (haze depth), the depth taken along
+// the ground (ca, sa: cos and sin of the tilt, as walls3DPlace) or from the eye (ca 0, sa 1: Chase); returns the fog
+function gl3DHaze(ca, sa, near, far) {
+  if (!GL3D.fog) { GL3D.fog = new THREE.Fog(0xc9d8de, near, far); }
+  GL3D.fog.near = near; GL3D.fog.far = far; GL3D.fogU.fogCa.value = ca; GL3D.fogU.fogSa.value = sa;
+  return GL3D.fog;
 }
 function gl3DMesh(b) { // one mesh per role for each bike, kept for that bike; team colours set here. Only the player's bike has a rider
   if (GL3D.meshes.has(b)) return GL3D.meshes.get(b);
@@ -7585,7 +7593,7 @@ function gl3DMesh(b) { // one mesh per role for each bike, kept for that bike; t
     GL3D.scene.add(mesh); return mesh;
   });
   // the tail light: a small box at the back of the bike, lit red while braking (gl3DDraw)
-  const lightMat = new THREE.MeshLambertMaterial({ color: 0x5a0d0a, emissive: 0x000000 });
+  const lightMat = walls3DFog(new THREE.MeshLambertMaterial({ color: 0x5a0d0a, emissive: 0x000000 }), GL3D.fogU);
   const light = new THREE.Mesh(gl3DLightGeometry(), lightMat);
   light.userData.role = 'light'; light.frustumCulled = false; light.matrixAutoUpdate = false;
   GL3D.scene.add(light); list.push(light);
@@ -7671,7 +7679,11 @@ function gl3DDraw(list) {
   for (const b of list) { gl3DPlaceBike(b); }
   GL3D.renderer.clear();
   if (ground) { ground3DRender(); }
-  if (list.length) { GL3D.renderer.render(GL3D.scene, GL3D.cam); }
+  if (list.length) { // in the haze of the ground's far 22 % (drawWorldLayer, walls3DPlace), so no bike stays sharp where the track has faded
+    const a = tiltA(), sa = Math.sin(a);
+    GL3D.scene.fog = gl3DHaze(Math.cos(a), sa, 0.78 * RH * sa, RH * sa);
+    GL3D.renderer.render(GL3D.scene, GL3D.cam); GL3D.scene.fog = null;
+  }
   perfAdd('gl3d', t); PERF.gl3d = list.length;
   return true;
 }
@@ -8002,9 +8014,10 @@ function wallPosts(list, mat) {
 // edge fades as a whole, so nothing needs cutting at the horizon line (GDD 11o phase 5: open sky, no bar). The frame
 // is the camera's (gl3DPlanePoint): ground row v and height z sit at y = v cos a - z sin a, z = v sin a + z cos a, so
 // v = y cos a + z sin a, and the haze depth is -v sin a, as for the 2D haze over the ground canvas
-function walls3DFog(mat) {
+// U: the uniforms (the walls' by default; the 3D bikes have their own, gl3DHaze)
+function walls3DFog(mat, U = WALLS3D.fogU) {
   mat.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, WALLS3D.fogU);
+    Object.assign(sh.uniforms, U);
     sh.vertexShader = 'uniform float fogCa; uniform float fogSa;\n' + sh.vertexShader.replace('#include <fog_vertex>',
       '#ifdef USE_FOG\n  vFogDepth = -(mvPosition.y * fogCa + mvPosition.z * fogSa) * fogSa;\n#endif');
   };
@@ -8921,7 +8934,7 @@ function lowDraw(list) {
   lowLights(cam);
   lowScenery(r, LOW.eye[0], -LOW.eye[1]);
   perfAdd('walls', t); t = performance.now();
-  if (list.length) { GL3D.scene.fog = LOW.fog; r.render(GL3D.scene, cam); GL3D.scene.fog = null; }
+  if (list.length) { GL3D.scene.fog = gl3DHaze(0, 1, LOW.fog.near, LOW.fog.far); r.render(GL3D.scene, cam); GL3D.scene.fog = null; } // the haze by depth from the eye, as the ground
   lowLightsBack();
   perfAdd('gl3d', t); PERF.gl3d = list.length;
   return true;

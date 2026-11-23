@@ -1239,6 +1239,58 @@ Asked by Petr (2026-11-19): the track should be 3D, with trees and other objects
 2. Keep Classic and Top-down as 2D? **Yes, as fallback and for phones that cannot run it.**
 3. Real brand names on boards? **No, fictional only, as for the teams.**
 
+## 11q. Camera edit and own cameras (approved 2026-11-23, questions as recommended; version set at Release)
+
+Asked by Petr (2026-11-23): "adjust position of camera by controls and allow to save new camera in a game". Today a camera is changed only with the sliders of the pause-menu Camera tuning panel (§11a), and each camera has one set of values. This adds (1) **Camera edit**, moving the camera with keys while looking at the game, and (2) **own cameras**, saved under a name and picked like the built-in ones.
+
+**1. Camera edit mode**
+- **How to enter:** in a session or a replay, with Behind, CLOSE, Chase or an own camera on: **V**, or the **Adjust camera** button in the Camera tuning panel of the pause menu. Not with Top-down (nothing to move).
+- **The game is frozen while editing**, as in the pause menu, but the menu is hidden so the whole screen shows the view. The keys that ride the bike (W A S D, arrows) move the camera instead, so they cannot be used for both at once. A small panel in the bottom left lists the keys and the current values; the top-centre message says **CAMERA EDIT · <camera name>**.
+- **Space** plays the game on autopilot while still editing (Space again freezes it), so the camera can be judged at speed and in corners. In a replay Space plays and pauses the replay, as now.
+- **Keys** (hold to keep moving; **Shift** = fine steps, a tenth of the step):
+
+| Key | Chase (real 3D camera) | Behind, CLOSE (tilted picture) |
+|---|---|---|
+| W / S or ↑ / ↓ | closer / further (Distance, 0.1 m) | shorter / longer camera distance (Camera distance, 0.05) |
+| R / F | up / down (Height, 0.1 m) | tilt more / less (Tilt, 1°) |
+| A / D or ← / → | slide left / right (**Side offset**, new, 0.1 m) | bike lower / higher on screen (Bike height, 1 %) |
+| T / G | look down more / less (Look down, 0.5°) | zoom in / out (Zoom maximum, 1 px/m) |
+| Z / X | narrower / wider view (Field of view, 1°) | narrower / wider ground (Ground width, 0.05) |
+
+  Each value stays inside the slider's range (§11a, §11o phase 6). Found while building: in Behind and CLOSE the Camera distance is the perspective of the tilted picture, not how near the bike is. A shorter distance makes the perspective stronger and moves the horizon down, and the bike gets slightly smaller. So the panel calls W/S "camera distance" there, and **T/G (zoom) makes the bike bigger**. In Chase W/S really moves the camera closer.
+  The other settings (lag, blur, quality, zoom base and so on) stay on the sliders.
+- **Enter: Save as new camera** (below). **Backspace: undo**, back to the values the camera had when edit mode started. **Esc or V: leave**, keeping the changes; the game goes back to the pause menu it came from, or straight back to riding if edit was entered with V while riding.
+- Changes are applied to the camera being edited and saved as its values (so editing Behind and saving it as a new camera also leaves Behind changed until its Reset to defaults), the same as moving its sliders (a built-in camera's Reset to defaults still brings it back).
+- **New setting, Chase only: Side offset** (−2 to +2 m, default 0): moves the camera sideways from straight behind the bike, for a shot from beside the rear wheel. It is also added to the Chase sliders.
+- Phones: no keyboard, so no edit mode; the sliders stay (own cameras still work, below).
+
+**2. Own cameras**
+- **Save as new camera** (Enter in edit mode, or a button in the Camera tuning panel) saves the current camera's values under a name. The game asks for the name in a small box (up to 14 characters, default "My camera 1", "My camera 2" and so on). Same name as an own camera already there: it asks to replace it.
+- An own camera is a copy of the camera it was made from (its **base**: Behind, CLOSE or Chase) with its own values. It is drawn exactly like its base.
+- **Where it appears:** in the C order after the built-in cameras and before Top-down (Behind → CLOSE → Chase → own cameras in the order made → Top-down), in the Camera option of the start screen and in the replay Camera button. The C message shows its name.
+- **Tuning an own camera:** the pause-menu panel is titled "Camera tuning (<name>)" and shows its base's sliders, plus **Rename** and **Delete**. Instead of Reset to defaults it has **Reset to saved**, back to the values it had when last saved with Enter or Save. Changes on the sliders or in edit mode are kept as you go, like the built-in cameras.
+- **Up to 6 own cameras.** At 6, Save as new camera asks which one to replace.
+- **Saved in the browser:** `localStorage` key `sgp_cams_own`, a list of `{ id, name, base, values, saved }` (saved: the values at the last save, for Reset to saved); values in the same display units as the base's sliders. Unknown fields are dropped and values clamped on load, as for the built-in cameras. If the start-screen option points to an own camera that is gone (deleted, other browser), the game starts with Behind.
+- An own camera with base Chase is skipped where Chase is not offered (Classic graphics, phones), as Chase itself.
+- Recordings and replays do not store the camera (as now).
+
+**Implementation sketch**
+- `CAM.mode` stays the base (`behind`, `close`, `low`), so the drawing code does not change; a new `CAM.own` holds the own camera in use (or null). The tilted values move from the fixed `CAM_VAL.behind / close` to a store keyed by camera id (built-in ids and own ids), so `camLoad`, `camSet` and `camSave` work for own cameras too; Chase's `LOW_VAL` gets the same load/save by id.
+- `CAM_ORDER` becomes a function: the built-in order with the own cameras inserted before Top-down. `camCycle`, the start-screen option and the replay button use it; `UI.opts.cam` can hold an own id.
+- Code: `src/camown.js` (own cameras, edit mode), loaded before `ui.js`. Edit mode: `CAMED = { on, from, start }`, a key map from key to `{ setting, step }` per base, applied each frame from `Input.k` (held keys, `dt`-scaled so a held key moves at a steady rate). The game loop already freezes on `W.paused`; edit mode keeps it paused and hides the menu. Space runs the frames with the player on autopilot.
+- Chase: `lowEye` adds the side offset along the bike's right.
+
+**Tests (§13b)**
+- Unit tests for each new or changed function: the key map per base (each key moves its setting by one step, Shift by a tenth, held for 1 s at the stated rate, never past the range); undo; save, rename, delete, replace and reset to saved of own cameras, with the `localStorage` round trip, bad saved data and the 6-camera limit; the C order with own cameras and a Chase-based one skipped where Chase is not offered; the side offset moving the Chase eye sideways and nothing else.
+- New browser test `tests/camera_edit.test.js`: V enters edit mode, W moves the camera closer on screen, Enter saves a named camera, C reaches it, a reload keeps it, Delete removes it.
+
+**Questions**
+1. Edit with the game frozen (Space to play on autopilot), not while riding yourself? **Recommended: yes.** The riding keys are needed to move the camera; a second key set while riding (for example I J K L) would be hard to use at speed.
+2. Keys as in the table (W/S closer-further, R/F up-down, A/D sideways, T/G look, Z/X field of view)? **Recommended: yes.**
+3. Add Side offset to Chase? **Recommended: yes**, it is the one position move Chase lacks today. Behind and CLOSE get no side offset (their picture is built around the bike in the middle).
+4. Own cameras live in this browser only, with no export to a file? **Recommended: yes for now**; export and import can follow later like the session files.
+5. Limit 6 own cameras? **Recommended: yes**, so C does not get long.
+
 ## 12. Track and graphics
 
 - Centreline from the TUMFTM racetrack-database (LGPL-3.0), resampled every ~2 m (5 888 m, 2 944 points); start line at the real finish line.

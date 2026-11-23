@@ -509,9 +509,11 @@ const Sound = {
 const Input = { k: {} };
 const GAME_KEYS = new Set(['KeyR', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyO', 'KeyL', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
 window.addEventListener('keydown', e => {
+  if (UI.ownDlgOpen()) return; // the name box of an own camera has the keys (GDD 11q)
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') && !(UI.state === 'replay' && (e.target.id === 'rPos' || e.code === 'Escape' || e.code === 'Space'))) return;
   if (GAME_KEYS.has(e.code) && UI.state === 'play') e.preventDefault();
   Input.k[e.code] = true;
+  if (camEdKeydown(e)) return; // V and Camera edit (GDD 11q)
   if (e.repeat) return;
   const b = W.player;
   if (UI.state === 'play' && b && !W.paused) {
@@ -534,19 +536,20 @@ window.addEventListener('keydown', e => {
   if (PERF.on && e.code === 'Digit8') perfRows();
   if (PERF.on && e.code === 'Digit9') perfNo3D();
 });
-// C and the replay Camera button: Behind -> CLOSE -> Top-down -> Behind; also sets the start-screen option (GDD 11a)
+// C and the replay Camera button: Behind -> CLOSE -> Chase -> own cameras -> Top-down -> Behind; also sets the
+// start-screen option (GDD 11a, 11q)
 function camCycle() {
-  let m = CAM.mode;
-  do { m = CAM_ORDER[(CAM_ORDER.indexOf(m) + 1) % CAM_ORDER.length]; } while (m === 'low' && !lowAvail()); // Chase is skipped where it cannot be used (GDD 11o phase 6)
+  const order = camOrder(); let m = order.includes(CAM.id) ? CAM.id : CAM.mode;
+  do { m = order[(order.indexOf(m) + 1) % order.length]; } while (camBase(m) === 'low' && !lowAvail()); // Chase and own cameras made from it are skipped where Chase cannot be used (GDD 11o phase 6)
   setCamMode(m);
-  UI.opts.cam = CAM.mode; UI.sync();
-  if (UI.state === 'play' && W.paused) UI.camIn(camTuned());
-  HUD.msg('CAMERA', CAM_NAME[CAM.mode], '#4cc3ff', 1.2);
+  UI.opts.cam = CAM.id; UI.sync();
+  if (UI.state === 'play' && W.paused && !CAMED.on) UI.camIn(camTuned());
+  HUD.msg('CAMERA', camName(CAM.id), '#4cc3ff', 1.2);
 }
 window.addEventListener('keyup', e => { Input.k[e.code] = false; });
 // iPhone pinch gestures zoom the page; the game never needs them (GDD 3a)
 for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, e => e.preventDefault());
-window.addEventListener('blur', () => { Input.k = {}; TouchCtl.reset(); if (UI.state === 'play' && !W.paused) UI.togglePause(); });
+window.addEventListener('blur', () => { Input.k = {}; TouchCtl.reset(); if (CAMED.on) { if (CAMED.run) camEdRun(); } else if (UI.state === 'play' && !W.paused) UI.togglePause(); }); // Camera edit: playing on autopilot freezes again (GDD 11q)
 
 // ---------------------------------------------------------------------------
 // Menus / flow
@@ -620,7 +623,7 @@ const $ = id => document.getElementById(id);
 const UI = {
   state: 'menu', opts: { mode: 'sprint', trans: 'manual', controls: 'auto', side: 'brk', tilt: 'low', aids: 'on', ai: 'pro', cam: 'behind', guide: 'on', blur: 'on', fx: 'on', gfx: '3d', train: 'on', trainS: -1, trainV: -1, fuel: 100, grid: 'mid', name: 'Petr', num: 25, team: 2 },
   init() {
-    try { const s = JSON.parse(localStorage.getItem('sgp_opts') || 'null'); if (s) { if (!CAM_ORDER.includes(s.cam)) { delete s.cam; } if (!s.trainDef) { delete s.train; } Object.assign(this.opts, s); } this.opts.trainDef = 1; } catch { /* saved options unreadable or storage blocked: the defaults are used */ }
+    try { const s = JSON.parse(localStorage.getItem('sgp_opts') || 'null'); if (s) { if (!camOrder().includes(s.cam)) { delete s.cam; } if (!s.trainDef) { delete s.train; } Object.assign(this.opts, s); } this.opts.trainDef = 1; } catch { /* saved options unreadable or storage blocked: the defaults are used */ }
     const sel = $('optTeam'); TEAMS.forEach((t, k) => { const o = document.createElement('option'); o.value = k; o.textContent = t.name; sel.appendChild(o); });
     document.querySelectorAll('.mode').forEach(m => m.addEventListener('click', () => { this.opts.mode = m.dataset.mode; this.sync(); }));
     for (const [id, key] of [['optTrans', 'trans'], ['optAids', 'aids'], ['optAI', 'ai'], ['optCam', 'cam'], ['optGuide', 'guide'], ['optBlur', 'blur'], ['optFx', 'fx'], ['optGfx', 'gfx'], ['optTrain', 'train'], ['optCtl', 'controls'], ['optSide', 'side'], ['optTilt', 'tilt']]) $(id).querySelectorAll('button').forEach(bt => bt.addEventListener('click', () => { this.opts[key] = bt.dataset.v; this.sync(); }));
@@ -671,8 +674,10 @@ const UI = {
   sync() {
     const o = this.opts;
     document.querySelectorAll('.mode').forEach(m => m.setAttribute('aria-pressed', String(m.dataset.mode === o.mode)));
+    this.camOpts();
     for (const [id, key] of [['optTrans', 'trans'], ['optAids', 'aids'], ['optAI', 'ai'], ['optCam', 'cam'], ['optGuide', 'guide'], ['optBlur', 'blur'], ['optFx', 'fx'], ['optGfx', 'gfx'], ['optTrain', 'train'], ['optCtl', 'controls'], ['optSide', 'side'], ['optTilt', 'tilt']]) $(id).querySelectorAll('button').forEach(bt => bt.setAttribute('aria-pressed', String(bt.dataset.v === o[key])));
     const lowBtn = document.querySelector('#optCam [data-v="low"]'); if (lowBtn) lowBtn.hidden = !lowAvail(); // Chase only where it can be used (GDD 11o phase 6)
+    for (const bt of $('optCam').querySelectorAll('button')) if (bt.dataset.own) bt.hidden = camBase(bt.dataset.v) === 'low' && !lowAvail(); // and own cameras made from it (GDD 11q)
     $('optFuel').value = o.fuel; $('optGrid').value = o.grid; $('optTeam').value = o.team; $('optName').value = o.name; $('optNum').value = o.num;
     const laps = o.mode === 'gp' ? 20 : 10; const L = PHYS.tank * o.fuel / 100; const range = L / PHYS.lapFuel;
     $('optFuelV').textContent = L.toFixed(1) + ' L';
@@ -808,7 +813,7 @@ const UI = {
       return `<tr><td><button class="chip" data-act="ghost" data-id="${esc(m.id)}" aria-pressed="${on}">${on ? 'Ghost on' : 'Ghost'}</button>${syncBtn}</td><td><button class="chip" data-act="replay" data-id="${esc(m.id)}">Replay</button> <button class="chip" data-act="cmp" data-id="${esc(m.id)}" aria-pressed="${cmp}">${cmp ? '&#10003; Compare' : 'Compare'}</button></td><td>${sw(clamp(m.rider.team | 0, 0, TEAMS.length - 1))}#${m.rider.num | 0} ${esc(m.rider.name)}</td><td>${lbl[m.kind] || esc(m.mode)}${src[m.src] ? ' <span class="small">· ' + src[m.src] + '</span>' : ''}</td><td>${m.bestLap ? fmtTime(m.bestLap) : '–'}</td><td>${m.laps | 0}</td><td>${res}</td><td class="small">${new Date(m.date).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td><td><button class="chip" data-act="export" data-id="${esc(m.id)}">Export</button> <button class="chip" data-act="del" data-id="${esc(m.id)}">Delete</button></td></tr>`;
     }).join('') + '</tbody></table>';
   },
-  hideAll() { for (const id of ['menu', 'pause', 'results']) { $(id).hidden = true; } this.trainIn(false); this.camIn(false); this.syncIn(false); },
+  hideAll() { camEdClose(true); this.ownDlgClose(); for (const id of ['menu', 'pause', 'results']) { $(id).hidden = true; } this.trainIn(false); this.camIn(false); this.syncIn(false); },
   syncIn(show) { // "Sync ghosts to" in the practice pause menu, with 2 or more ghosts (GDD 11c, 11d)
     let P = $('pauseSync');
     if (!P && show) {
@@ -827,26 +832,97 @@ const UI = {
     if (pause) { P.appendChild(el); P.hidden = false; } else if (el.parentNode === P) { $('optGridWrap').before(el); P.hidden = true; }
     $('btnTrainGo').hidden = !pause;
   },
-  camIn(show) { // camera tuning panel in the pause menu (GDD 11a); built once, shown for the camera in use with its own sliders (Behind, CLOSE or Chase)
+  camIn(show) { // camera tuning panel in the pause menu (GDD 11a); built once, shown for the camera in use with its own sliders (Behind, CLOSE, Chase or an own camera, GDD 11q)
     let P = $('pauseCam');
     if (!P && show) {
       P = document.createElement('div'); P.id = 'pauseCam'; P.className = 'opts'; P.style.marginTop = '14px';
       const head = document.createElement('div'); head.className = 'opt'; head.style.gridColumn = '1/-1';
-      head.innerHTML = '<span class="lbl" id="camTitle">Camera tuning</span><span class="hint">The view behind this menu updates as you change a value. Each camera keeps its own values, saved in this browser. C switches the camera.</span>';
+      head.innerHTML = '<span class="lbl" id="camTitle">Camera tuning</span><span class="hint">The view behind this menu updates as you change a value. Each camera keeps its own values, saved in this browser. C switches the camera; V or Adjust camera moves it with the keys.</span>';
       P.appendChild(head);
-      const act = document.createElement('div'); act.style.gridColumn = '1/-1';
-      const rb = document.createElement('button'); rb.className = 'chip'; rb.textContent = 'Reset to defaults';
-      rb.addEventListener('click', () => { if (CAM.mode === 'low') { lowReset(); } else { camReset(); resize(); } if (W.paused) { CAM.init = false; } this.camSync(); }); // this camera only
-      act.appendChild(rb); P.appendChild(act);
+      const act = document.createElement('div'); act.style.cssText = 'grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px';
+      const chip = (id, label, fn) => { const bt = document.createElement('button'); bt.className = 'chip'; bt.id = id; bt.textContent = label; bt.addEventListener('click', fn); act.appendChild(bt); return bt; };
+      chip('camAdjust', 'Adjust camera', () => camEdOpen());
+      chip('camSaveNew', 'Save as new camera', () => this.ownDialog('save'));
+      chip('camRename', 'Rename', () => this.ownDialog('rename'));
+      const del = chip('camDelete', 'Delete', () => { // two clicks: Delete, then Sure?
+        if (!del.dataset.armed) { del.dataset.armed = '1'; del.textContent = 'Sure?'; return; }
+        const o = ownDelete(CAM.id); if (o) { setCamMode(o.base); this.opts.cam = CAM.id; this.sync(); HUD.msg('CAMERA DELETED', o.name, '#4cc3ff', 1.5); }
+        this.camSync();
+      });
+      chip('camReset', 'Reset to defaults', () => { if (CAM.mode === 'low') { lowReset(); } else { camReset(); resize(); } if (W.paused) { CAM.init = false; } this.camSync(); }); // this camera only; an own camera: back to its saved values
+      P.appendChild(act);
       let kind = null, rows = [];
       this.camSync = () => {
-        const low = CAM.mode === 'low';
+        const low = CAM.mode === 'low', own = !!ownGet(CAM.id);
         if (kind !== low) { for (const r of rows) { r.el.remove(); } rows = this.camRows(low); for (const r of rows) { act.before(r.el); } kind = low; }
-        $('camTitle').textContent = 'Camera tuning (' + CAM_NAME[low ? 'low' : TILT_CAM] + ')'; rows.forEach(r => r.refresh());
+        $('camTitle').textContent = 'Camera tuning (' + camName(CAM.id) + ')'; rows.forEach(r => r.refresh());
+        $('camAdjust').hidden = TouchCtl.on; $('camRename').hidden = !own; $('camDelete').hidden = !own;
+        delete $('camDelete').dataset.armed; $('camDelete').textContent = 'Delete';
+        $('camReset').textContent = own ? 'Reset to saved' : 'Reset to defaults';
       };
       $('pause').querySelector('.wrap').appendChild(P);
     }
     if (P) { P.hidden = !show; if (show) this.camSync(); }
+  },
+  camOpts() { // the own cameras on the start screen's Camera option, before Top-down (GDD 11q); rebuilt when the list changes
+    const box = $('optCam'), sig = OWN.list.map(o => o.id + ':' + o.name).join('|');
+    if (box.dataset.own === sig) { return false; }
+    box.dataset.own = sig;
+    for (const bt of box.querySelectorAll('button')) if (bt.dataset.own) bt.remove();
+    const top = box.querySelector('[data-v="chase"]');
+    for (const o of OWN.list) {
+      const bt = document.createElement('button'); bt.dataset.v = o.id; bt.dataset.own = '1'; bt.textContent = o.name;
+      bt.addEventListener('click', () => { this.opts.cam = o.id; this.sync(); });
+      top.before(bt);
+    }
+    return true;
+  },
+  camEdShow(on) { // the Camera edit panel, bottom left: the keys and the values of the camera in use (GDD 11q)
+    let P = $('camEd');
+    if (!P && on) { P = document.createElement('div'); P.id = 'camEd'; document.body.appendChild(P); }
+    if (!P) { return false; }
+    if (P.hidden !== !on) { P.hidden = !on; }
+    if (on) { const t = camEdLines().join('\n'); if (P.textContent !== t) { P.textContent = t; } }
+    return on;
+  },
+  ownDlgOpen() { const D = $('ownDlg'); return !!D && !D.hidden; },
+  ownDlgClose() { const D = $('ownDlg'); if (D) { D.hidden = true; } this.dlg = null; },
+  ownDialog(kind) { // the name box: 'save' saves the camera in use as an own camera, 'rename' renames the own camera in use (GDD 11q)
+    if (kind === 'rename' && !ownGet(CAM.id)) { return false; }
+    let D = $('ownDlg');
+    if (!D) {
+      D = document.createElement('div'); D.id = 'ownDlg'; D.hidden = true;
+      D.innerHTML = '<div class="box"><div class="lbl" id="ownTitle"></div><input id="ownName" maxlength="14" aria-label="Camera name"><select id="ownRepl" aria-label="Camera to replace"></select><div class="hint" id="ownMsg"></div><div class="row"><button class="chip" id="ownOk">Save</button><button class="chip" id="ownCancel">Cancel</button></div></div>';
+      document.body.appendChild(D);
+      $('ownOk').addEventListener('click', () => this.ownDialogOk());
+      $('ownCancel').addEventListener('click', () => this.ownDlgClose());
+      $('ownName').addEventListener('input', () => { if (this.dlg) { this.dlg.confirm = null; } $('ownMsg').textContent = ''; });
+      $('ownName').addEventListener('keydown', e => { if (e.code === 'Enter' || e.code === 'NumpadEnter') { e.preventDefault(); this.ownDialogOk(); } else if (e.code === 'Escape') { e.preventDefault(); this.ownDlgClose(); } });
+    }
+    const save = kind === 'save', full = save && OWN.list.length >= OWN_MAX, R = $('ownRepl');
+    this.dlg = { kind, confirm: null };
+    $('ownTitle').textContent = save ? 'Save as new camera' : 'Rename camera';
+    $('ownName').value = save ? ownNextName() : ownGet(CAM.id).name;
+    R.hidden = !full; R.innerHTML = full ? OWN.list.map(o => `<option value="${o.id}">Replace ${esc(o.name)}</option>`).join('') : '';
+    if (full) { R.value = OWN.list[0].id; }
+    $('ownMsg').textContent = full ? 'You have 6 own cameras: pick one to replace.' : '';
+    D.hidden = false; $('ownName').focus();
+    return true;
+  },
+  ownDialogOk() { // Save or Rename in the name box; a name another own camera has asks once more, then replaces it
+    const d = this.dlg; if (!d) { return null; }
+    const name = $('ownName').value, msg = $('ownMsg');
+    const full = d.kind === 'save' && OWN.list.length >= OWN_MAX;
+    const repl = d.confirm || (full ? $('ownRepl').value : null);
+    const res = d.kind === 'save' ? ownSaveAs(CAM.id, name, repl) : ownRename(CAM.id, name);
+    if (res.err === 'name') { msg.textContent = 'Type a name.'; return res; }
+    if (res.err === 'taken' && d.kind === 'save') { d.confirm = res.o.id; msg.textContent = `${res.o.name} exists. Press Save again to replace it.`; return res; }
+    if (res.err) { msg.textContent = 'Another camera has this name.'; return res; }
+    this.ownDlgClose();
+    if (d.kind === 'save') { setCamMode(res.id, true); HUD.msg('CAMERA SAVED', res.name, '#4cc3ff', 1.5); }
+    this.opts.cam = CAM.id; this.sync();
+    if (CAMED.on) { CAMED.start = Object.assign({}, camValues(CAM.id)); this.camEdShow(true); } else if (this.camSync) { this.camSync(); }
+    return res;
   },
   camRows(low) { // the sliders of the tuning panel: the tilted camera's (CAM_SET into TILT) or Chase's (LOW_SET, GDD 11o phase 6)
     const refresh = {};
@@ -971,6 +1047,7 @@ function frame(now) {
   // adaptive resolution: drop to 1x pixels if the machine can't keep up
   perfAvg = perfAvg * 0.97 + dt * 0.03; perfN++;
   adaptQuality();
+  camEdFrame(dt); // Camera edit (GDD 11q)
   if (UI.state === 'play' && !W.paused) {
     acc += dt; let n = 0;
     const ts = performance.now();
@@ -1014,5 +1091,5 @@ function boot() {
   requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
   setInterval(() => { if (UI.state === 'menu') { for (let k = 0; k < 4; k++) simStep(SUB); } }, 1000 / 30);
 }
-window.__sgp = { LOW, LOW_VAL, LOW_DEF, LOW_FIX, lowEye, lowAvail, lowOn, lowProjectPt, GL3D, gl3DDraw, gl3DOn, gl3DMesh, gl3DBikeFrame, gl3DPoseWeights, worldToScreen, gl3DPlanePoint, gl3DProjection, tiltP, Touch: TouchCtl, bikeStyleNames: () => BIKE_STYLES.map(st => st && st.name), setBikeStyleX: n => { BIKE_STYLE = n; for (const k in SPRITES) { delete SPRITES[k]; } }, bikeStyleCount: () => BIKE_STYLES.length - 1, bikeSpriteX: (t, n, v) => bikeSprite(t, n, v), tiltProjectX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } projectTilted(); return { VW, VH, RW, RH }; }, tiltProject3DX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } drawSky(mainCtx); const on = gl3DDraw([]); mainCtx.setTransform(1, 0, 0, 1, 0, 0); if (on) { mainCtx.drawImage(GL3D.canvas, 0, 0); } return { VW, VH, RW, RH, on }; }, ground3DOn, walls3DOn, wallKinds, WALLS3D, WALL_KIND, PERF, TILE_WALLS, SCN, TEAMS, EST, GROUND, SKY, SUN, SIDE3D, sunShadows, walls3DFog, horizonYX: () => { const P = tiltP(), a = tiltA(); return VH - RH * Math.cos(a) * P / (P + RH * Math.sin(a)); }, screenX: () => { const o = document.createElement('canvas'); o.width = cv.width; o.height = cv.height; const g = o.getContext('2d'); g.drawImage(cv, 0, 0); if (GL3D.canvas && GL3D.shown) { g.drawImage(GL3D.canvas, 0, 0, o.width, o.height); } return o; }, worldToScreenX: (x, y) => worldToScreen(x, y), worldToCanvasX: (x, y) => worldToCanvas(x, y), frameX: t => frame(t), setCamModeX: m => setCamMode(m), CAM, RP, Rec, Lib, Ghost, W, T, PHYS, Input, FX, Records, completeLapX: b => completeLap(b), trackLimitsX: b => trackLimits(b), longLapX: b => longLap(b), applyDropX: b => applyDrop(b), limitRefX: (s0, s1) => limitRef(s0, s1), stepBikeX: (b, dt) => stepBike(b, dt, W), SURF, drawWorldX: () => drawWorld(), speedBlurX: () => speedBlur(), speedVibX: () => speedVib(), SPL, GEO, resizeX: () => resize(), drawSpeedLinesX: dt => { ctx = hudCtx; try { drawSpeedLines(dt); } finally { ctx = mainCtx; } }, camNameX: () => TILT_CAM, setupSession, simStep, standings, UI, SUB, TILT, setAIReal: v => { AI_REAL = v; } };
+window.__sgp = { CAMED, OWN, CAM_VAL, camValues, LOW, LOW_VAL, LOW_DEF, LOW_FIX, lowEye, lowAvail, lowOn, lowProjectPt, GL3D, gl3DDraw, gl3DOn, gl3DMesh, gl3DBikeFrame, gl3DPoseWeights, worldToScreen, gl3DPlanePoint, gl3DProjection, tiltP, Touch: TouchCtl, bikeStyleNames: () => BIKE_STYLES.map(st => st && st.name), setBikeStyleX: n => { BIKE_STYLE = n; for (const k in SPRITES) { delete SPRITES[k]; } }, bikeStyleCount: () => BIKE_STYLES.length - 1, bikeSpriteX: (t, n, v) => bikeSprite(t, n, v), tiltProjectX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } projectTilted(); return { VW, VH, RW, RH }; }, tiltProject3DX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } drawSky(mainCtx); const on = gl3DDraw([]); mainCtx.setTransform(1, 0, 0, 1, 0, 0); if (on) { mainCtx.drawImage(GL3D.canvas, 0, 0); } return { VW, VH, RW, RH, on }; }, ground3DOn, walls3DOn, wallKinds, WALLS3D, WALL_KIND, PERF, TILE_WALLS, SCN, TEAMS, EST, GROUND, SKY, SUN, SIDE3D, sunShadows, walls3DFog, horizonYX: () => { const P = tiltP(), a = tiltA(); return VH - RH * Math.cos(a) * P / (P + RH * Math.sin(a)); }, screenX: () => { const o = document.createElement('canvas'); o.width = cv.width; o.height = cv.height; const g = o.getContext('2d'); g.drawImage(cv, 0, 0); if (GL3D.canvas && GL3D.shown) { g.drawImage(GL3D.canvas, 0, 0, o.width, o.height); } return o; }, worldToScreenX: (x, y) => worldToScreen(x, y), worldToCanvasX: (x, y) => worldToCanvas(x, y), frameX: t => frame(t), setCamModeX: m => setCamMode(m), CAM, RP, Rec, Lib, Ghost, W, T, PHYS, Input, FX, Records, completeLapX: b => completeLap(b), trackLimitsX: b => trackLimits(b), longLapX: b => longLap(b), applyDropX: b => applyDrop(b), limitRefX: (s0, s1) => limitRef(s0, s1), stepBikeX: (b, dt) => stepBike(b, dt, W), SURF, drawWorldX: () => drawWorld(), speedBlurX: () => speedBlur(), speedVibX: () => speedVib(), SPL, GEO, resizeX: () => resize(), drawSpeedLinesX: dt => { ctx = hudCtx; try { drawSpeedLines(dt); } finally { ctx = mainCtx; } }, camNameX: () => TILT_CAM, setupSession, simStep, standings, UI, SUB, TILT, setAIReal: v => { AI_REAL = v; } };
 if (document.fonts && document.fonts.ready) { Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1500))]).then(boot).catch(e => { console.error("boot failed", e && e.stack); }); } else boot();

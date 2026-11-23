@@ -42,28 +42,63 @@ function ownFind(name) { const n = String(name ?? '').trim().toLowerCase(); retu
 function ownNextName() { let n = 1; while (ownFind('My camera ' + n)) { n++; } return 'My camera ' + n; }
 // a new id, one above the highest in use
 function ownNewId() { return 'own' + (1 + Math.max(0, ...OWN.list.map(o => +o.id.slice(3)))); }
-// the base of camera id (an own camera's, or the built-in id itself)
-function camBase(id) { const o = ownGet(id); return o ? o.base : id; }
+// --- cameras added to the game (GDD 11q-e): lines made with Copy camera, in every player's game. Each is
+// { id: 'add<n>', name, base, values } (values in the base's slider units, missing ones take the base's defaults).
+const CAM_ADDED = Object.freeze([]);
+// ADDED.list: { id, name, base, values, saved, added } like an own camera; saved are the values as added (Reset). The
+// settings a player changed are kept in localStorage 'sgp_cams_added' as { id: { setting: value } }
+const ADD_KEY = 'sgp_cams_added', ADDED = { list: [] };
+// reads the added cameras from src (CAM_ADDED) with the player's changes; unusable entries and repeated ids dropped
+function addLoad(src) {
+  let s;
+  try { s = JSON.parse(localStorage.getItem(ADD_KEY) || 'null'); } catch { s = null; } // unreadable or storage blocked: as added
+  const mine = s && typeof s === 'object' ? s : {}, ids = new Set(), list = [];
+  for (const a of Array.isArray(src) ? src : []) {
+    const name = a && typeof a === 'object' ? String(a.name ?? '').trim().slice(0, OWN_NAME_MAX) : '';
+    if (!name || !OWN_BASES.includes(a.base) || !/^add\d+$/.test(a.id) || ids.has(a.id)) { continue; }
+    const saved = ownValues(a.base, a.values, ownDefaults(a.base));
+    ids.add(a.id); list.push({ id: a.id, name, base: a.base, values: ownValues(a.base, mine[a.id], saved), saved, added: true });
+  }
+  ADDED.list = list;
+  return list;
+}
+// writes the settings of the added cameras that differ from the values as added; false when the storage is blocked or full
+function addSave() {
+  const out = {};
+  for (const a of ADDED.list) {
+    const d = {}; for (const k in a.values) if (a.values[k] !== a.saved[k]) { d[k] = a.values[k]; }
+    if (Object.keys(d).length) { out[a.id] = d; }
+  }
+  try { localStorage.setItem(ADD_KEY, JSON.stringify(out)); return true; } catch { return false; }
+}
+// the own or added camera with this id, or null for the built-in ones
+function camEntry(id) { return ownGet(id) || ADDED.list.find(a => a.id === id) || null; }
+// saves camera id's values where they are kept: with the added cameras or with the own cameras
+function camKeep(id) { const o = camEntry(id); return o && o.added ? addSave() : ownSave(); }
+// the base of camera id (an own or added camera's, or the built-in id itself)
+function camBase(id) { const o = camEntry(id); return o ? o.base : id; }
 // the name shown for camera id
-function camName(id) { const o = ownGet(id); return o ? o.name : CAM_NAME[id]; }
-// the C order: the built-in cameras, then the own cameras in the order made, then Top-down
-function camOrder() { return CAM_ORDER.slice(0, -1).concat(OWN.list.map(o => o.id), CAM_ORDER.slice(-1)); }
+function camName(id) { const o = camEntry(id); return o ? o.name : CAM_NAME[id]; }
+// the C order: the built-in cameras, the added cameras, the own cameras in the order made, then Top-down
+function camOrder() { return CAM_ORDER.slice(0, -1).concat(ADDED.list.map(a => a.id), OWN.list.map(o => o.id), CAM_ORDER.slice(-1)); }
 // the values (display units) of camera id, the live object its sliders change; null for Top-down
 function camValues(id) {
-  const o = ownGet(id); if (o) { return o.values; }
+  const o = camEntry(id); if (o) { return o.values; }
   if (id === 'low') { return LOW_CUR ? LOW_MINE : LOW_VAL; }
   return CAM_VAL[id] || null;
 }
 // saves the values of camera id as an own camera named name. replace: the id of the own camera it overwrites (same
 // name, or the one picked when 6 are kept), which keeps its id and place. Returns the own camera, or { err } with err
 // 'name' (empty name), 'taken' (another own camera has the name; o: that camera) or 'full' (6 kept, none to replace)
-function ownSaveAs(id, name, replace) {
+function ownSaveAs(id, name, replace) { return ownPut(name, camBase(id), camValues(id), replace); }
+// keeps a copy of values (of base) as an own camera named name; replace and the result as ownSaveAs
+function ownPut(name, base, vals, replace) {
   name = String(name ?? '').trim().slice(0, OWN_NAME_MAX); if (!name) { return { err: 'name' }; }
   const same = ownFind(name), r = replace ? ownGet(replace) : null;
   if (same && same !== r) { return { err: 'taken', o: same }; }
   if (!r && OWN.list.length >= OWN_MAX) { return { err: 'full' }; }
-  const values = Object.assign({}, camValues(id)), o = r || { id: ownNewId() };
-  Object.assign(o, { name, base: camBase(id), values, saved: Object.assign({}, values) });
+  const values = Object.assign({}, vals), o = r || { id: ownNewId() };
+  Object.assign(o, { name, base, values, saved: Object.assign({}, values) });
   if (!r) { OWN.list.push(o); }
   ownSave();
   return o;
@@ -85,6 +120,33 @@ function ownDelete(id) {
   return o;
 }
 ownLoad();
+addLoad(CAM_ADDED);
+
+// --- Copy camera and Paste camera (GDD 11q-e): one line of text, 'SGPCAM1 ' and the camera as JSON
+const CAM_CODE = 'SGPCAM1';
+// a value rounded to a tenth of its slider step (a Shift step), or to 4 digits on a slider that moves in ratios
+function camRound(d, v) {
+  const r = d.log ? +(+v).toPrecision(4) : +(Math.round(v / (d.step / 10)) * (d.step / 10)).toFixed(4);
+  return clamp(r, d.min, d.max);
+}
+// the line for camera id, or null for Top-down
+function camCode(id) {
+  const vals = camValues(id); if (!vals) { return null; }
+  const base = camBase(id), values = {};
+  for (const d of ownSet(base)) { values[d.k] = camRound(d, vals[d.k]); }
+  return CAM_CODE + ' ' + JSON.stringify({ name: camName(id), base, values });
+}
+// reads a line (other text around it allowed) into { name, base, values }, or { err: 'code' }
+function camParse(text) {
+  const t = String(text ?? ''), i = t.indexOf(CAM_CODE), j = t.lastIndexOf('}');
+  if (i < 0 || j < i) { return { err: 'code' }; }
+  let o; try { o = JSON.parse(t.slice(i + CAM_CODE.length, j + 1)); } catch { return { err: 'code' }; }
+  if (!o || typeof o !== 'object' || !OWN_BASES.includes(o.base)) { return { err: 'code' }; }
+  const name = String(o.name ?? '').trim().slice(0, OWN_NAME_MAX); if (!name) { return { err: 'code' }; }
+  return { name, base: o.base, values: ownValues(o.base, o.values, ownDefaults(o.base)) };
+}
+// adds the camera of a line as an own camera under its name; replace and the result as ownSaveAs, or { err: 'code' }
+function ownPaste(text, replace) { const c = camParse(text); return c.err ? c : ownPut(c.name, c.base, c.values, replace); }
 
 // --- Camera edit mode
 // key -> [setting, direction] for each kind of camera; one press moves one slider step (Shift: a tenth)

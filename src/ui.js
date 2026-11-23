@@ -844,6 +844,8 @@ const UI = {
       const chip = (id, label, fn) => { const bt = document.createElement('button'); bt.className = 'chip'; bt.id = id; bt.textContent = label; bt.addEventListener('click', fn); act.appendChild(bt); return bt; };
       chip('camAdjust', 'Adjust camera', () => camEdOpen());
       chip('camSaveNew', 'Save as new camera', () => this.ownDialog('save'));
+      chip('camCopy', 'Copy camera', () => this.ownDialog('copy'));
+      chip('camPaste', 'Paste camera', () => this.ownDialog('paste'));
       chip('camRename', 'Rename', () => this.ownDialog('rename'));
       const del = chip('camDelete', 'Delete', () => { // two clicks: Delete, then Sure?
         if (!del.dataset.armed) { del.dataset.armed = '1'; del.textContent = 'Sure?'; return; }
@@ -854,7 +856,7 @@ const UI = {
       P.appendChild(act);
       let kind = null, rows = [];
       this.camSync = () => {
-        const low = CAM.mode === 'low', own = !!ownGet(CAM.id);
+        const low = CAM.mode === 'low', own = !!ownGet(CAM.id); // added cameras (GDD 11q-e) cannot be renamed or deleted
         if (kind !== low) { for (const r of rows) { r.el.remove(); } rows = this.camRows(low); for (const r of rows) { act.before(r.el); } kind = low; }
         $('camTitle').textContent = 'Camera tuning (' + camName(CAM.id) + ')'; rows.forEach(r => r.refresh());
         $('camAdjust').hidden = TouchCtl.on; $('camRename').hidden = !own; $('camDelete').hidden = !own;
@@ -865,13 +867,13 @@ const UI = {
     }
     if (P) { P.hidden = !show; if (show) this.camSync(); }
   },
-  camOpts() { // the own cameras on the start screen's Camera option, before Top-down (GDD 11q); rebuilt when the list changes
-    const box = $('optCam'), sig = OWN.list.map(o => o.id + ':' + o.name).join('|');
+  camOpts() { // the added and own cameras on the start screen's Camera option, before Top-down (GDD 11q, 11q-e); rebuilt when the list changes
+    const cams = ADDED.list.concat(OWN.list), box = $('optCam'), sig = cams.map(o => o.id + ':' + o.name).join('|');
     if (box.dataset.own === sig) { return false; }
     box.dataset.own = sig;
     for (const bt of box.querySelectorAll('button')) if (bt.dataset.own) bt.remove();
     const top = box.querySelector('[data-v="chase"]');
-    for (const o of OWN.list) {
+    for (const o of cams) {
       const bt = document.createElement('button'); bt.dataset.v = o.id; bt.dataset.own = '1'; bt.textContent = o.name;
       bt.addEventListener('click', () => { this.opts.cam = o.id; this.sync(); });
       top.before(bt);
@@ -888,39 +890,55 @@ const UI = {
   },
   ownDlgOpen() { const D = $('ownDlg'); return !!D && !D.hidden; },
   ownDlgClose() { const D = $('ownDlg'); if (D) { D.hidden = true; } this.dlg = null; },
-  ownDialog(kind) { // the name box: 'save' saves the camera in use as an own camera, 'rename' renames the own camera in use (GDD 11q)
-    if (kind === 'rename' && !ownGet(CAM.id)) { return false; }
-    let D = $('ownDlg');
-    if (!D) {
-      D = document.createElement('div'); D.id = 'ownDlg'; D.hidden = true;
-      D.innerHTML = '<div class="box"><div class="lbl" id="ownTitle"></div><input id="ownName" maxlength="14" aria-label="Camera name"><select id="ownRepl" aria-label="Camera to replace"></select><div class="hint" id="ownMsg"></div><div class="row"><button class="chip" id="ownOk">Save</button><button class="chip" id="ownCancel">Cancel</button></div></div>';
-      document.body.appendChild(D);
-      $('ownOk').addEventListener('click', () => this.ownDialogOk());
-      $('ownCancel').addEventListener('click', () => this.ownDlgClose());
-      $('ownName').addEventListener('input', () => { if (this.dlg) { this.dlg.confirm = null; } $('ownMsg').textContent = ''; });
-      $('ownName').addEventListener('keydown', e => { if (e.code === 'Enter' || e.code === 'NumpadEnter') { e.preventDefault(); this.ownDialogOk(); } else if (e.code === 'Escape') { e.preventDefault(); this.ownDlgClose(); } });
-    }
-    const save = kind === 'save', full = save && OWN.list.length >= OWN_MAX, R = $('ownRepl');
+  ownDlgMake() { // builds the camera box once (GDD 11q, 11q-e); returns it
+    const D = document.createElement('div'); D.id = 'ownDlg'; D.hidden = true;
+    D.innerHTML = '<div class="box"><div class="lbl" id="ownTitle"></div><input id="ownName" maxlength="14" aria-label="Camera name"><textarea id="ownCode" rows="4" spellcheck="false" aria-label="Camera code"></textarea><select id="ownRepl" aria-label="Camera to replace"></select><div class="hint" id="ownMsg"></div><div class="row"><button class="chip" id="ownOk">Save</button><button class="chip" id="ownCancel">Cancel</button></div></div>';
+    document.body.appendChild(D);
+    $('ownOk').addEventListener('click', () => this.ownDialogOk());
+    $('ownCancel').addEventListener('click', () => this.ownDlgClose());
+    for (const id of ['ownName', 'ownCode']) { $(id).addEventListener('input', () => { if (this.dlg) { this.dlg.confirm = null; } $('ownMsg').textContent = ''; }); }
+    $('ownCode').addEventListener('keydown', e => { if (e.code === 'Escape') { e.preventDefault(); this.ownDlgClose(); } });
+    $('ownName').addEventListener('keydown', e => { if (e.code === 'Enter' || e.code === 'NumpadEnter') { e.preventDefault(); this.ownDialogOk(); } else if (e.code === 'Escape') { e.preventDefault(); this.ownDlgClose(); } });
+    return D;
+  },
+  ownDialog(kind) { // the camera box: 'save' saves the camera in use as an own camera, 'rename' renames the own camera in use (GDD 11q),
+    // 'copy' shows the line of the camera in use and copies it, 'paste' adds the camera of a pasted line (GDD 11q-e)
+    if ((kind === 'rename' && !ownGet(CAM.id)) || (kind === 'copy' && !camValues(CAM.id))) { return false; }
+    const D = $('ownDlg') || this.ownDlgMake();
+    const save = kind === 'save', code = kind === 'copy' || kind === 'paste', full = (save || kind === 'paste') && OWN.list.length >= OWN_MAX, R = $('ownRepl'), C = $('ownCode');
     this.dlg = { kind, confirm: null };
-    $('ownTitle').textContent = save ? 'Save as new camera' : 'Rename camera';
-    $('ownName').value = save ? ownNextName() : ownGet(CAM.id).name;
+    $('ownTitle').textContent = { save: 'Save as new camera', rename: 'Rename camera', copy: 'Copy camera', paste: 'Paste camera' }[kind];
+    $('ownName').hidden = code; C.hidden = !code; C.readOnly = kind === 'copy';
+    $('ownName').value = { save: ownNextName(), rename: ownGet(CAM.id)?.name }[kind] ?? '';
+    C.value = kind === 'copy' ? camCode(CAM.id) : '';
+    $('ownOk').hidden = kind === 'copy'; $('ownOk').textContent = kind === 'paste' ? 'Add' : 'Save'; $('ownCancel').textContent = kind === 'copy' ? 'Close' : 'Cancel';
     R.hidden = !full; R.innerHTML = full ? OWN.list.map(o => `<option value="${o.id}">Replace ${esc(o.name)}</option>`).join('') : '';
     if (full) { R.value = OWN.list[0].id; }
-    $('ownMsg').textContent = full ? 'You have 6 own cameras: pick one to replace.' : '';
-    D.hidden = false; $('ownName').focus();
+    $('ownMsg').textContent = { copy: 'Select the line and copy it.', paste: 'Paste a camera line, then Add.' }[kind] || '';
+    if (full) { $('ownMsg').textContent = 'You have 6 own cameras: pick one to replace.'; }
+    D.hidden = false; (code ? C : $('ownName')).focus();
+    if (kind === 'copy') { if (C.select) { C.select(); } this.camClip(C.value); }
+    return true;
+  },
+  camClip(text) { // puts text on the clipboard where the browser allows it; the box says so (GDD 11q-e)
+    const cb = globalThis.navigator?.clipboard;
+    if (!cb?.writeText) { return false; }
+    cb.writeText(text).then(() => { if (this.dlg?.kind === 'copy') { $('ownMsg').textContent = 'Copied. Paste it into the chat, or into Paste camera in another browser.'; } }, () => { /* clipboard blocked (a file:// page can be): the line stays selected in the box */ });
     return true;
   },
   ownDialogOk() { // Save or Rename in the name box; a name another own camera has asks once more, then replaces it
     const d = this.dlg; if (!d) { return null; }
     const name = $('ownName').value, msg = $('ownMsg');
-    const full = d.kind === 'save' && OWN.list.length >= OWN_MAX;
+    if (d.kind === 'copy') { this.ownDlgClose(); return null; }
+    const add = d.kind === 'save' || d.kind === 'paste', full = add && OWN.list.length >= OWN_MAX;
     const repl = d.confirm || (full ? $('ownRepl').value : null);
-    const res = d.kind === 'save' ? ownSaveAs(CAM.id, name, repl) : ownRename(CAM.id, name);
+    const res = { save: () => ownSaveAs(CAM.id, name, repl), paste: () => ownPaste($('ownCode').value, repl) }[d.kind]?.() ?? ownRename(CAM.id, name);
     if (res.err === 'name') { msg.textContent = 'Type a name.'; return res; }
-    if (res.err === 'taken' && d.kind === 'save') { d.confirm = res.o.id; msg.textContent = `${res.o.name} exists. Press Save again to replace it.`; return res; }
+    if (res.err === 'code') { msg.textContent = 'Not a camera code.'; return res; }
+    if (res.err === 'taken' && add) { d.confirm = res.o.id; msg.textContent = `${res.o.name} exists. Press ${$('ownOk').textContent} again to replace it.`; return res; }
     if (res.err) { msg.textContent = 'Another camera has this name.'; return res; }
     this.ownDlgClose();
-    if (d.kind === 'save') { setCamMode(res.id, true); HUD.msg('CAMERA SAVED', res.name, '#4cc3ff', 1.5); }
+    if (add) { setCamMode(res.id, true); HUD.msg(d.kind === 'paste' ? 'CAMERA ADDED' : 'CAMERA SAVED', res.name, '#4cc3ff', 1.5); }
     this.opts.cam = CAM.id; this.sync();
     if (CAMED.on) { CAMED.start = Object.assign({}, camValues(CAM.id)); this.camEdShow(true); } else if (this.camSync) { this.camSync(); }
     return res;
@@ -1094,5 +1112,5 @@ function boot() {
   requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
   setInterval(() => { if (UI.state === 'menu') { for (let k = 0; k < 4; k++) simStep(SUB); } }, 1000 / 30);
 }
-window.__sgp = { CAMED, OWN, CAM_VAL, camValues, camEdAhead, tiltAuto, camSetX: (k, v) => camSet(CAM_SET.find(d => d.k === k), v, false), RHX: () => RH, layersX: () => LAYERS.length, LOW, LOW_VAL, LOW_DEF, LOW_FIX, lowEye, lowAvail, lowOn, lowProjectPt, GL3D, gl3DDraw, gl3DOn, gl3DMesh, gl3DBikeFrame, gl3DPoseWeights, worldToScreen, gl3DPlanePoint, gl3DProjection, tiltP, Touch: TouchCtl, bikeStyleNames: () => BIKE_STYLES.map(st => st && st.name), setBikeStyleX: n => { BIKE_STYLE = n; for (const k in SPRITES) { delete SPRITES[k]; } }, bikeStyleCount: () => BIKE_STYLES.length - 1, bikeSpriteX: (t, n, v) => bikeSprite(t, n, v), tiltProjectX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } projectTilted(); return { VW, VH, RW, RH }; }, tiltProject3DX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } drawSky(mainCtx); const on = gl3DDraw([]); mainCtx.setTransform(1, 0, 0, 1, 0, 0); if (on) { mainCtx.drawImage(GL3D.canvas, 0, 0); } return { VW, VH, RW, RH, on }; }, ground3DOn, walls3DOn, wallKinds, WALLS3D, WALL_KIND, PERF, TILE_WALLS, SCN, TEAMS, EST, GROUND, SKY, SUN, SIDE3D, sunShadows, walls3DFog, horizonYX: () => { const P = tiltP(), a = tiltA(); return VH - RH * Math.cos(a) * P / (P + RH * Math.sin(a)); }, screenX: () => { const o = document.createElement('canvas'); o.width = cv.width; o.height = cv.height; const g = o.getContext('2d'); g.drawImage(cv, 0, 0); if (GL3D.canvas && GL3D.shown) { g.drawImage(GL3D.canvas, 0, 0, o.width, o.height); } return o; }, worldToScreenX: (x, y) => worldToScreen(x, y), worldToCanvasX: (x, y) => worldToCanvas(x, y), frameX: t => frame(t), setCamModeX: m => setCamMode(m), CAM, RP, Rec, Lib, Ghost, W, T, PHYS, Input, FX, Records, completeLapX: b => completeLap(b), trackLimitsX: b => trackLimits(b), longLapX: b => longLap(b), applyDropX: b => applyDrop(b), limitRefX: (s0, s1) => limitRef(s0, s1), stepBikeX: (b, dt) => stepBike(b, dt, W), SURF, drawWorldX: () => drawWorld(), speedBlurX: () => speedBlur(), speedVibX: () => speedVib(), SPL, GEO, resizeX: () => resize(), drawSpeedLinesX: dt => { ctx = hudCtx; try { drawSpeedLines(dt); } finally { ctx = mainCtx; } }, camNameX: () => TILT_CAM, setupSession, simStep, standings, UI, SUB, TILT, setAIReal: v => { AI_REAL = v; } };
+window.__sgp = { CAMED, OWN, ADDED, addLoad, camCode, CAM_VAL, camValues, camEdAhead, tiltAuto, camSetX: (k, v) => camSet(CAM_SET.find(d => d.k === k), v, false), RHX: () => RH, layersX: () => LAYERS.length, LOW, LOW_VAL, LOW_DEF, LOW_FIX, lowEye, lowAvail, lowOn, lowProjectPt, GL3D, gl3DDraw, gl3DOn, gl3DMesh, gl3DBikeFrame, gl3DPoseWeights, worldToScreen, gl3DPlanePoint, gl3DProjection, tiltP, Touch: TouchCtl, bikeStyleNames: () => BIKE_STYLES.map(st => st && st.name), setBikeStyleX: n => { BIKE_STYLE = n; for (const k in SPRITES) { delete SPRITES[k]; } }, bikeStyleCount: () => BIKE_STYLES.length - 1, bikeSpriteX: (t, n, v) => bikeSprite(t, n, v), tiltProjectX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } projectTilted(); return { VW, VH, RW, RH }; }, tiltProject3DX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } drawSky(mainCtx); const on = gl3DDraw([]); mainCtx.setTransform(1, 0, 0, 1, 0, 0); if (on) { mainCtx.drawImage(GL3D.canvas, 0, 0); } return { VW, VH, RW, RH, on }; }, ground3DOn, walls3DOn, wallKinds, WALLS3D, WALL_KIND, PERF, TILE_WALLS, SCN, TEAMS, EST, GROUND, SKY, SUN, SIDE3D, sunShadows, walls3DFog, horizonYX: () => { const P = tiltP(), a = tiltA(); return VH - RH * Math.cos(a) * P / (P + RH * Math.sin(a)); }, screenX: () => { const o = document.createElement('canvas'); o.width = cv.width; o.height = cv.height; const g = o.getContext('2d'); g.drawImage(cv, 0, 0); if (GL3D.canvas && GL3D.shown) { g.drawImage(GL3D.canvas, 0, 0, o.width, o.height); } return o; }, worldToScreenX: (x, y) => worldToScreen(x, y), worldToCanvasX: (x, y) => worldToCanvas(x, y), frameX: t => frame(t), setCamModeX: m => setCamMode(m), CAM, RP, Rec, Lib, Ghost, W, T, PHYS, Input, FX, Records, completeLapX: b => completeLap(b), trackLimitsX: b => trackLimits(b), longLapX: b => longLap(b), applyDropX: b => applyDrop(b), limitRefX: (s0, s1) => limitRef(s0, s1), stepBikeX: (b, dt) => stepBike(b, dt, W), SURF, drawWorldX: () => drawWorld(), speedBlurX: () => speedBlur(), speedVibX: () => speedVib(), SPL, GEO, resizeX: () => resize(), drawSpeedLinesX: dt => { ctx = hudCtx; try { drawSpeedLines(dt); } finally { ctx = mainCtx; } }, camNameX: () => TILT_CAM, setupSession, simStep, standings, UI, SUB, TILT, setAIReal: v => { AI_REAL = v; } };
 if (document.fonts && document.fonts.ready) { Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1500))]).then(boot).catch(e => { console.error("boot failed", e && e.stack); }); } else boot();

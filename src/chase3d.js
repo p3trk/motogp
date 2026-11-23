@@ -34,19 +34,19 @@ try {
   const s = JSON.parse(localStorage.getItem(LOW_KEY) || 'null');
   if (s && typeof s === 'object') for (const d of LOW_SET) { const v = +s[d.k]; if (d.k in s && isFinite(v)) LOW_VAL[d.k] = clamp(v, d.min, d.max); }
 } catch { /* saved values unreadable or storage blocked: the defaults stay */ }
-// LOW_VAL holds the values of the camera in use: Chase's own (LOW_MINE, saved in 'sgp_cam_low') or an own camera made
-// from Chase (GDD 11q; LOW_CUR is its id, its values are saved with the own cameras)
+// LOW_VAL holds the values of the camera in use: Chase's own (LOW_MINE, saved in 'sgp_cam_low') or an own or added
+// camera made from Chase (GDD 11q, 11q-e; LOW_CUR is its id, its values are saved with the own or the added cameras)
 const LOW_MINE = Object.assign({}, LOW_VAL);
 let LOW_CUR = null;
-// puts the values of Chase (id null) or of own camera id into LOW_VAL; returns LOW_VAL
+// puts the values of Chase (id null) or of own or added camera id into LOW_VAL; returns LOW_VAL
 function lowLoad(id) {
-  const o = id ? ownGet(id) : null; LOW_CUR = o ? id : null;
+  const o = id ? camEntry(id) : null; LOW_CUR = o ? id : null;
   return Object.assign(LOW_VAL, o ? o.values : LOW_MINE);
 }
 // where the values of the camera in use are kept, and saves them
-function lowStore() { const o = LOW_CUR && ownGet(LOW_CUR); return o ? o.values : LOW_MINE; }
+function lowStore() { const o = LOW_CUR && camEntry(LOW_CUR); return o ? o.values : LOW_MINE; }
 function lowSave() {
-  if (LOW_CUR && ownGet(LOW_CUR)) { return ownSave(); }
+  if (LOW_CUR && camEntry(LOW_CUR)) { return camKeep(LOW_CUR); }
   try { localStorage.setItem(LOW_KEY, JSON.stringify(LOW_MINE)); return true; } catch { return false; } // storage blocked: not saved
 }
 
@@ -57,9 +57,9 @@ function lowSet(d, v, save) {
   if (save) { lowSave(); }
   return v;
 }
-// back to the defaults (an own camera: back to its saved values, GDD 11q), saved
+// back to the defaults (an own camera: back to its saved values, GDD 11q; an added one: to the values as added), saved
 function lowReset() {
-  const o = LOW_CUR && ownGet(LOW_CUR);
+  const o = LOW_CUR && camEntry(LOW_CUR);
   Object.assign(lowStore(), o ? o.saved : LOW_DEF); Object.assign(LOW_VAL, lowStore()); lowSave();
 }
 // Chase can be used: 3D graphics, not a phone (until it shows 60 fps on one), WebGL running

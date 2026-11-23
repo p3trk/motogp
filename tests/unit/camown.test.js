@@ -152,7 +152,7 @@ test('UI.camIn: own cameras get Rename, Delete and Reset to saved; built-in ones
 });
 
 // --- the name box --------------------------------------------------------------------
-test('UI.ownDialog, UI.ownDialogOk, UI.ownDlgOpen, UI.ownDlgClose: Save as new camera names it and switches to it', () => {
+test('UI.ownDialog, UI.ownDlgMake, UI.ownDialogOk, UI.ownDlgOpen, UI.ownDlgClose: Save as new camera names it and switches to it', () => {
   const { G, $ } = play('close'); G.W.paused = true; G.UI.camIn(true);
   $('camSaveNew').click(); assert.equal(G.UI.ownDlgOpen(), true); assert.equal($('ownName').value, 'My camera 1'); assert.equal($('ownRepl').hidden, true);
   $('ownName').value = ''; assert.equal(G.UI.ownDialogOk().err, 'name'); assert.equal($('ownMsg').textContent, 'Type a name.');
@@ -405,4 +405,110 @@ test('drawWorldLayer: zoomed far out, the tilted ground uses the 320 and 640 m t
   const { G } = play('behind'); G.camSet(G.CAM_SET.find(k => k.k === 'zoom'), 0.1, false); G.CAM.init = false; G.updateCamera(1 / 60);
   const Ly = G.LAYERS[0]; G.ctx = Ly.g; G.drawWorldLayer(Ly, 0, 0); G.ctx = G.mainCtx;
   assert.ok(G.LOW.far.some(L => L.map.size > 0), 'far levels used'); assert.equal(G.TLV[0].map.size, 0, 'no 40 m tiles');
+});
+
+// --- Copy camera, Paste camera, cameras added to the game (GDD 11q-e) ------------------------------------------
+const ADD = [{ id: 'add1', name: 'Low wide', base: 'low', values: { dist: 3.2, height: 0.9, fov: 75 } }, { id: 'add2', name: 'Far behind', base: 'behind', values: { a: 40, zoom: 0.5 } }];
+test('camRound: a tenth of the slider step; 4 digits on a ratio slider; kept inside the slider', () => {
+  const { G } = load(); const d = k => G.LOW_SET.find(x => x.k === k);
+  assert.equal(G.camRound(d('dist'), 4.56789), 4.57); assert.equal(G.camRound(d('range'), 1234), 1230);
+  assert.equal(G.camRound(d('zoom'), 1.0201234), 1.02); assert.equal(G.camRound(d('dist'), 99), 8);
+});
+test('camCode, camParse: a line for every camera but Top-down, read back to the same values', () => {
+  const { G } = load({ storage: { sgp_cams_own: [own('own1', 'Mine', 'close', { a: 50 })] } });
+  G.LOW_VAL.fov = 71; G.CAM_VAL.behind.zoom = 2.5;
+  for (const id of ['behind', 'close', 'low', 'own1']) {
+    const t = G.camCode(id); assert.match(t, /^SGPCAM1 \{/);
+    const c = G.camParse(t); assert.equal(c.name, G.camName(id)); assert.equal(c.base, G.camBase(id));
+    for (const k in c.values) near(c.values[k], G.camValues(id)[k], 1e-3, id + ' ' + k);
+  }
+  assert.equal(G.camParse(G.camCode('low')).values.fov, 71); assert.equal(G.camParse(G.camCode('own1')).values.a, 50);
+  assert.equal(G.camCode('chase'), null);
+  const c = G.camParse('here it is: ' + G.camCode('behind') + ' thanks'); assert.equal(c.name, 'Behind', 'text around the line');
+});
+test('camParse: bad lines rejected; missing settings take the defaults, values kept inside the sliders', () => {
+  const { G } = load();
+  for (const t of ['', 'hello', '{"name":"X","base":"low"}', 'SGPCAM1 {broken', 'SGPCAM1 {"name":"X","base":"top"}', 'SGPCAM1 {"name":"  ","base":"low"}', 'SGPCAM1 null}', null]) {
+    assert.deepEqual(G.camParse(t), { err: 'code' }, String(t));
+  }
+  const c = G.camParse('SGPCAM1 {"name":"A very long camera name","base":"low","values":{"dist":99,"fov":"x"}}');
+  assert.equal(c.name, 'A very long ca'); assert.equal(c.values.dist, 8); assert.equal(c.values.fov, G.LOW_DEF.fov); assert.equal(c.values.zoom, 1);
+});
+test('ownPut, ownPaste, ownSaveAs: a pasted line becomes an own camera; a taken name and 6 kept ask as Save as new does', () => {
+  const { G, env } = load();
+  const t = 'SGPCAM1 {"name":"Low wide","base":"low","values":{"dist":3.2}}';
+  const o = G.ownPaste(t); assert.equal(o.id, 'own1'); assert.equal(o.base, 'low'); assert.equal(o.values.dist, 3.2); assert.deepEqual(o.saved, o.values);
+  assert.equal(JSON.parse(env.ls.getItem('sgp_cams_own'))[0].name, 'Low wide');
+  assert.equal(G.ownPaste(t).err, 'taken'); assert.equal(G.ownPaste(t, 'own1').id, 'own1'); assert.equal(G.OWN.list.length, 1);
+  assert.deepEqual(G.ownPaste('nope'), { err: 'code' });
+  const s = G.ownSaveAs('close', 'Copy'); assert.equal(s.base, 'close'); assert.notEqual(s.values, G.CAM_VAL.close, 'a copy');
+  assert.equal(G.ownPut('', 'low', G.LOW_DEF).err, 'name');
+  for (let n = 3; n <= 6; n++) { G.ownPut('C' + n, 'behind', G.CAM_DEF.behind); }
+  assert.equal(G.ownPaste(t.replace('Low wide', 'Seventh')).err, 'full');
+});
+test('addLoad, camEntry, camOrder, camBase, camName: added cameras after Chase, before own cameras; bad entries dropped', () => {
+  const { G } = load({ storage: { sgp_cams_own: [own('own1', 'Mine', 'behind')] } });
+  assert.deepEqual(G.ADDED.list, [], 'none added yet'); assert.deepEqual(G.CAM_ADDED, []);
+  G.addLoad([...ADD, ADD[0], { id: 'x1', name: 'Bad id', base: 'low' }, { id: 'add9', name: '', base: 'low' }, { id: 'add8', name: 'No base' }, null]);
+  assert.deepEqual(G.camOrder(), ['behind', 'close', 'low', 'add1', 'add2', 'own1', 'chase']);
+  assert.equal(G.camEntry('add2').name, 'Far behind'); assert.equal(G.camEntry('own1').name, 'Mine'); assert.equal(G.camEntry('behind'), null);
+  assert.equal(G.camBase('add1'), 'low'); assert.equal(G.camName('add2'), 'Far behind');
+  const a = G.camEntry('add1'); assert.equal(a.values.dist, 3.2); assert.equal(a.values.side, 0, 'missing: default'); assert.deepEqual(a.saved, a.values);
+  assert.equal(G.addLoad('x').length, 0, 'not a list');
+});
+test('addSave, camKeep, camValues: a player\'s changes to an added camera are kept (only what differs) and loaded again', () => {
+  const { G, env } = load();
+  G.addLoad(ADD); const a = G.camEntry('add2'); assert.equal(G.camValues('add2'), a.values);
+  a.values.a = 45; assert.equal(G.camKeep('add2'), true); assert.deepEqual(JSON.parse(env.ls.getItem('sgp_cams_added')), { add2: { a: 45 } });
+  G.addLoad(ADD); assert.equal(G.camEntry('add2').values.a, 45); assert.equal(G.camEntry('add2').saved.a, 40);
+  const later = [{ id: 'add2', name: 'Far behind', base: 'behind', values: { a: 40, zoom: 0.4 } }];
+  G.addLoad(later); assert.equal(G.camEntry('add2').values.zoom, 0.4, 'a later release changes what the player did not'); assert.equal(G.camEntry('add2').values.a, 45);
+  env.ls.full = true; assert.equal(G.addSave(), false, 'storage full');
+  env.ls.full = false; G.ownPut('Mine', 'behind', G.CAM_DEF.behind); G.ownGet('own1').values.a = 33; G.camKeep('own1');
+  assert.equal(JSON.parse(env.ls.getItem('sgp_cams_own'))[0].values.a, 33, 'an own camera saves with the own cameras');
+});
+test('setCamMode, lowLoad, lowSave, lowReset, camSave: an added camera is tuned like Behind, kept, and Reset brings back the values as added', () => {
+  const g = play('behind', {}, true); const { G, env, $ } = g; G.addLoad(ADD);
+  G.setCamMode('add2'); assert.equal(G.CAM.mode, 'behind'); assert.equal(G.CAM.id, 'add2'); near(G.TILT.a, 40 * Math.PI / 180, 1e-6, 'tilt as added');
+  G.W.paused = true; G.UI.camIn(true);
+  assert.equal($('camTitle').textContent, 'Camera tuning (Far behind)'); assert.equal($('camRename').hidden, true); assert.equal($('camDelete').hidden, true); assert.equal($('camReset').textContent, 'Reset to defaults');
+  const rg = $('cam_zMax'); rg.value = '28'; rg.fire('input'); assert.equal(G.camEntry('add2').values.zMax, 28); assert.equal(g.ls('sgp_cams_added').add2.zMax, 28);
+  assert.equal(G.CAM_VAL.behind.zMax, G.CAM_DEF.behind.zMax, 'Behind keeps its own');
+  $('camReset').click(); assert.equal(G.camEntry('add2').values.zMax, G.CAM_DEF.behind.zMax); assert.equal(G.camEntry('add2').values.a, 40); assert.deepEqual(g.ls('sgp_cams_added'), {});
+  G.setCamMode('add1'); assert.equal(G.CAM.mode, 'low'); assert.equal(G.LOW_CUR, 'add1'); assert.equal(G.LOW_VAL.dist, 3.2);
+  G.lowSet(G.LOW_SET.find(d => d.k === 'dist'), 5, true); assert.equal(g.ls('sgp_cams_added').add1.dist, 5); assert.equal(G.LOW_MINE.dist, G.LOW_DEF.dist, 'Chase keeps its own');
+  G.lowReset(); assert.equal(G.LOW_VAL.dist, 3.2);
+  G.setCamMode('low'); assert.equal(G.LOW_VAL.dist, G.LOW_DEF.dist); assert.equal(env.ls.getItem('sgp_cams_own'), null, 'nothing saved as own');
+});
+test('UI.camOpts, camCycle: added cameras on the start screen and in the C order before the own cameras', () => {
+  const { G, $ } = play('behind', { storage: { sgp_cams_own: [own('own1', 'Mine', 'behind')] } }); G.addLoad(ADD);
+  assert.equal(G.UI.camOpts(), true); const v = $('optCam').querySelectorAll('button').map(b => b.dataset.v);
+  assert.deepEqual(v.slice(v.indexOf('low')), ['low', 'add1', 'add2', 'own1', 'chase']); assert.equal(G.UI.camOpts(), false, 'unchanged');
+  G.setCamMode('close'); G.camCycle(); assert.equal(G.CAM.id, 'add2', 'Chase and add1 (made from Chase) skipped without Chase'); assert.equal(G.UI.opts.cam, 'add2');
+  G.camCycle(); assert.equal(G.CAM.id, 'own1');
+});
+test('UI.ownDialog, UI.ownDialogOk, UI.camClip: Copy camera shows the line; Paste camera adds it and switches to it', () => {
+  const { G, $ } = play('close'); G.W.paused = true; G.UI.camIn(true);
+  $('camCopy').click(); assert.equal(G.UI.ownDlgOpen(), true); assert.equal($('ownTitle').textContent, 'Copy camera');
+  const line = $('ownCode').value; assert.equal(line, G.camCode('close')); assert.equal($('ownCode').hidden, false); assert.equal($('ownName').hidden, true); assert.equal($('ownOk').hidden, true);
+  assert.equal($('ownCode').readOnly, true); assert.equal($('ownMsg').textContent, 'Select the line and copy it.'); assert.equal(G.UI.camClip(line), false, 'no clipboard here');
+  $('ownCancel').click(); assert.equal(G.UI.ownDlgOpen(), false);
+  $('camPaste').click(); assert.equal($('ownTitle').textContent, 'Paste camera'); assert.equal($('ownCode').value, ''); assert.equal($('ownCode').readOnly, false); assert.equal($('ownOk').textContent, 'Add');
+  $('ownCode').value = 'nonsense'; G.UI.ownDialogOk(); assert.equal($('ownMsg').textContent, 'Not a camera code.'); assert.equal(G.OWN.list.length, 0);
+  $('ownCode').value = line; $('ownOk').click(); assert.equal(G.UI.ownDlgOpen(), false); assert.equal(G.CAM.id, 'own1'); assert.equal(G.CAM.mode, 'close'); assert.equal(G.OWN.list[0].name, 'CLOSE'); assert.equal(G.HUD.m.t, 'CAMERA ADDED');
+  G.UI.ownDialog('paste'); $('ownCode').value = line; G.UI.ownDialogOk(); assert.match($('ownMsg').textContent, /CLOSE exists\. Press Add again/); G.UI.ownDialogOk(); assert.equal(G.OWN.list.length, 1, 'replaced');
+  G.UI.ownDialog('save'); assert.equal($('ownName').hidden, false); assert.equal($('ownCode').hidden, true); assert.equal($('ownOk').hidden, false); assert.equal($('ownCancel').textContent, 'Cancel');
+  $('ownName').value = 'Two'; G.UI.ownDialogOk(); G.UI.ownDialog('paste'); $('ownCode').fire('keydown', { code: 'Escape' }); assert.equal(G.UI.ownDlgOpen(), false);
+  G.setCamMode('chase'); assert.equal(G.UI.ownDialog('copy'), false, 'Top-down has nothing to copy');
+});
+test('UI.camClip: on the clipboard where the browser allows it, and the box says Copied', async () => {
+  const { G, $ } = play('behind'); let got = null;
+  globalThis.navigator ??= {}; const old = globalThis.navigator.clipboard;
+  try {
+    Object.defineProperty(globalThis.navigator, 'clipboard', { value: { writeText: t => { got = t; return Promise.resolve(); } }, configurable: true });
+    G.UI.ownDialog('copy'); await Promise.resolve(); await Promise.resolve();
+    assert.equal(got, G.camCode('behind')); assert.match($('ownMsg').textContent, /^Copied\./);
+    Object.defineProperty(globalThis.navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('blocked')) }, configurable: true });
+    G.UI.ownDialog('copy'); await Promise.resolve(); await Promise.resolve(); assert.equal($('ownMsg').textContent, 'Select the line and copy it.', 'blocked: select it');
+  } finally { Object.defineProperty(globalThis.navigator, 'clipboard', { value: old, configurable: true }); }
 });

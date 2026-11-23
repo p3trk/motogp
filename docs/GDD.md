@@ -1396,7 +1396,7 @@ Asked by Petr (2026-11-23): "Allow more 10x more zoom".
 2. T/G change Zoom instead of Zoom maximum in Behind and CLOSE? **Recommended: yes**; the old setting stays on its slider.
 3. In Chase, Zoom as a telephoto lens (narrower view), and Z/X stay field of view? **Recommended: yes.**
 
-**11q-e. Copy a camera, and cameras added to the game (proposed 2026-11-23, waiting for approval; version set at Release)**
+**11q-e. Copy a camera, and cameras added to the game (approved 2026-11-23, questions as recommended; version set at Release)**
 
 Asked by Petr (2026-11-23): "allow to export custom cameras, by copying camera settings and paste here so you can make added into release". The own cameras (§11q) stay in one browser. This adds a way to copy a camera's settings as text, so it can be pasted (into the chat) and added to the game as a camera every player gets.
 
@@ -1404,7 +1404,7 @@ Asked by Petr (2026-11-23): "allow to export custom cameras, by copying camera s
 - A **Copy camera** button in the Camera tuning panel of the pause menu. It works for every camera except Top-down: Behind, CLOSE, Chase and the own cameras.
 - It copies one line of text to the clipboard and shows it in a small box, selected, with **Copied** (or "Select and copy it" when the browser blocks the clipboard, as it can for a file:// page). Example:
   `SGPCAM1 {"name":"Low wide","base":"low","values":{"dist":3.2,"height":0.9,"down":4,"fov":75,"lag":0.25,"wd":100,"side":0,"range":1200,"haze":40,"zoom":1}}`
-- `SGPCAM1` marks the format (version 1). The values are in the slider units (the same as the panel shows), rounded to the slider step, so the line is short and can be read.
+- `SGPCAM1` marks the format (version 1). The values are in the slider units (the same as the panel shows), rounded to a tenth of the slider step (a Shift step in Camera edit, so fine edits survive; Zoom to 4 digits), so the line is short and can be read. Text around the line (as when pasted from a chat) is ignored.
 
 **2. Paste camera (in the game)**
 - A **Paste camera** button next to it opens the same box: paste a line, then **Add**. The camera is added as an own camera (§11q) under its name; a name in use asks to replace it, as Save as new does. With 6 own cameras kept, it asks which to replace.
@@ -1417,10 +1417,11 @@ Asked by Petr (2026-11-23): "allow to export custom cameras, by copying camera s
 - **How they behave:** like the built-in cameras. The sliders and Camera edit change them; the changes are kept in this browser (localStorage `sgp_cams_added`); **Reset** puts back the values as added. They cannot be renamed or deleted; **Save as new camera** makes an own copy.
 - A later release can change an added camera's values. A player who has not changed it gets the new values; one who has keeps theirs until Reset.
 - A new setting added later (as Zoom and Haze were) takes the base's default in old lines and in added cameras that do not have it.
+- *Built:* `sgp_cams_added` keeps only the settings the player changed, so a release that changes an added camera moves every setting the player did not touch. No camera is added yet (`CAM_ADDED` is empty); the first comes with the first line Petr sends.
 
 *Implementation sketch.* `camCode(id)` makes the line from `camName`, `camBase` and `camValues`, rounding each value to its slider step. `camParse(text)` reads a line into `{ name, base, values }` or `{ err }`. `ownPaste(text, replace)` adds it through the same path as `ownSaveAs`. `CAM_ADDED` is a frozen list of `{ id: 'add<n>', name, base, values }`, loaded like `CAM_VAL` (saved tuning in `sgp_cams_added`); `camOrder`, `camName`, `camBase`, `camValues` and Reset know the `add` ids. The pause panel gets the two buttons and the code box (`#camCode`).
 
-*Tests (§13b).* Unit tests: `camCode` round trip through `camParse` for Behind, CLOSE, Chase and an own camera; values rounded to the step and clamped; bad lines (no marker, broken JSON, unknown base, empty name) rejected; missing settings take defaults; paste adds an own camera, and asks on a taken name and when 6 are kept; an added camera sits in the C order, is tuned and kept, Reset restores it, and Rename/Delete are hidden. Browser test: Copy camera puts the line in the box (and on the clipboard where allowed), Paste camera with it adds the camera and switches to it.
+*Tests (§13b).* Unit tests: `camCode` round trip through `camParse` for Behind, CLOSE, Chase and an own camera; values rounded to the step and clamped; bad lines (no marker, broken JSON, unknown base, empty name) rejected; missing settings take defaults; paste adds an own camera, and asks on a taken name and when 6 are kept; an added camera sits in the C order, is tuned and kept, Reset restores it, and Rename/Delete are hidden. Browser test (`tests/camera_code.test.js`, 5 checks): Copy camera puts the line in the box (and on the clipboard where allowed), Paste camera with it adds the camera and switches to it, C reaches an added camera before the own cameras. *Measured when built:* headless Chromium put the line on the clipboard ("Copied.").
 
 *Questions*
 1. Also **Paste camera** in the game (for moving cameras between browsers), not only Copy? **Recommended: yes**; it is small and lets you check a line before sending it.

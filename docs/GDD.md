@@ -1291,7 +1291,7 @@ Asked by Petr (2026-11-23): "adjust position of camera by controls and allow to 
 4. Own cameras live in this browser only, with no export to a file? **Recommended: yes for now**; export and import can follow later like the session files.
 5. Limit 6 own cameras? **Recommended: yes**, so C does not get long.
 
-**11q-b. View distance and haze in Camera edit (proposed, version set at Release)**
+**11q-b. View distance and haze in Camera edit (approved 2026-11-23, questions as recommended; version set at Release)**
 
 Asked by Petr (2026-11-23), after trying Camera edit: "Camera edit should also allow distance before fog. When I tilt camera in some configurations you cannot see enough distance ahead."
 

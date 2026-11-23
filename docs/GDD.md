@@ -1340,7 +1340,7 @@ Asked by Petr (2026-11-23), after 11q-b: "allow to see more ahead... way more...
 
 *Proposal: far view in Chase, and Behind and CLOSE drawn to the top of the screen.*
 
-1. **Chase: View distance up to 4000 m** (was 1200; the Silverstone circuit is about 1.8 × 1.2 km, so from anywhere on track the whole circuit fits inside 4 km).
+1. **Chase: View distance up to 4000 m** (was 1200; the circuit measures 1.7 × 1.0 km in the game's track data, 2.0 km corner to corner, so from anywhere on track the whole circuit is well inside 4 km, and 2500 m would already cover it).
    - **Two coarser tile levels**, 320 m and 640 m (same 512 px pictures, 0.6 and 1.25 m a pixel), used beyond 600 m and 1500 m. Far away a pixel on screen covers several metres, so they look the same as finer tiles there and keep the tile count about what 1200 m costs today.
    - The scenery (walls, trees, stands, boards) is drawn out to 1500 m at most; beyond that only the ground (track, run-off, grass) is drawn, too small to miss.
    - The camera's far plane and the grass plane follow the View distance (as now). The default stays 600 m with haze from 40 %, so nothing changes until the slider or Q/E is moved.

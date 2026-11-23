@@ -51,8 +51,8 @@ const CAM_KEY = { behind: 'sgp_cam', close: 'sgp_cam_close' };
 const CAM_OLD = { behind: { zK: 1, hk: 2.6 }, close: { zK: 0.4 } }; // defaults before 1.24.0: saved values equal to these move to the new defaults (GDD 11h)
 const CAM_VAL = { behind: Object.assign({}, CAM_DEF.behind), close: Object.assign({}, CAM_DEF.close) };
 let TILT_CAM = 'behind'; // the tilted camera whose values are in TILT
-function camSave(name) { // Behind and CLOSE in their own keys, an own camera with the own cameras (GDD 11q)
-  if (!(name in CAM_KEY)) { ownSave(); return; }
+function camSave(name) { // Behind and CLOSE in their own keys, an own or added camera with its list (GDD 11q, 11q-e)
+  if (!(name in CAM_KEY)) { camKeep(name); return; }
   try { localStorage.setItem(CAM_KEY[name], JSON.stringify(CAM_VAL[name])); } catch { /* storage blocked: the camera values are not saved */ }
 }
 function camSet(d, v, save) { // clamps, applies to the tilted camera in use, saves; returns the display value
@@ -811,7 +811,7 @@ const camTuned = () => camTilted() || CAM.mode === 'low'; // the cameras with a 
 // CAM.id: the camera picked (built-in or own, GDD 11q); CAM.mode: how it is drawn (an own camera's base). force: load
 // the values again, also for the camera in use (after an own camera was replaced)
 function setCamMode(m, force) {
-  const o = ownGet(m); let base = o ? o.base : m;
+  const o = camEntry(m); let base = o ? o.base : m;
   if (base === 'low' && !lowAvail()) { m = base = 'behind'; }
   if (!CAM_NAME[base] || (!force && CAM.id === m && CAM.mode === base)) { return; }
   CAM.id = m; CAM.mode = base;

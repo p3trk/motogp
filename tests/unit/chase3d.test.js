@@ -99,9 +99,9 @@ test('lowProject: the bike\'s foot in the lower middle of the screen; behind the
   assert.deepEqual(G.lowProject(b.x - Math.cos(b.h) * 30, b.y - Math.sin(b.h) * 30), [-1e4, -1e4]);
   assert.deepEqual(G.worldToScreen(b.x, b.y), [x, y], 'worldToScreen in Chase');
 });
-test('lowLevels: 20, 40, 80 and 160 m; the fine level cleared when the flat walls come and go', () => {
-  const { G } = load(); assert.deepEqual(G.lowLevels().map(L => L.m), [20, 40, 80, 160]);
-  G.LOW.near.map.set(1, {}); G.TILE_WALLS.on3d = !G.TILE_WALLS.on3d; G.lowLevels(); assert.equal(G.LOW.near.map.size, 0);
+test('lowLevels: 20, 40, 80, 160, 320 and 640 m; Chase\'s own levels cleared when the flat walls come and go', () => {
+  const { G } = load(); assert.deepEqual(G.lowLevels().map(L => L.m), [20, 40, 80, 160, 320, 640]);
+  G.LOW.near.map.set(1, {}); G.LOW.far[1].map.set(1, {}); G.TILE_WALLS.on3d = !G.TILE_WALLS.on3d; G.lowLevels(); assert.equal(G.LOW.near.map.size, 0); assert.equal(G.LOW.far[1].map.size, 0);
 });
 test('lowTiles: fine tiles near the eye, coarse far away, all within the range and ahead', () => {
   const { G, b } = chase(); G.lowCamera(b, 0, 0); const ex = G.LOW.eye[0], ey = -G.LOW.eye[1];
@@ -171,6 +171,7 @@ test('lowLights, lowLightsBack: the scenery lit by the world sun, the bikes by t
 test('lowNear: a piece within the range of the eye', () => {
   const { G } = load(); const R = G.LOW_VAL.range;
   assert.equal(G.lowNear([0, 0, 10, 10], 5, 5), true); assert.equal(G.lowNear([0, 0, 10, 10], 10 + R + 1, 5), false);
+  G.LOW_VAL.range = 4000; assert.equal(G.lowNear([0, 0, 10, 10], 10 + 1400, 5), true); assert.equal(G.lowNear([0, 0, 10, 10], 10 + 1600, 5), false, 'scenery only out to 1500 m (GDD 11q-c)');
 });
 test('lowPlace: pieces and cells near the eye placed at real height, the others hidden', () => {
   const { G, b } = chase(); G.walls3DInit(); const n = G.lowPlace(b.x, b.y);

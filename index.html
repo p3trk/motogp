@@ -6066,7 +6066,7 @@ const mainCtx = cv.getContext('2d', { alpha: false });
 const hcv = document.createElement('canvas'); hcv.id = 'hud'; cv.after(hcv);
 // tilted view: the ground plane is rendered top-down into two offscreen canvases (near band at full detail,
 // far band at half resolution), then projected onto the screen in thin horizontal strips (GDD 11a)
-const nearCv = mkCanvas(1, 1), farCv = mkCanvas(1, 1);
+const nearCv = mkCanvas(1, 1), farCv = mkCanvas(1, 1), distCv = mkCanvas(1, 1); // distCv: the distant band beyond 6 screens (GDD 11q-c)
 const hudCtx = hcv.getContext('2d');
 let ctx = mainCtx;
 let DPR = 1, VW = 800, VH = 600;
@@ -6084,7 +6084,7 @@ const CAM_SET = [ // k: TILT field, f: display unit -> TILT value, rs: needs res
   { k: 'zBase', lbl: 'Zoom base', unit: 'm', min: 10, max: 60, step: 1 },
   { k: 'zK', lbl: 'Zoom speed factor', unit: '', min: 0.1, max: 2, step: 0.05 },
   { k: 'wk', lbl: 'Ground width', unit: '\u00D7 screen', min: 1.5, max: 3.5, step: 0.05, rs: 1 },
-  { k: 'hk', lbl: 'Ground depth', unit: '\u00D7 screen', min: 1.5, max: 6, step: 0.05, rs: 1 },
+  { k: 'hk', lbl: 'Ground depth', unit: '\u00D7 screen; last step: to screen top', min: 1.5, max: 6.05, step: 0.05, rs: 1 }, // 6.05: To screen top (GDD 11q-c)
   { k: 'nearQ', lbl: 'Near band quality', unit: '', min: 0.4, max: 2, step: 0.05, rs: 1 },
   { k: 'farQ', lbl: 'Far band quality', unit: '', min: 0.25, max: 0.8, step: 0.05, rs: 1 },
   { k: 'fade', lbl: 'Fade zone', unit: '%', min: 0, max: 60, step: 1, f: 0.01, rs: 1 },
@@ -6134,6 +6134,23 @@ for (const name in CAM_KEY) try {
   if ('profile' in s) camSave(name); // the profile field is no longer written
 } catch { /* saved camera values unreadable or storage blocked: the defaults stay */ }
 camLoad('behind');
+const HK_TOP = 6.05; // the Ground depth step that means To screen top (GDD 11q-c)
+// Ground depth is To screen top
+function tiltAuto() { return TILT.hk > HK_TOP - 0.025; }
+// the ground depth (screens) where the ground meets the top of the screen, or the horizon when that is on screen: for
+// the normal and the widest view (Widen at speed), plus 3 %, between 1.5 and 20 (GDD 11q-c)
+function tiltTopDepth() {
+  let D = 0;
+  for (const w of [0, 1]) {
+    const k = 1 - TILT.wd * w, P = TILT.p * VH * k, a = Math.atan(Math.tan(TILT.a) * k), den = P * Math.cos(a) - VH * Math.sin(a);
+    D = Math.max(D, den > 0 ? VH * P / den : Infinity);
+  }
+  return clamp(D * 1.03 / VH, 1.5, 20);
+}
+// the ground depth drawn (screens): the slider's, or To screen top
+function tiltDepth() { return tiltAuto() ? tiltTopDepth() : TILT.hk; }
+// half the width of the ground picture (canvas px): the distant band is wider than the rest (GDD 11q-c)
+function tiltHalfW() { return LAYERS[2] ? LAYERS[2].w / 2 : RW / 2; }
 const tiltP = () => TILT.p * VH * (1 - TILT.wd * CAM.w); // camera distance used for drawing, shorter at speed: wider view (GDD 11h)
 const tiltA = () => CAM.w > 0 ? Math.atan(Math.tan(TILT.a) * (1 - TILT.wd * CAM.w)) : TILT.a; // tilt used for drawing: lowered with the distance, so the horizon (at distance x cot(tilt)) stays put
 function tiltBikeH() { const P = tiltP(), ca = Math.cos(tiltA()), sa = Math.sin(tiltA()), s = Math.min(TILT.bike * VH, 0.8 * P * ca / sa); return s * P / (ca * P - s * sa); } // canvas px above the bottom edge that project to TILT.bike of the screen (kept below the horizon at P*cot(a), GDD 1.13.0)
@@ -6143,12 +6160,17 @@ function resize() {
   const tilt = camTilted();
   ODPR = tilt ? clamp(TILT.nearQ * TILT.q, 1, Math.max(1, DPR)) : DPR; // tilted view is resampled anyway; near quality above 1 uses Retina pixels (GDD 1.13.0)
   cv.width = Math.round(VW * ODPR); cv.height = Math.round(VH * ODPR);
-  RW = tilt ? Math.round(VW * TILT.wk) : VW; RH = tilt ? Math.round(VH * TILT.hk) : VH;
+  RW = tilt ? Math.round(VW * TILT.wk) : VW; RH = tilt ? Math.round(VH * tiltDepth()) : VH;
   const layer = (c, x0, y0, w, h, dpr) => { if (c !== cv) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); } return { c, g: c === cv ? mainCtx : c.getContext('2d', { alpha: false }), x0, y0, w, h, dpr }; };
   if (tilt) {
     const P = TILT.p * VH * (1 - TILT.wd), hN = Math.round(VH), wN = Math.min(RW, Math.ceil(VW * (P + hN * Math.sin(TILT.a)) / P) + 8);
     const hB = Math.round(hN * TILT.fade); // far band reaches this far into the near band, where the two cross-fade (GDD 1.11.6)
-    LAYERS = [layer(farCv, 0, 0, RW, RH - hN + hB + 4, TILT.farQ * TILT.q), layer(nearCv, (RW - wN) / 2, RH - hN, wN, hN, TILT.nearQ * TILT.q)]; LAYERS[0].hB = hB;
+    const D6 = 6 * VH, y0F = RH > D6 + 1 ? RH - D6 : 0; // beyond 6 screens the distant band takes over (GDD 11q-c)
+    LAYERS = [layer(farCv, 0, y0F, RW, RH - y0F - hN + hB + 4, TILT.farQ * TILT.q), layer(nearCv, (RW - wN) / 2, RH - hN, wN, hN, TILT.nearQ * TILT.q)]; LAYERS[0].hB = hB;
+    if (y0F > 0) { // as wide as the view at the far edge, at 0.15 resolution; it fades into the far band over half a screen
+      const Pw = TILT.p * VH * (1 - TILT.wd), wD = Math.max(RW, Math.ceil(VW * (Pw + RH * Math.sin(TILT.a)) / Pw) + 8), hBD = Math.round(VH * 0.5);
+      LAYERS.push(Object.assign(layer(distCv, Math.round((RW - wD) / 2), 0, wD, y0F + hBD + 4, 0.15 * TILT.q), { hB: hBD }));
+    }
   } else LAYERS = [layer(cv, 0, 0, VW, VH, DPR)];
 }
 
@@ -7145,7 +7167,7 @@ function projectTilted() {
   // as small steps, worst where the near and far bands join (GDD 1.11.5)
   // the sharper near band fades into the far band over the last hB of the near band, so the picture does not
   // get blurrier in one step where they join (GDD 1.11.6)
-  const hB = far.hB, hF = hN - hB;
+  const hB = far.hB, hF = hN - hB, dist = LAYERS[2], dS = RH - far.y0;
   const row = (Ly, u0, u1, h0, h1, sc) => {
     const d = Ly.dpr, cw = Ly.c.width;
     const sy0 = Math.max(0, (RH - h1 - Ly.y0) * d), sh = Math.min(Ly.c.height, (RH - h0 - Ly.y0) * d) - sy0; if (sh <= 0) return;
@@ -7158,6 +7180,7 @@ function projectTilted() {
     const u1 = Math.min(uTop, u0 + du), h0 = hOf(u0), h1 = hOf(u1), hm = (h0 + h1) / 2, sc = P / (P + hm * sa);
     if (hm < hN) row(near, u0, u1, h0, h1, sc);
     if (hm > hF) { const a = hm >= hN ? 1 : (hm - hF) / hB; if (a < 1) { g.globalAlpha = a; } row(far, u0, u1, h0, h1, sc); g.globalAlpha = 1; }
+    if (dist && hm > dS - dist.hB) { const a = hm >= dS ? 1 : (hm - dS + dist.hB) / dist.hB; if (a < 1) { g.globalAlpha = a; } row(dist, u0, u1, h0, h1, sc); g.globalAlpha = 1; } // the distant band over the far one (GDD 11q-c)
   }
 }
 function drawWorldLayer(Ly, sx, sy) {
@@ -7226,9 +7249,10 @@ function drawWorldLayer(Ly, sx, sy) {
   for (const b of list) if (!gl3DOn(b)) drawBike(b, vis);
   drawParticles(vis);
   ctx.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0);
-  if (camTilted() && Ly.y0 === 0) { // haze towards the horizon
-    const fh = RH * TILT.haze, g = ctx.createLinearGradient(0, 0, 0, fh); // Haze depth (GDD 11q-b)
-    g.addColorStop(0, 'rgba(201,216,222,1)'); g.addColorStop(1, 'rgba(201,216,222,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, Ly.w, fh);
+  const fh = RH * TILT.haze; // Haze depth (GDD 11q-b), over every band that reaches into it (the distant one, GDD 11q-c)
+  if (camTilted() && Ly.y0 < fh) { // haze towards the horizon
+    const g = ctx.createLinearGradient(0, -Ly.y0, 0, fh - Ly.y0);
+    g.addColorStop(0, 'rgba(201,216,222,1)'); g.addColorStop(1, 'rgba(201,216,222,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, Ly.w, fh - Ly.y0);
   }
 }
 function drawTrackPaint(vis) {
@@ -7758,13 +7782,13 @@ function groundTexture(c) {
 function ground3DInit() {
   if (GROUND.ready) { return; }
   GROUND.scene = new THREE.Scene();
-  for (let k = 0; k < 3; k++) {
+  for (let k = 0; k < 5; k++) { // near, near fading into far, far, far fading into distant, distant (GDD 11q-c)
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12), 3));
     g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(8), 2));
     g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(16), 4));
     g.setIndex([0, 1, 2, 0, 2, 3]);
-    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: k === 1, depthTest: false, depthWrite: false, side: THREE.DoubleSide }));
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: k === 1 || k === 3, depthTest: false, depthWrite: false, side: THREE.DoubleSide }));
     m.frustumCulled = false; m.renderOrder = k; GROUND.scene.add(m); GROUND.quads.push(m);
   }
   GROUND.blur = ground3DBlurMesh();
@@ -7808,7 +7832,8 @@ function ground3DBlurMesh() {
   return { zoom, show };
 }
 
-// places the ground quads for this frame from the band layout of resize() (LAYERS: far, near)
+// places the ground quads for this frame from the band layout of resize() (LAYERS: far, near and, beyond 6 screens,
+// distant)
 function ground3DPlace() {
   const far = LAYERS[0], near = LAYERS[1], hN = near.h, hB = far.hB, hF = hN - hB;
   const [qN, qFade, qFar] = GROUND.quads;
@@ -7819,6 +7844,12 @@ function ground3DPlace() {
   groundQuad(qN, near.x0, near.y0, near.x0 + near.w, near.y0 + hN, 1, 0, 1, 1);
   groundQuad(qFade, far.x0, RH - hN, far.x0 + far.w, RH - hF, fv(RH - hN), fv(RH - hF), 1, 0); // fades in from hF up to hN
   groundQuad(qFar, far.x0, far.y0, far.x0 + far.w, RH - hN, 1, fv(RH - hN), 1, 1);
+  const dist = LAYERS[2], [qDFade, qDist] = GROUND.quads.slice(3);
+  if (!dist) { qDFade.visible = qDist.visible = false; return; }
+  qDFade.material.map = qDist.material.map = groundTexture(dist.c); qDFade.material.needsUpdate = qDist.material.needsUpdate = !qDist.userData.mapped; qDist.userData.mapped = true;
+  const dv = cy => 1 - (cy - dist.y0) / dist.h, yF = far.y0; // the distant band fades in over the far band's top dist.hB rows
+  groundQuad(qDFade, dist.x0, yF, dist.x0 + dist.w, yF + dist.hB, dv(yF), dv(yF + dist.hB), 1, 0);
+  groundQuad(qDist, dist.x0, dist.y0, dist.x0 + dist.w, yF, 1, dv(yF), 1, 1);
 }
 
 // the screen mask of the blur: the road with its kerbs and the bikes (white), on a 1/4 resolution canvas
@@ -8148,7 +8179,8 @@ function walls3DVisible(p) {
   for (const [x, y] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) {
     const [cx, cy] = worldToCanvas(x, y); a = Math.min(a, cx); b = Math.min(b, cy); c = Math.max(c, cx); d = Math.max(d, cy);
   }
-  return c > -0.2 * RW && a < 1.2 * RW && d > -0.05 * RH && b < yMax;
+  const hw = tiltHalfW(); // the distant band is wider than the ground width (GDD 11q-c)
+  return c > RW / 2 - 1.4 * hw && a < RW / 2 + 1.4 * hw && d > -0.05 * RH && b < yMax;
 }
 // this frame's matrices and visible pieces, the haze and the cut at the horizon and the ground's sides; returns the
 // pieces drawn
@@ -8170,8 +8202,8 @@ function walls3DPlace() {
   // the far edge, hidden by a tree line, which made a flat bar at the top); and at the ground's sides (|u| <= RW/2)
   const [far, left, right] = WALLS3D.clip;
   far.normal.set(0, ca, sa); far.constant = RH;
-  left.normal.set(1, 0, 0); left.constant = RW / 2;
-  right.normal.set(-1, 0, 0); right.constant = RW / 2;
+  left.normal.set(1, 0, 0); left.constant = tiltHalfW();
+  right.normal.set(-1, 0, 0); right.constant = tiltHalfW();
   estate3DPlace(F); // trees, stands and buildings (phase 3)
   sunLightPlace(F, WALLS3D.lights); // the sun fixed in the world (phase 5)
   WALLS3D.drawn = n;
@@ -8673,12 +8705,13 @@ function sunLightPlace(F, lights) {
 // come from the Onboard branch (GDD 11p, not used; Petr 2026-11-20: "feel free to use the code"). Frame: X = game x,
 // Y = -game y, Z = up: right-handed, so the three.js perspective camera draws the world the right way round (the game's
 // y runs down the top-down screen). Inside the code the camera is 'low': 'chase' is the Top-down camera's id.
-const LOW = { ready: false, scene: null, cam: null, fog: null, base: null, pool: [], tex: new Map(), shadows: [], shadowTex: null, eye: null, yaw: 0, yawL: null, at: null, hz: [0, 0], tiles: 0, aniso: 1, near: { m: 20, map: new Map(), cap: 64 }, on3d: null, keep: null };
-// fixed settings (the draw distance and the haze are the View distance and Haze start sliders, GDD 11q-b): split: tiles
-// nearer than these distances (m) are drawn as four finer tiles (160 -> 80 -> 40 -> 20 m); near: the camera's near plane
+const LOW = { ready: false, scene: null, cam: null, fog: null, base: null, pool: [], tex: new Map(), shadows: [], shadowTex: null, eye: null, yaw: 0, yawL: null, at: null, hz: [0, 0], tiles: 0, aniso: 1, near: { m: 20, map: new Map(), cap: 64 }, far: [{ m: 320, map: new Map(), cap: 60 }, { m: 640, map: new Map(), cap: 30 }], on3d: null, keep: null };
+// fixed settings (the draw distance and the haze are the View distance and Haze start sliders, GDD 11q-b): scenery: the
+// 3D scenery is drawn out to this distance at most (GDD 11q-c); split: tiles nearer than these distances (m) are drawn
+// as four finer tiles (640 -> 320 -> 160 -> 80 -> 40 -> 20 m); near: the camera's near plane
 // (m); texCap: ground textures kept on the GPU; pitch: share of the bike's pitch the camera follows; widen: at full
 // Widen at speed, the camera drops back this far (m) and the field of view opens this much (deg) above 200 km/h
-const LOW_FIX = { split: [60, 150, 300], near: 0.1, texCap: 180, pitch: 0.3, widen: [1, 10] };
+const LOW_FIX = { scenery: 1500, split: [60, 150, 300, 600, 1500], near: 0.1, texCap: 180, pitch: 0.3, widen: [1, 10] };
 // tuning (GDD 11a, the pause-menu panel), in display units, saved in localStorage 'sgp_cam_low'
 const LOW_SET = [
   { k: 'dist', lbl: 'Distance', unit: 'm', min: 3, max: 8, step: 0.1 },
@@ -8688,7 +8721,7 @@ const LOW_SET = [
   { k: 'lag', lbl: 'Follow lag', unit: 's', min: 0, max: 0.6, step: 0.05 },
   { k: 'wd', lbl: 'Widen at speed', unit: '%', min: 0, max: 100, step: 5 },
   { k: 'side', lbl: 'Side offset', unit: 'm', min: -2, max: 2, step: 0.1 }, // GDD 11q: the camera slides to the bike's right (+) or left (-)
-  { k: 'range', lbl: 'View distance', unit: 'm', min: 300, max: 1200, step: 50 }, // GDD 11q-b: the ground, scenery and haze end here
+  { k: 'range', lbl: 'View distance', unit: 'm', min: 300, max: 4000, step: 100 }, // up to 4000 m since GDD 11q-c // GDD 11q-b: the ground, scenery and haze end here
   { k: 'haze', lbl: 'Haze start', unit: '%', min: 0, max: 90, step: 5 }, // of the view distance
 ];
 const LOW_DEF = Object.freeze({ dist: 4.5, height: 1.6, down: 6, fov: 60, lag: 0.25, wd: 100, side: 0, range: 600, haze: 40 });
@@ -8781,11 +8814,11 @@ function lowProjectPt(X, Y, Z) {
 // worldToScreen for Chase: a ground point on screen, far off screen when it is behind the camera
 function lowProject(x, y) { return lowProjectPt(x, -y, 0) || [-1e4, -1e4]; }
 
-// the tile levels, finest first: 20 m (Chase's own, 25.6 px a metre), then the 40, 80 and 160 m levels of TLV; the
-// fine level is cleared when the tiles start or stop leaving out the flat walls (tileWallsSync clears TLV)
+// the tile levels, finest first: 20 m (Chase's own, 25.6 px a metre), then the 40, 80 and 160 m levels of TLV, then
+// Chase's far 320 and 640 m levels (GDD 11q-c); Chase's own levels are cleared when the tiles start or stop leaving out the flat walls (tileWallsSync clears TLV)
 function lowLevels() {
-  if (LOW.on3d !== TILE_WALLS.on3d) { LOW.near.map.clear(); LOW.on3d = TILE_WALLS.on3d; }
-  return [LOW.near, TLV[0], TLV[1], TLV[2]];
+  if (LOW.on3d !== TILE_WALLS.on3d) { for (const L of [LOW.near, ...LOW.far]) { L.map.clear(); } LOW.on3d = TILE_WALLS.on3d; }
+  return [LOW.near, TLV[0], TLV[1], TLV[2], ...LOW.far];
 }
 // the ground tiles in view from the eye (ex, ey in game metres) looking along yaw, as a quadtree: the 160 m tiles
 // within the range and inside the view's width, each split into four while it is nearer than LOW_FIX.split
@@ -8801,9 +8834,9 @@ function lowTiles(ex, ey, yaw, fov) {
     if (k > 0 && near < LOW_FIX.split[k - 1]) { for (let i = 0; i < 4; i++) { visit(k - 1, tx * 2 + (i & 1), ty * 2 + (i >> 1)); } return; }
     out.push({ k, tx, ty, near });
   };
-  const M = LV[3].m;
+  const top = LV.length - 1, M = LV[top].m;
   for (let tx = Math.floor((ex - R) / M); tx <= Math.floor((ex + R) / M); tx++) {
-    for (let ty = Math.floor((ey - R) / M); ty <= Math.floor((ey + R) / M); ty++) { visit(3, tx, ty); }
+    for (let ty = Math.floor((ey - R) / M); ty <= Math.floor((ey + R) / M); ty++) { visit(top, tx, ty); }
   }
   return out;
 }
@@ -8929,7 +8962,7 @@ function lowLightsBack() {
 // a walls-scene piece (box [x0, y0, x1, y1] in game metres) within the range of the eye (ex, ey)
 function lowNear(box, ex, ey) {
   const [x0, y0, x1, y1] = box;
-  return Math.hypot(Math.max(x0 - ex, 0, ex - x1), Math.max(y0 - ey, 0, ey - y1)) < LOW_VAL.range;
+  return Math.hypot(Math.max(x0 - ex, 0, ex - x1), Math.max(y0 - ey, 0, ey - y1)) < Math.min(LOW_VAL.range, LOW_FIX.scenery);
 }
 // places the walls-scene pieces and estate cells within the range of the eye (ex, ey in game metres) in world metres
 // at real height (they are built WALL_HS tall for the tilted cameras) and hides the others; returns the pieces shown
@@ -9108,7 +9141,19 @@ function camEdStep(code, n, fine) {
 // from the bike's row on the ground picture to the haze band, at the current zoom (GDD 11q-b)
 function camEdAhead() {
   if (CAM.mode === 'low') { return LOW_VAL.range * LOW_VAL.haze / 100; }
-  return Math.max(0, RH * (1 - TILT.haze) - tiltBikeH()) / CAM.ppm;
+  return Math.max(0, Math.min(RH * (1 - TILT.haze), camEdTop()) - tiltBikeH()) / CAM.ppm;
+}
+// the ground depth (canvas px) seen at the top of the screen now, Infinity when the horizon is on screen (GDD 11q-c)
+function camEdTop() {
+  const P = tiltP(), a = tiltA(), den = P * Math.cos(a) - VH * Math.sin(a);
+  return den > 0 ? VH * P / den : Infinity;
+}
+// what ends the clear view (GDD 11q-c): Chase its View distance; Behind and CLOSE the top of the screen, the haze (To
+// screen top, or a thick haze), or the Ground depth
+function camEdLimit() {
+  if (CAM.mode === 'low') { return 'view distance'; }
+  if (camEdTop() < RH * (1 - TILT.haze)) { return 'screen top'; }
+  return tiltAuto() ? 'haze' : 'ground depth';
 }
 // the edit panel's lines: title, one line per key pair with the setting's value, and the other keys
 function camEdLines() {
@@ -9116,9 +9161,11 @@ function camEdLines() {
   const lines = ['CAMERA EDIT \u00B7 ' + camName(CAM.id)];
   for (const [keys, what] of CAMED_HELP) {
     const d = set.find(s => s.k === CAMED_KEYS[kind]['Key' + keys[0]][0]);
-    lines.push(`${keys}  ${typeof what === 'string' ? what : what[kind]}  ${+camEdGet(d).toFixed(2)}${d.unit && !d.unit.startsWith('\u00D7') ? ' ' + d.unit : ''}`);
+    const unit = d.unit && !d.unit.startsWith('\u00D7') ? ' ' + d.unit : '';
+    const val = d.k === 'hk' && tiltAuto() ? 'to screen top' : +camEdGet(d).toFixed(2) + unit;
+    lines.push(`${keys}  ${typeof what === 'string' ? what : what[kind]}  ${val}`);
   }
-  lines.push(`clear ahead \u2248 ${Math.round(camEdAhead())} m before the haze`);
+  lines.push(`clear ahead \u2248 ${Math.round(camEdAhead())} m \u00B7 limit: ${camEdLimit()}`);
   lines.push('Shift fine \u00B7 Space ' + (CAMED.from === 'replay' ? 'play/pause' : 'autopilot/freeze'), 'Enter save as new \u00B7 Backspace undo \u00B7 Esc done');
   return lines;
 }
@@ -10291,7 +10338,7 @@ function boot() {
   requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
   setInterval(() => { if (UI.state === 'menu') { for (let k = 0; k < 4; k++) simStep(SUB); } }, 1000 / 30);
 }
-window.__sgp = { CAMED, OWN, CAM_VAL, camValues, camEdAhead, LOW, LOW_VAL, LOW_DEF, LOW_FIX, lowEye, lowAvail, lowOn, lowProjectPt, GL3D, gl3DDraw, gl3DOn, gl3DMesh, gl3DBikeFrame, gl3DPoseWeights, worldToScreen, gl3DPlanePoint, gl3DProjection, tiltP, Touch: TouchCtl, bikeStyleNames: () => BIKE_STYLES.map(st => st && st.name), setBikeStyleX: n => { BIKE_STYLE = n; for (const k in SPRITES) { delete SPRITES[k]; } }, bikeStyleCount: () => BIKE_STYLES.length - 1, bikeSpriteX: (t, n, v) => bikeSprite(t, n, v), tiltProjectX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } projectTilted(); return { VW, VH, RW, RH }; }, tiltProject3DX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } drawSky(mainCtx); const on = gl3DDraw([]); mainCtx.setTransform(1, 0, 0, 1, 0, 0); if (on) { mainCtx.drawImage(GL3D.canvas, 0, 0); } return { VW, VH, RW, RH, on }; }, ground3DOn, walls3DOn, wallKinds, WALLS3D, WALL_KIND, PERF, TILE_WALLS, SCN, TEAMS, EST, GROUND, SKY, SUN, SIDE3D, sunShadows, walls3DFog, horizonYX: () => { const P = tiltP(), a = tiltA(); return VH - RH * Math.cos(a) * P / (P + RH * Math.sin(a)); }, screenX: () => { const o = document.createElement('canvas'); o.width = cv.width; o.height = cv.height; const g = o.getContext('2d'); g.drawImage(cv, 0, 0); if (GL3D.canvas && GL3D.shown) { g.drawImage(GL3D.canvas, 0, 0, o.width, o.height); } return o; }, worldToScreenX: (x, y) => worldToScreen(x, y), worldToCanvasX: (x, y) => worldToCanvas(x, y), frameX: t => frame(t), setCamModeX: m => setCamMode(m), CAM, RP, Rec, Lib, Ghost, W, T, PHYS, Input, FX, Records, completeLapX: b => completeLap(b), trackLimitsX: b => trackLimits(b), longLapX: b => longLap(b), applyDropX: b => applyDrop(b), limitRefX: (s0, s1) => limitRef(s0, s1), stepBikeX: (b, dt) => stepBike(b, dt, W), SURF, drawWorldX: () => drawWorld(), speedBlurX: () => speedBlur(), speedVibX: () => speedVib(), SPL, GEO, resizeX: () => resize(), drawSpeedLinesX: dt => { ctx = hudCtx; try { drawSpeedLines(dt); } finally { ctx = mainCtx; } }, camNameX: () => TILT_CAM, setupSession, simStep, standings, UI, SUB, TILT, setAIReal: v => { AI_REAL = v; } };
+window.__sgp = { CAMED, OWN, CAM_VAL, camValues, camEdAhead, tiltAuto, camSetX: (k, v) => camSet(CAM_SET.find(d => d.k === k), v, false), RHX: () => RH, layersX: () => LAYERS.length, LOW, LOW_VAL, LOW_DEF, LOW_FIX, lowEye, lowAvail, lowOn, lowProjectPt, GL3D, gl3DDraw, gl3DOn, gl3DMesh, gl3DBikeFrame, gl3DPoseWeights, worldToScreen, gl3DPlanePoint, gl3DProjection, tiltP, Touch: TouchCtl, bikeStyleNames: () => BIKE_STYLES.map(st => st && st.name), setBikeStyleX: n => { BIKE_STYLE = n; for (const k in SPRITES) { delete SPRITES[k]; } }, bikeStyleCount: () => BIKE_STYLES.length - 1, bikeSpriteX: (t, n, v) => bikeSprite(t, n, v), tiltProjectX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } projectTilted(); return { VW, VH, RW, RH }; }, tiltProject3DX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } drawSky(mainCtx); const on = gl3DDraw([]); mainCtx.setTransform(1, 0, 0, 1, 0, 0); if (on) { mainCtx.drawImage(GL3D.canvas, 0, 0); } return { VW, VH, RW, RH, on }; }, ground3DOn, walls3DOn, wallKinds, WALLS3D, WALL_KIND, PERF, TILE_WALLS, SCN, TEAMS, EST, GROUND, SKY, SUN, SIDE3D, sunShadows, walls3DFog, horizonYX: () => { const P = tiltP(), a = tiltA(); return VH - RH * Math.cos(a) * P / (P + RH * Math.sin(a)); }, screenX: () => { const o = document.createElement('canvas'); o.width = cv.width; o.height = cv.height; const g = o.getContext('2d'); g.drawImage(cv, 0, 0); if (GL3D.canvas && GL3D.shown) { g.drawImage(GL3D.canvas, 0, 0, o.width, o.height); } return o; }, worldToScreenX: (x, y) => worldToScreen(x, y), worldToCanvasX: (x, y) => worldToCanvas(x, y), frameX: t => frame(t), setCamModeX: m => setCamMode(m), CAM, RP, Rec, Lib, Ghost, W, T, PHYS, Input, FX, Records, completeLapX: b => completeLap(b), trackLimitsX: b => trackLimits(b), longLapX: b => longLap(b), applyDropX: b => applyDrop(b), limitRefX: (s0, s1) => limitRef(s0, s1), stepBikeX: (b, dt) => stepBike(b, dt, W), SURF, drawWorldX: () => drawWorld(), speedBlurX: () => speedBlur(), speedVibX: () => speedVib(), SPL, GEO, resizeX: () => resize(), drawSpeedLinesX: dt => { ctx = hudCtx; try { drawSpeedLines(dt); } finally { ctx = mainCtx; } }, camNameX: () => TILT_CAM, setupSession, simStep, standings, UI, SUB, TILT, setAIReal: v => { AI_REAL = v; } };
 if (document.fonts && document.fonts.ready) { Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1500))]).then(boot).catch(e => { console.error("boot failed", e && e.stack); }); } else boot();
 
 })();

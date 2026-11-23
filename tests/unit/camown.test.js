@@ -197,7 +197,7 @@ test('camEdStep: Chase keys move distance, height, side, look and view', () => {
 test('camEdLines: the camera name, each key pair with its value, and the other keys', () => {
   const { G } = play('behind', {}, true);
   let L = G.camEdLines(); assert.equal(L[0], 'CAMERA EDIT · Behind'); assert.equal(L[1], 'W S  camera distance  1.3'); assert.equal(L[2], 'R F  tilt  40 °');
-  assert.equal(L.length, 11); assert.equal(L[6], 'Q E  ground depth  2.9'); assert.equal(L[7], 'I K  haze thinner, thicker  22 %'); assert.match(L[8], /^clear ahead ≈ \d+ m before the haze$/); assert.match(L.at(-1), /Enter save as new/);
+  assert.equal(L.length, 11); assert.equal(L[6], 'Q E  ground depth  2.9'); assert.equal(L[7], 'I K  haze thinner, thicker  22 %'); assert.match(L[8], /^clear ahead ≈ \d+ m · limit: (screen top|ground depth|haze)$/); assert.match(L.at(-1), /Enter save as new/);
   G.setCamMode('low'); L = G.camEdLines(); assert.equal(L[1], 'W S  closer, further  4.5 m'); assert.equal(L[3], 'A D  left, right  0 m'); assert.equal(L[4], 'T G  look down  6 °');
 });
 test('camEdOpen, camEdClose: frozen with the menu hidden; back to riding or to the pause menu', () => {
@@ -275,7 +275,7 @@ test('camEdStep: Q/E and I/K move the view distance and the haze', () => {
   near(G.camEdStep('KeyE', 1), 2.95, 1e-9, 'E: deeper ground'); near(G.camEdStep('KeyQ', 1), 2.9, 1e-9);
   near(G.camEdStep('KeyI', 1), 21, 1e-9, 'I: thinner haze'); near(G.TILT.haze, 0.21, 1e-9); near(G.camEdStep('KeyK', 2), 23, 1e-9);
   G.setCamMode('low');
-  assert.equal(G.camEdStep('KeyE', 1), 650); assert.equal(G.camEdStep('KeyQ', 10), 300, 'never under 300 m');
+  assert.equal(G.camEdStep('KeyE', 1), 700); assert.equal(G.camEdStep('KeyQ', 10), 300, 'never under 300 m');
   assert.equal(G.camEdStep('KeyI', 1), 45, 'I: haze later'); assert.equal(G.camEdStep('KeyK', 1), 40);
 });
 test('camEdAhead: metres before the haze; a thinner haze or a deeper ground shows more', () => {
@@ -294,4 +294,81 @@ test('walls3DPlace, gl3DDraw, drawWorldLayer: the tilted haze band follows Haze 
   G.gl3DDraw([G.W.player]); assert.ok(fog, 'the bikes were drawn'); near(fog.near, 0.9 * G.RH * sa, 1e-6, 'bikes');
   const Ly = G.LAYERS[0], c = Ly.g; c.calls.length = 0; G.ctx = c; G.drawWorldLayer(Ly, 0, 0); G.ctx = G.mainCtx;
   const grad = c.calls.filter(k => k[0] === 'createLinearGradient').at(-1); near(grad[4], 0.1 * G.RH, 1e-6, '2D haze on the ground');
+});
+
+// --- far view (GDD 11q-c) -------------------------------------------------------------------------
+const WIN = { window: { innerWidth: 1470, innerHeight: 830 } };
+// screen height above the bottom edge of the ground's far edge at depth D (canvas px), as projectTilted draws it
+const edgeU = (G, D) => { const P = G.tiltP(), a = G.tiltA(); return D * Math.cos(a) * P / (P + D * Math.sin(a)); };
+test('tiltTopDepth: where the ground meets the top of the screen: Behind 3.7, CLOSE 8.4 screens (plus 3 %)', () => {
+  const { G } = play('behind', WIN);
+  near(G.tiltTopDepth(), 3.68 * 1.03, 0.02); G.CAM.w = 0; near(edgeU(G, G.tiltTopDepth() / 1.03 * G.VH), G.VH, 1, 'the far edge at the screen top');
+  G.setCamMode('close'); near(G.tiltTopDepth(), 8.44 * 1.03, 0.03);
+  const d = G.CAM_SET.find(k => k.k === 'a'); G.camSet(d, 50, false); const t50 = G.tiltTopDepth(); G.camSet(d, 58, false);
+  assert.ok(G.tiltTopDepth() > t50, 'grows with the tilt'); G.camSet(d, 70, false); assert.equal(G.tiltTopDepth(), 20, 'horizon on screen: 20 screens');
+});
+test('tiltAuto, tiltDepth: the last Ground depth step is To screen top', () => {
+  const { G } = play('behind', WIN); const d = G.CAM_SET.find(k => k.k === 'hk');
+  assert.equal(G.tiltAuto(), false); assert.equal(G.tiltDepth(), 2.9); assert.equal(d.max, 6.05);
+  G.camSet(d, 6.05, false); assert.equal(G.tiltAuto(), true); assert.equal(G.tiltDepth(), G.tiltTopDepth());
+  G.camSet(d, 6, false); assert.equal(G.tiltAuto(), false);
+});
+test('resize, tiltHalfW: beyond 6 screens a wide, soft distant band; below, the two bands as before', () => {
+  const { G } = play('close', WIN); assert.equal(G.LAYERS.length, 2); assert.equal(G.tiltHalfW(), G.RW / 2);
+  G.camSet(G.CAM_SET.find(k => k.k === 'hk'), 6.05, false); G.resize();
+  assert.equal(G.LAYERS.length, 3); near(G.RH, 8.44 * 1.03 * 830, 30);
+  const [far, nearL, dist] = G.LAYERS;
+  assert.equal(far.y0, G.RH - 6 * 830, 'the far band covers the last 6 screens'); assert.equal(dist.y0, 0); assert.equal(dist.h, far.y0 + dist.hB + 4);
+  assert.equal(dist.dpr, 0.15); assert.ok(dist.w > G.RW, 'wider than the ground'); assert.equal(G.tiltHalfW(), dist.w / 2);
+  assert.ok(dist.c.width * dist.c.height < 5e6, `${dist.c.width} x ${dist.c.height}`); assert.equal(nearL.y0 + nearL.h, G.RH);
+  G.camSet(G.CAM_SET.find(k => k.k === 'a'), 70, false); G.resize(); near(G.RH, 20 * 830, 1, '20 screens with the horizon on screen');
+  assert.ok(G.LAYERS[2].c.width * G.LAYERS[2].c.height < 6e6, 'about 4-5 million pixels at 20 screens');
+});
+test('projectTilted: the distant band is drawn over the top of the far band, fading in', () => {
+  const { G } = play('close', WIN); G.camSet(G.CAM_SET.find(k => k.k === 'hk'), 6.05, false); G.resize(); G.CAM.init = false; G.updateCamera(1 / 60);
+  const c = G.mainCtx; c.calls.length = 0; G.projectTilted();
+  const draws = c.calls.filter(k => k[0] === 'drawImage'), dist = G.LAYERS[2].c;
+  assert.ok(draws.some(k => k[1] === dist), 'distant band drawn'); assert.ok(draws.some(k => k[1] === G.LAYERS[0].c), 'far band drawn');
+});
+test('ground3DPlace: the distant band above the far band, fading in over its top; hidden without it', () => {
+  const { G } = play('close', WIN); G.ground3DInit(); G.ground3DPlace(); assert.equal(G.GROUND.quads[4].visible, false);
+  G.camSet(G.CAM_SET.find(k => k.k === 'hk'), 6.05, false); G.resize(); G.ground3DPlace();
+  const [, , , qDF, qD] = G.GROUND.quads, far = G.LAYERS[0], dist = G.LAYERS[2];
+  const yOf = q => { const p = q.geometry.attributes.position.array; return [p[1], p[7]]; }, rowOf = cy => G.groundPoint(0, cy)[1];
+  assert.equal(qD.visible, true); near(yOf(qD)[0], rowOf(0), 0.01, 'distant top at the far edge'); near(yOf(qD)[1], rowOf(far.y0), 0.01, 'meets the far band');
+  near(yOf(qDF)[1], rowOf(far.y0 + dist.hB), 0.01, 'fades in over hB'); assert.equal(qD.material.map.image, dist.c);
+  const col = qDF.geometry.attributes.color.array; assert.equal(col[3], 1); assert.equal(col[11], 0);
+});
+test('drawWorldLayer: the haze reaches into every band under it (distant and far)', () => {
+  const { G } = play('close', WIN); G.camSet(G.CAM_SET.find(k => k.k === 'hk'), 6.05, false); G.camSet(G.CAM_SET.find(k => k.k === 'haze'), 40, false); G.resize();
+  G.CAM.init = false; G.updateCamera(1 / 60); const far = G.LAYERS[0]; assert.ok(far.y0 < 0.4 * G.RH, 'sanity: the far band starts inside the haze');
+  const c = far.g; c.calls.length = 0; G.ctx = c; G.drawWorldLayer(far, 0, 0); G.ctx = G.mainCtx;
+  const grad = c.calls.filter(k => k[0] === 'createLinearGradient').at(-1); near(grad[2], -far.y0, 1e-6); near(grad[4], 0.4 * G.RH - far.y0, 1e-6);
+});
+test('walls3DVisible: pieces beside the ground are kept while the distant band is wider', () => {
+  const { G } = play('close', WIN); G.camSet(G.CAM_SET.find(k => k.k === 'hk'), 6.05, false); G.resize(); G.walls3DPlace();
+  near(G.WALLS3D.clip[1].constant, G.tiltHalfW(), 1e-9, 'side cut at the distant band'); assert.ok(G.tiltHalfW() > G.RW / 2);
+});
+test('camEdTop, camEdLimit: the screen top ends Behind\'s view, To screen top leaves the haze, Chase its distance', () => {
+  const { G } = play('behind', WIN, true); G.CAM.init = false; G.updateCamera(1 / 60); G.CAM.w = 0;
+  near(G.camEdTop(), 3.68 * 830, 30); G.camSet(G.CAM_SET.find(k => k.k === 'hk'), 6, false); G.resize();
+  assert.equal(G.camEdLimit(), 'screen top', 'depth 6 is past the screen top');
+  G.camSet(G.CAM_SET.find(k => k.k === 'hk'), 2, false); G.resize(); assert.equal(G.camEdLimit(), 'ground depth');
+  G.camSet(G.CAM_SET.find(k => k.k === 'hk'), 6.05, false); G.resize(); assert.equal(G.camEdLimit(), 'haze');
+  const ahead = G.camEdAhead(); assert.ok(ahead > 100 && ahead < 220, String(ahead));
+  G.camSet(G.CAM_SET.find(k => k.k === 'a'), 70, false); G.resize(); G.updateCamera(1 / 60); assert.equal(G.camEdTop(), Infinity, 'horizon on screen');
+  G.setCamMode('low'); assert.equal(G.camEdLimit(), 'view distance');
+});
+test('lowTiles: out to 4000 m with 320 and 640 m tiles far away; within the texture cap', () => {
+  const { G, b } = play('behind', {}, true); G.setCamMode('low');
+  const at = R => { G.LOW_VAL.range = R; return G.lowTiles(b.x, b.y, b.h, 60); };
+  const t12 = at(1200), t40 = at(4000), LV = G.lowLevels();
+  assert.ok(t12.length < 110, `1200 m now draws fewer tiles than the 124 it drew with 160 m tiles at most: ${t12.length}`);
+  assert.ok(t40.length <= 160, `4000 m: ${t40.length} tiles, about 1.3x what 1200 m drew before (124)`);
+  assert.ok(Math.max(...t40.map(q => q.near)) > 2500, 'reaches far'); assert.ok(t40.length <= G.LOW_FIX.texCap, 'within the texture cap');
+  for (const q of t40) { // a 640 m tile splits while its nearest point is within 1500 m, so its quarters reach 1500 + 640 x 1.42 m
+    const M = LV[q.k].m;
+    if (q.near < 600) { assert.ok(M <= 160, `${M} m tile at ${q.near} m`); }
+    if (q.near > 1500 + 640 * Math.SQRT2) { assert.equal(M, 640, `${M} m tile at ${q.near} m`); }
+  }
 });

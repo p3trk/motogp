@@ -271,7 +271,8 @@ function walls3DVisible(p) {
   for (const [x, y] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) {
     const [cx, cy] = worldToCanvas(x, y); a = Math.min(a, cx); b = Math.min(b, cy); c = Math.max(c, cx); d = Math.max(d, cy);
   }
-  return c > -0.2 * RW && a < 1.2 * RW && d > -0.05 * RH && b < yMax;
+  const hw = tiltHalfW(); // the distant band is wider than the ground width (GDD 11q-c)
+  return c > RW / 2 - 1.4 * hw && a < RW / 2 + 1.4 * hw && d > -0.05 * RH && b < yMax;
 }
 // this frame's matrices and visible pieces, the haze and the cut at the horizon and the ground's sides; returns the
 // pieces drawn
@@ -293,8 +294,8 @@ function walls3DPlace() {
   // the far edge, hidden by a tree line, which made a flat bar at the top); and at the ground's sides (|u| <= RW/2)
   const [far, left, right] = WALLS3D.clip;
   far.normal.set(0, ca, sa); far.constant = RH;
-  left.normal.set(1, 0, 0); left.constant = RW / 2;
-  right.normal.set(-1, 0, 0); right.constant = RW / 2;
+  left.normal.set(1, 0, 0); left.constant = tiltHalfW();
+  right.normal.set(-1, 0, 0); right.constant = tiltHalfW();
   estate3DPlace(F); // trees, stands and buildings (phase 3)
   sunLightPlace(F, WALLS3D.lights); // the sun fixed in the world (phase 5)
   WALLS3D.drawn = n;

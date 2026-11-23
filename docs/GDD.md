@@ -1341,7 +1341,7 @@ Asked by Petr (2026-11-23), after 11q-b: "allow to see more ahead... way more...
 *Proposal: far view in Chase, and Behind and CLOSE drawn to the top of the screen.*
 
 1. **Chase: View distance up to 4000 m** (was 1200; the circuit measures 1.7 × 1.0 km in the game's track data, 2.0 km corner to corner, so from anywhere on track the whole circuit is well inside 4 km, and 2500 m would already cover it).
-   - **Two coarser tile levels**, 320 m and 640 m (same 512 px pictures, 0.6 and 1.25 m a pixel), used beyond 600 m and 1500 m. Far away a pixel on screen covers several metres, so they look the same as finer tiles there and keep the tile count about what 1200 m costs today.
+   - **Two coarser tile levels**, 320 m and 640 m (same 512 px pictures, 0.6 and 1.25 m a pixel), used beyond 600 m and 1500 m. Far away a pixel on screen covers several metres, so they look the same as finer tiles there. Measured when built (Hangar Straight, 60° view): 4000 m draws 156 tiles, 1.26× the 124 that 1200 m drew before; 1200 m itself now draws 98. All within the 180-texture cap.
    - The scenery (walls, trees, stands, boards) is drawn out to 1500 m at most; beyond that only the ground (track, run-off, grass) is drawn, too small to miss.
    - The camera's far plane and the grass plane follow the View distance (as now). The default stays 600 m with haze from 40 %, so nothing changes until the slider or Q/E is moved.
 2. **Behind and CLOSE: Ground depth "To screen top"**, a new last step of the Ground depth slider and of E: the depth is set each frame to where the ground meets the top of the screen (or the horizon, if it is on screen), up to 20 screens.
@@ -1350,9 +1350,14 @@ Asked by Petr (2026-11-23), after 11q-b: "allow to see more ahead... way more...
    - The edit panel says what is limiting the view: "screen top", "ground depth" or "haze".
 3. The edit panel's "clear ahead" figure stays, so the gain is visible when the keys are moved.
 
+*Measured when built* (`tests/far_view.test.js`, headless Chromium, 1470 × 830; the ratios count, not the absolute times of a software GPU):
+- Behind To screen top with 5 % haze: ground instead of haze colour at the top of the screen, depth 3.79 screens; frame cost 1.07× the default.
+- CLOSE To screen top: 8.7 screens with the distant band; frame cost 0.99× the default.
+- Chase at 4000 m with haze from 90 %: ground drawn 2500 m ahead, 142 tiles; frame cost **1.54×** 600 m, close to the 1.6× limit the test allows.
+
 *Implementation sketch.*
 - Chase: `TLV` gets the 320 m and 640 m levels; `lowLevels`/`lowTiles` split down from 640 m; `LOW_SET.range` max 4000, step 100; `lowNear` uses `min(range, 1500)` for the scenery.
-- Behind and CLOSE: `hk` gets a top step meaning "to screen top" (stored as 0); `resize` works out the depth from `tiltP`/`tiltA` (the depth where the projected far edge reaches row 0, or the horizon) and adds the distant layer to `LAYERS` when the depth is over 6. `drawWorldLayer`, `projectTilted` and `ground3DPlace` take the third layer like the other two.
+- Behind and CLOSE: `hk` gets a top step meaning "to screen top" (built as the slider value 6.05, one step past 6, so E reaches it naturally); `resize` works out the depth from `tiltP`/`tiltA` (the depth where the projected far edge reaches row 0, or the horizon) and adds the distant layer to `LAYERS` when the depth is over 6. `drawWorldLayer`, `projectTilted` and `ground3DPlace` take the third layer like the other two.
 
 *Tests (§13b).* Unit tests: the tile level by distance, and the tile count at 4000 m no more than 1.3 × today's at 1200 m; the scenery cut at 1500 m; the screen-top depth for Behind and CLOSE matches the geometry above (3.7 and 8.4 screens) and grows with the tilt; the distant band only exists beyond 6 screens and its size. Browser tests: the frame time with Chase at 4000 m and with Behind "To screen top" stays within the frame-rate budget of §11n (P overlay numbers before and after); the far ground is drawn (not haze colour) at the screen top.
 

@@ -45,13 +45,13 @@ function groundTexture(c) {
 function ground3DInit() {
   if (GROUND.ready) { return; }
   GROUND.scene = new THREE.Scene();
-  for (let k = 0; k < 3; k++) {
+  for (let k = 0; k < 5; k++) { // near, near fading into far, far, far fading into distant, distant (GDD 11q-c)
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12), 3));
     g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(8), 2));
     g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(16), 4));
     g.setIndex([0, 1, 2, 0, 2, 3]);
-    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: k === 1, depthTest: false, depthWrite: false, side: THREE.DoubleSide }));
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: k === 1 || k === 3, depthTest: false, depthWrite: false, side: THREE.DoubleSide }));
     m.frustumCulled = false; m.renderOrder = k; GROUND.scene.add(m); GROUND.quads.push(m);
   }
   GROUND.blur = ground3DBlurMesh();
@@ -95,7 +95,8 @@ function ground3DBlurMesh() {
   return { zoom, show };
 }
 
-// places the ground quads for this frame from the band layout of resize() (LAYERS: far, near)
+// places the ground quads for this frame from the band layout of resize() (LAYERS: far, near and, beyond 6 screens,
+// distant)
 function ground3DPlace() {
   const far = LAYERS[0], near = LAYERS[1], hN = near.h, hB = far.hB, hF = hN - hB;
   const [qN, qFade, qFar] = GROUND.quads;
@@ -106,6 +107,12 @@ function ground3DPlace() {
   groundQuad(qN, near.x0, near.y0, near.x0 + near.w, near.y0 + hN, 1, 0, 1, 1);
   groundQuad(qFade, far.x0, RH - hN, far.x0 + far.w, RH - hF, fv(RH - hN), fv(RH - hF), 1, 0); // fades in from hF up to hN
   groundQuad(qFar, far.x0, far.y0, far.x0 + far.w, RH - hN, 1, fv(RH - hN), 1, 1);
+  const dist = LAYERS[2], [qDFade, qDist] = GROUND.quads.slice(3);
+  if (!dist) { qDFade.visible = qDist.visible = false; return; }
+  qDFade.material.map = qDist.material.map = groundTexture(dist.c); qDFade.material.needsUpdate = qDist.material.needsUpdate = !qDist.userData.mapped; qDist.userData.mapped = true;
+  const dv = cy => 1 - (cy - dist.y0) / dist.h, yF = far.y0; // the distant band fades in over the far band's top dist.hB rows
+  groundQuad(qDFade, dist.x0, yF, dist.x0 + dist.w, yF + dist.hB, dv(yF), dv(yF + dist.hB), 1, 0);
+  groundQuad(qDist, dist.x0, dist.y0, dist.x0 + dist.w, yF, 1, dv(yF), 1, 1);
 }
 
 // the screen mask of the blur: the road with its kerbs and the bikes (white), on a 1/4 resolution canvas

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Far view test (GDD 11q-c): Behind with Ground depth To screen top shows ground, not haze, at the top of the screen;
 // Chase at 4000 m shows ground 2500 m ahead; and the frame cost of the far settings stays within 1.6 times the defaults.
+// Zoom (GDD 11q-d): at 10x the bike is about 10 times longer on screen; at 0.1x the frame cost stays within 1.6 times 1x.
 // Usage: node tests/far_view.test.js [path/to/index.html]   (needs Playwright + Chromium)
 const path = require('path');
 const { chromium } = require('playwright');
@@ -80,6 +81,19 @@ const COST = 1.6, HAZE = [201, 216, 222];
   const e1 = await page.evaluate(() => window.__cost());
   check('Chase 4000 m: the ground 2500 m ahead is drawn, not haze', far.px && dist(far.px) > 30, far);
   check(`Chase 4000 m: frame cost at most ${COST} times 600 m`, e1 <= COST * e0, { def: +e0.toFixed(2), far: +e1.toFixed(2), k: +(e1 / e0).toFixed(2), tiles: far.tiles });
+
+  // d) Zoom (GDD 11q-d), Behind at low speed: 10x makes the bike about 10x longer; 0.1x costs at most 1.6x
+  const zoomAt = z => page.evaluate(async z => {
+    await window.__place('behind', S => { S.camSetX('zoom', z); }); const S = window.__sgp, b = S.W.player;
+    b.v = 5; S.CAM.init = false; S.drawWorldX(); // low speed: the speed term does not cap the zoom
+    const c = Math.cos(b.h), s = Math.sin(b.h), a = S.worldToScreenX(b.x + c, b.y + s), q = S.worldToScreenX(b.x - c, b.y - s);
+    return { len: Math.hypot(a[0] - q[0], a[1] - q[1]), ppm: S.CAM.ppm };
+  }, z);
+  const z1 = await zoomAt(1), z10 = await zoomAt(10);
+  check('Zoom 10x: the bike about 10 times longer on screen', z10.len / z1.len > 8 && z10.len / z1.len < 12, { x1: +z1.len.toFixed(1), x10: +z10.len.toFixed(1), k: +(z10.len / z1.len).toFixed(2) });
+  await zoomAt(1); const f1 = await page.evaluate(() => window.__cost());
+  await zoomAt(0.1); const f01 = await page.evaluate(() => window.__cost());
+  check(`Zoom 0.1x: frame cost at most ${COST} times 1x`, f01 <= COST * f1, { x1: +f1.toFixed(2), x01: +f01.toFixed(2), k: +(f01 / f1).toFixed(2) });
 
   await browser.close();
   console.log(fails.length ? `${fails.length} far view check(s) FAILED` : 'all far view checks passed');

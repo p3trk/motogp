@@ -1379,6 +1379,9 @@ Asked by Petr (2026-11-23): "Allow more 10x more zoom".
 - **Slider:** "Zoom" in the tuning panel of every camera, shown as ×0.10 … ×10, moving in equal ratios (logarithmic), so 1× is in the middle.
 - **Minimum bike length** (§11a) still keeps the other bikes readable when zoomed out; the player's bike too.
 - Own cameras save Zoom like the other settings.
+- **Found while building:** in Chase T/G were **Look down**. They now zoom in every camera, so Chase's Look down moved to **Y / H**.
+
+*Measured when built* (`tests/far_view.test.js`, headless Chromium, 1470 × 830): Behind at low speed, 10× makes the bike 9.2× longer on screen (18.7 → 173 px; the perspective of the tilted picture takes a little off the exact 10×). 0.1× costs 1.42× the frame time of 1×.
 
 *Cost.* Zooming in costs nothing. Zooming out in Behind and CLOSE shows more ground on the same pictures:
 - At 0.1× the ground pictures cover up to 10× more metres each way, about the whole circuit; the 2D tiles go to their coarsest level. The 320 m and 640 m levels of Chase (§11q-c) are added to the tilted cameras too, so the tile count stays about what it is today.

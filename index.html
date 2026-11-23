@@ -6074,7 +6074,7 @@ let DPR_CAP = 1.5;
 // virtual ground canvas RW x RH (css px): the screen in top-down, larger when tilted, split into LAYERS
 let RW = 800, RH = 600, ODPR = 1;
 let LAYERS = [];
-const TILT = { a: 40 * DEG, p: 1.3, wk: 2.3, hk: 2.9, bike: 0.2, zMax: 20, zBase: 30, zK: 0.5, nearQ: 0.75, farQ: 0.45, fade: 0.3, minLen: 40, bv0: 260, bv1: 330, bs: 20, wd: 0.15, vib: 1.5, haze: 0.22, q: 1, rows: 1 }; // zK 1.0 and hk 2.6 before 1.24.0 (GDD 11h) // q: resolution scale, lowered on slow machines; rows: device rows per road strip in projectTilted, 2 on slow machines (GDD 11n)
+const TILT = { a: 40 * DEG, p: 1.3, wk: 2.3, hk: 2.9, bike: 0.2, zMax: 20, zBase: 30, zK: 0.5, nearQ: 0.75, farQ: 0.45, fade: 0.3, minLen: 40, bv0: 260, bv1: 330, bs: 20, wd: 0.15, vib: 1.5, haze: 0.22, zoom: 1, q: 1, rows: 1 }; // zK 1.0 and hk 2.6 before 1.24.0 (GDD 11h) // q: resolution scale, lowered on slow machines; rows: device rows per road strip in projectTilted, 2 on slow machines (GDD 11n)
 // tilted camera tuning (GDD 11a): the pause-menu panel edits these in display units (deg, %), per camera (below)
 const CAM_SET = [ // k: TILT field, f: display unit -> TILT value, rs: needs resize()
   { k: 'a', lbl: 'Tilt', unit: '\u00B0', min: 20, max: 70, step: 1, f: DEG, rs: 1 },
@@ -6095,6 +6095,7 @@ const CAM_SET = [ // k: TILT field, f: display unit -> TILT value, rs: needs res
   { k: 'wd', lbl: 'Widen at speed', unit: '%', min: 0, max: 30, step: 1, f: 0.01, rs: 1 }, // sense of speed (GDD 11h); the ground layers are sized for the widest view
   { k: 'vib', lbl: 'Vibration', unit: 'px', min: 0, max: 4, step: 0.5 },
   { k: 'haze', lbl: 'Haze depth', unit: '%', min: 5, max: 40, step: 1, f: 0.01 }, // the far share of the ground in the haze (GDD 11q-b)
+  { k: 'zoom', lbl: 'Zoom', unit: '\u00D7', min: 0.1, max: 10, step: 0.01, log: 1 }, // multiplies the zoom; the slider moves in equal ratios (GDD 11q-d)
 ];
 const TILT_DEF = Object.freeze(Object.fromEntries(CAM_SET.map(d => [d.k, TILT[d.k]])));
 const camGet = d => +(TILT[d.k] / (d.f || 1)).toFixed(4); // display value
@@ -6102,7 +6103,7 @@ const camGet = d => +(TILT[d.k] / (d.f || 1)).toFixed(4); // display value
 // localStorage 'sgp_cam' (Behind) and 'sgp_cam_close' (CLOSE); TILT holds the values of the tilted camera in use
 const CAM_DEF = {
   behind: Object.fromEntries(CAM_SET.map(d => [d.k, camGet(d)])),
-  close: { a: 55, p: 1.8, bike: 8, zMax: 30, zBase: 12, zK: 0.3, wk: 3.5, hk: 6, nearQ: 1.5, farQ: 0.7, fade: 30, minLen: 40, bv0: 260, bv1: 330, bs: 24, wd: 15, vib: 1.5, haze: 22 }, // 1.13.1: less sky, sees further; 1.24.0: zK 0.4 -> 0.3
+  close: { a: 55, p: 1.8, bike: 8, zMax: 30, zBase: 12, zK: 0.3, wk: 3.5, hk: 6, nearQ: 1.5, farQ: 0.7, fade: 30, minLen: 40, bv0: 260, bv1: 330, bs: 24, wd: 15, vib: 1.5, haze: 22, zoom: 1 }, // 1.13.1: less sky, sees further; 1.24.0: zK 0.4 -> 0.3
 };
 const CAM_KEY = { behind: 'sgp_cam', close: 'sgp_cam_close' };
 const CAM_OLD = { behind: { zK: 1, hk: 2.6 }, close: { zK: 0.4 } }; // defaults before 1.24.0: saved values equal to these move to the new defaults (GDD 11h)
@@ -6128,7 +6129,7 @@ for (const name in CAM_KEY) try {
   // 1.13.x kept the Close profile in 'sgp_cam': unchanged Close values there mean the player picked Close, which is
   // now the CLOSE camera, so Behind starts from its defaults; any other saved values (also Custom) stay with Behind
   const close13 = Object.assign({}, CAM_DEF.close, CAM_OLD.close);
-  const wasClose = name === 'behind' && s.profile === 'close' && CAM_SET.every(d => !(d.k in s) && /^(b[vs]|wd$|vib$|haze$)/.test(d.k) || Math.abs(+s[d.k] - close13[d.k]) < 1e-6); // 1.13.x had no blur, speed effect or haze fields
+  const wasClose = name === 'behind' && s.profile === 'close' && CAM_SET.every(d => !(d.k in s) && /^(b[vs]|wd$|vib$|haze$|zoom$)/.test(d.k) || Math.abs(+s[d.k] - close13[d.k]) < 1e-6); // 1.13.x had no blur, speed effect or haze fields
   for (const k in CAM_OLD[name]) if (Math.abs(+s[k] - CAM_OLD[name][k]) < 1e-6) delete s[k];
   if (!wasClose) for (const d of CAM_SET) { const v = +s[d.k]; if (d.k in s && isFinite(v)) CAM_VAL[name][d.k] = clamp(v, d.min, d.max); }
   if ('profile' in s) camSave(name); // the profile field is no longer written
@@ -6887,7 +6888,7 @@ function updateCamera(dt) {
   let tx, ty, targetPpm;
   if (camTilted()) {
     CAM.ay = 1 - tiltBikeH() / RH;
-    targetPpm = Math.min(TILT.zMax, Math.min(VW, VH * 1.25) / (TILT.zBase + v * TILT.zK));
+    targetPpm = TILT.zoom * Math.min(TILT.zMax, Math.min(VW, VH * 1.25) / (TILT.zBase + v * TILT.zK)); // Zoom (GDD 11q-d)
     tx = px; ty = py;
   } else {
     CAM.ay = 0.6;
@@ -6933,6 +6934,7 @@ const TILE_WALLS = { on3d: false };
 function tileWallsSync(on) {
   if (on === TILE_WALLS.on3d) { return false; }
   TILE_WALLS.on3d = on; for (const L of TLV) L.map.clear();
+  for (const L of LOW.far) L.map.clear(); // the far levels are shared with the tilted cameras (GDD 11q-d)
   if (on) walls3DInit(); // before the tiles bake: it marks the trees that give way to the trackside objects (GDD 11o phase 3)
   return true;
 }
@@ -7194,8 +7196,9 @@ function drawWorldLayer(Ly, sx, sy) {
   const vis = (x, y, rad) => x > wx0 - rad && x < wx1 + rad && y > wy0 - rad && y < wy1 + rad;
   ctx.fillStyle = '#3d6e30'; ctx.fillRect(wx0, wy0, wx1 - wx0, wy1 - wy0);
   // tiles: draw visible ones, render missing ones nearest-first within a per-frame budget
-  let lv = 0; while (lv < TLV.length - 1 && TILE_PX / TLV[lv + 1].m >= ppm * Ly.dpr * 0.8) lv++;
-  const coarse = lv > 0, L = TLV[lv], TM = L.m;
+  const LV = TLV.concat(LOW.far); // with Chase's 320 and 640 m levels when zoomed far out (GDD 11q-d)
+  let lv = 0; while (lv < LV.length - 1 && TILE_PX / LV[lv + 1].m >= ppm * Ly.dpr * 0.8) lv++;
+  const coarse = lv > 0, L = LV[lv], TM = L.m;
   const t0x = Math.floor(wx0 / TM), t1x = Math.floor(wx1 / TM), t0y = Math.floor(wy0 / TM), t1y = Math.floor(wy1 / TM);
   const missing = [];
   ctx.imageSmoothingEnabled = true;
@@ -7211,7 +7214,7 @@ function drawWorldLayer(Ly, sx, sy) {
     if (budget-- > 0) { ctx.drawImage(getTile(L, m[0], m[1], true), m[0] * TM, m[1] * TM, TM + 0.04, TM + 0.04); continue; }
     if (!coarse) continue;
     // coarse tile not baked yet: show whatever finer tiles are already cached there
-    const F = TLV[lv - 1], r = TM / F.m;
+    const F = LV[lv - 1], r = TM / F.m;
     for (let i = 0; i < r; i++) for (let j = 0; j < r; j++) { const c = getTile(F, m[0] * r + i, m[1] * r + j, false); if (c) ctx.drawImage(c, (m[0] * r + i) * F.m, (m[1] * r + j) * F.m, F.m + 0.04, F.m + 0.04); }
   }
   // prefetch ahead of the rider along the track
@@ -8723,8 +8726,9 @@ const LOW_SET = [
   { k: 'side', lbl: 'Side offset', unit: 'm', min: -2, max: 2, step: 0.1 }, // GDD 11q: the camera slides to the bike's right (+) or left (-)
   { k: 'range', lbl: 'View distance', unit: 'm', min: 300, max: 4000, step: 100 }, // up to 4000 m since GDD 11q-c // GDD 11q-b: the ground, scenery and haze end here
   { k: 'haze', lbl: 'Haze start', unit: '%', min: 0, max: 90, step: 5 }, // of the view distance
+  { k: 'zoom', lbl: 'Zoom', unit: '\u00D7', min: 0.1, max: 10, step: 0.01, log: 1 }, // a telephoto lens: narrows the view (GDD 11q-d)
 ];
-const LOW_DEF = Object.freeze({ dist: 4.5, height: 1.6, down: 6, fov: 60, lag: 0.25, wd: 100, side: 0, range: 600, haze: 40 });
+const LOW_DEF = Object.freeze({ dist: 4.5, height: 1.6, down: 6, fov: 60, lag: 0.25, wd: 100, side: 0, range: 600, haze: 40, zoom: 1 });
 const LOW_VAL = Object.assign({}, LOW_DEF);
 const LOW_KEY = 'sgp_cam_low';
 const LOW_FOG = 0xc9d8de; // the haze colour of the tilted cameras (drawSky)
@@ -8784,14 +8788,16 @@ function lowEye(b, sx = 0, sy = 0) {
   const w = CAM.w * LOW_VAL.wd / 100;
   if (b.crashed && b.crash && LOW.eye) {
     const e = LOW.eye, r = b.crash.rd;
-    return { eye: e, dir: [r.x - e[0], -r.y - e[1], 0.5 - e[2]], fov: LOW_VAL.fov + w * LOW_FIX.widen[1] };
+    return { eye: e, dir: [r.x - e[0], -r.y - e[1], 0.5 - e[2]], fov: lowZoomFov(LOW_VAL.fov + w * LOW_FIX.widen[1]) };
   }
   const yaw = LOW.yawL === null ? b.h : LOW.yawL, c = Math.cos(yaw), s = Math.sin(yaw), back = LOW_VAL.dist + w * LOW_FIX.widen[0];
   const down = LOW_VAL.down * Math.PI / 180 - LOW_FIX.pitch * gl3DPitch(b), cd = Math.cos(down), sd = Math.sin(down);
   const side = sx + LOW_VAL.side; // Side offset (GDD 11q): to the bike's right, the view stays parallel to the heading
   const eye = lowMap(b.x - c * back - s * side, b.y - s * back + c * side, LOW_VAL.height + sy);
-  return { eye, dir: [c * cd, -s * cd, -sd], fov: LOW_VAL.fov + w * LOW_FIX.widen[1] };
+  return { eye, dir: [c * cd, -s * cd, -sd], fov: lowZoomFov(LOW_VAL.fov + w * LOW_FIX.widen[1]) };
 }
+// the field of view (deg) through the Zoom, a telephoto lens: 2 atan(tan(fov / 2) / Zoom), at most 150 (GDD 11q-d)
+function lowZoomFov(fov) { return Math.min(150, 2 * Math.atan(Math.tan(fov * Math.PI / 360) / LOW_VAL.zoom) * 180 / Math.PI); }
 // places the three.js camera for bike b (lowEye), horizon level; also the view's heading (for the tiles) and the
 // horizon point straight ahead (for the sky and the speed lines)
 function lowCamera(b, sx, sy) {
@@ -9111,10 +9117,10 @@ ownLoad();
 // --- Camera edit mode
 // key -> [setting, direction] for each kind of camera; one press moves one slider step (Shift: a tenth)
 const CAMED_KEYS = {
-  tilt: { KeyW: ['p', -1], ArrowUp: ['p', -1], KeyS: ['p', 1], ArrowDown: ['p', 1], KeyR: ['a', 1], KeyF: ['a', -1], KeyA: ['bike', -1], ArrowLeft: ['bike', -1], KeyD: ['bike', 1], ArrowRight: ['bike', 1], KeyT: ['zMax', 1], KeyG: ['zMax', -1], KeyZ: ['wk', -1], KeyX: ['wk', 1], KeyQ: ['hk', -1], KeyE: ['hk', 1], KeyI: ['haze', -1], KeyK: ['haze', 1] },
-  low: { KeyW: ['dist', -1], ArrowUp: ['dist', -1], KeyS: ['dist', 1], ArrowDown: ['dist', 1], KeyR: ['height', 1], KeyF: ['height', -1], KeyA: ['side', -1], ArrowLeft: ['side', -1], KeyD: ['side', 1], ArrowRight: ['side', 1], KeyT: ['down', 1], KeyG: ['down', -1], KeyZ: ['fov', -1], KeyX: ['fov', 1], KeyQ: ['range', -1], KeyE: ['range', 1], KeyI: ['haze', 1], KeyK: ['haze', -1] },
+  tilt: { KeyW: ['p', -1], ArrowUp: ['p', -1], KeyS: ['p', 1], ArrowDown: ['p', 1], KeyR: ['a', 1], KeyF: ['a', -1], KeyA: ['bike', -1], ArrowLeft: ['bike', -1], KeyD: ['bike', 1], ArrowRight: ['bike', 1], KeyT: ['zoom', 1], KeyG: ['zoom', -1], KeyZ: ['wk', -1], KeyX: ['wk', 1], KeyQ: ['hk', -1], KeyE: ['hk', 1], KeyI: ['haze', -1], KeyK: ['haze', 1] },
+  low: { KeyW: ['dist', -1], ArrowUp: ['dist', -1], KeyS: ['dist', 1], ArrowDown: ['dist', 1], KeyR: ['height', 1], KeyF: ['height', -1], KeyA: ['side', -1], ArrowLeft: ['side', -1], KeyD: ['side', 1], ArrowRight: ['side', 1], KeyT: ['zoom', 1], KeyG: ['zoom', -1], KeyY: ['down', 1], KeyH: ['down', -1], KeyZ: ['fov', -1], KeyX: ['fov', 1], KeyQ: ['range', -1], KeyE: ['range', 1], KeyI: ['haze', 1], KeyK: ['haze', -1] },
 };
-const CAMED_HELP = [['W S', { tilt: 'camera distance', low: 'closer, further' }], ['R F', { tilt: 'tilt', low: 'up, down' }], ['A D', { tilt: 'bike lower, higher', low: 'left, right' }], ['T G', { tilt: 'zoom in, out', low: 'look down' }], ['Z X', { tilt: 'ground narrower, wider', low: 'view narrower, wider' }], ['Q E', { tilt: 'ground depth', low: 'view distance' }], ['I K', { tilt: 'haze thinner, thicker', low: 'haze later, sooner' }]];
+const CAMED_HELP = [['W S', { tilt: 'camera distance', low: 'closer, further' }], ['R F', { tilt: 'tilt', low: 'up, down' }], ['A D', { tilt: 'bike lower, higher', low: 'left, right' }], ['T G', 'zoom in, out'], ['Y H', { low: 'look down' }], ['Z X', { tilt: 'ground narrower, wider', low: 'view narrower, wider' }], ['Q E', { tilt: 'ground depth', low: 'view distance' }], ['I K', { tilt: 'haze thinner, thicker', low: 'haze later, sooner' }]];
 // on: editing; from: where it was entered ('play' riding, 'pause' the pause menu, 'replay'); start: the values then (undo);
 // run: playing on autopilot; auto: the player's autopilot before; held: seconds each held key has been down
 const CAMED = { on: false, from: null, start: null, run: false, auto: false, held: {}, rate: 8, delay: 0.25 };
@@ -9135,6 +9141,7 @@ function camEdPut(d, v) {
 function camEdStep(code, n, fine) {
   const m = CAMED_KEYS[camEdKind()][code]; if (!m) { return null; }
   const d = ownSet(CAM.mode).find(s => s.k === m[0]);
+  if (d.log) { return camEdPut(d, camEdGet(d) * (fine ? 1.01 : 1.1) ** (m[1] * n)); } // Zoom: in equal ratios (GDD 11q-d)
   return camEdPut(d, +(camEdGet(d) + m[1] * d.step * n * (fine ? 0.1 : 1)).toFixed(4));
 }
 // metres of road ahead of the bike before the haze starts: Chase, Haze start of the View distance; Behind and CLOSE,
@@ -9160,13 +9167,15 @@ function camEdLines() {
   const kind = camEdKind(), set = ownSet(CAM.mode);
   const lines = ['CAMERA EDIT \u00B7 ' + camName(CAM.id)];
   for (const [keys, what] of CAMED_HELP) {
+    const label = typeof what === 'string' ? what : what[kind]; if (!label) { continue; } // a key pair this camera does not use
     const d = set.find(s => s.k === CAMED_KEYS[kind]['Key' + keys[0]][0]);
     const unit = d.unit && !d.unit.startsWith('\u00D7') ? ' ' + d.unit : '';
-    const val = d.k === 'hk' && tiltAuto() ? 'to screen top' : +camEdGet(d).toFixed(2) + unit;
-    lines.push(`${keys}  ${typeof what === 'string' ? what : what[kind]}  ${val}`);
+    let val = +camEdGet(d).toFixed(2) + unit;
+    if (d.log) { val = '\u00D7' + camEdGet(d).toFixed(2); } else if (d.k === 'hk' && tiltAuto()) { val = 'to screen top'; }
+    lines.push(`${keys}  ${label}  ${val}`);
   }
   lines.push(`clear ahead \u2248 ${Math.round(camEdAhead())} m \u00B7 limit: ${camEdLimit()}`);
-  lines.push('Shift fine \u00B7 Space ' + (CAMED.from === 'replay' ? 'play/pause' : 'autopilot/freeze'), 'Enter save as new \u00B7 Backspace undo \u00B7 Esc done');
+  lines.push('Shift fine \u00B7 Space ' + (CAMED.from === 'replay' ? 'play/pause' : 'autopilot/freeze'), '0 zoom \u00D71 \u00B7 Enter save as new \u00B7 Backspace undo \u00B7 Esc done');
   return lines;
 }
 // enters edit mode: the game (or the replay) is frozen and the pause menu hidden; false when it cannot be used
@@ -9212,6 +9221,7 @@ function camEdKey(code, fine) {
   if (code === 'Escape' || code === 'KeyV') { camEdClose(); return true; }
   if (code === 'Space') { camEdRun(); return true; }
   if (code === 'Backspace') { camEdUndo(); return true; }
+  if (code === 'Digit0' || code === 'Numpad0') { camEdPut(ownSet(CAM.mode).find(d => d.k === 'zoom'), 1); return true; } // zoom back to 1x (GDD 11q-d)
   if (code === 'Enter' || code === 'NumpadEnter') { UI.ownDialog('save'); return true; }
   if (code === 'KeyC') { // another camera: edit goes on with it, or ends at Top-down
     camCycle();
@@ -9227,7 +9237,7 @@ function camEdKey(code, fine) {
 function camEdKeydown(e) {
   if (!CAMED.on) { return e.code === 'KeyV' && !e.repeat && (UI.state === 'play' || UI.state === 'replay') && camEdOpen(); }
   const used = !e.repeat && camEdKey(e.code, e.shiftKey);
-  if (used || GAME_KEYS.has(e.code) || e.code in CAMED_KEYS.tilt) { e.preventDefault(); }
+  if (used || GAME_KEYS.has(e.code) || e.code in CAMED_KEYS.tilt || e.code in CAMED_KEYS.low) { e.preventDefault(); }
   return true;
 }
 // every frame in edit mode: held keys keep moving the camera after a short delay (8 steps a second), the panel is
@@ -10182,10 +10192,12 @@ const UI = {
       const rg = document.createElement('input'), nb = document.createElement('input');
       rg.type = 'range'; rg.id = id; nb.type = 'number'; nb.setAttribute('aria-label', d.lbl);
       for (const el of [rg, nb]) { el.min = d.min; el.max = d.max; el.step = d.step; }
+      const lg = d.log ? Math.log10 : v => v, ex = d.log ? v => 10 ** v : v => v; // Zoom: the slider moves in equal ratios (GDD 11q-d)
+      if (d.log) { rg.min = lg(d.min); rg.max = lg(d.max); rg.step = 0.01; }
       const line = document.createElement('div'); line.style.cssText = 'display:flex;gap:10px;align-items:center';
       nb.style.width = '92px'; nb.style.flex = 'none'; line.append(rg, nb); w.append(lb, line);
-      const put = (v, save) => { v = io.put(d, v, save); rg.value = v; if (document.activeElement !== nb || !save) { nb.value = v; } io.after(d, save); };
-      rg.addEventListener('input', () => put(rg.value, true));
+      const put = (v, save) => { v = io.put(d, v, save); rg.value = lg(v); if (document.activeElement !== nb || !save) { nb.value = d.log ? +v.toFixed(2) : v; } io.after(d, save); };
+      rg.addEventListener('input', () => put(ex(+rg.value), true));
       nb.addEventListener('input', () => { if (nb.value !== '' && isFinite(+nb.value)) put(nb.value, true); });
       nb.addEventListener('change', () => { put(nb.value, true); nb.value = io.get(d); });
       refresh[d.k] = () => put(io.get(d), false);

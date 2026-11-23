@@ -52,7 +52,7 @@ test('lowSet: clamped, kept and saved in the browser', () => {
 test('lowReset: back to the defaults, saved', () => {
   const { G, env } = load(); G.lowSet(G.LOW_SET[0], 7, true); G.lowReset();
   assert.deepEqual({ ...G.LOW_VAL }, { ...G.LOW_DEF }); assert.equal(JSON.parse(env.ls.getItem('sgp_cam_low')).dist, G.LOW_DEF.dist);
-  assert.deepEqual({ ...G.LOW_DEF }, { dist: 4.5, height: 1.6, down: 6, fov: 60, lag: 0.25, wd: 100, side: 0, range: 600, haze: 40 }, 'Petr: as recommended; Side offset 0 (GDD 11q); 600 m, haze from 40 % (GDD 11q-b)');
+  assert.deepEqual({ ...G.LOW_DEF }, { dist: 4.5, height: 1.6, down: 6, fov: 60, lag: 0.25, wd: 100, side: 0, range: 600, haze: 40, zoom: 1 }, 'Petr: as recommended; Side offset 0 (GDD 11q); 600 m, haze from 40 % (GDD 11q-b); Zoom 1x (GDD 11q-d)');
 });
 test('lowMap: the game\'s y turned round, height up', () => {
   const { G } = load(); assert.deepEqual(G.lowMap(3, 4, 5), [3, -4, 5]);
@@ -70,9 +70,9 @@ test('lowEye: 4.5 m behind and 1.6 m up, 6 degrees down; back and wider at speed
   const e = G.lowEye(b), p = G.lowMap(b.x, b.y, 0);
   near(Math.hypot(e.eye[0] - p[0], e.eye[1] - p[1]), 4.5, 1e-9); near(e.eye[2], 1.6, 1e-9);
   const fw = G.lowMap(Math.cos(b.h), Math.sin(b.h), 0); assert.ok((p[0] - e.eye[0]) * fw[0] + (p[1] - e.eye[1]) * fw[1] > 4.4, 'behind the bike');
-  near(Math.asin(-e.dir[2] / Math.hypot(...e.dir)), 6 * DEG, 1e-9); assert.equal(e.fov, 60);
-  G.CAM.w = 1; const f = G.lowEye(b); near(Math.hypot(f.eye[0] - p[0], f.eye[1] - p[1]), 5.5, 1e-9); assert.equal(f.fov, 70);
-  G.LOW_VAL.wd = 0; assert.equal(G.lowEye(b).fov, 60, 'Widen at speed 0'); G.LOW_VAL.wd = 100;
+  near(Math.asin(-e.dir[2] / Math.hypot(...e.dir)), 6 * DEG, 1e-9); near(e.fov, 60, 1e-9);
+  G.CAM.w = 1; const f = G.lowEye(b); near(Math.hypot(f.eye[0] - p[0], f.eye[1] - p[1]), 5.5, 1e-9); near(f.fov, 70, 1e-9);
+  G.LOW_VAL.wd = 0; near(G.lowEye(b).fov, 60, 1e-9, 'Widen at speed 0'); G.LOW_VAL.wd = 100;
   b.aLong = -12; assert.ok(-G.lowEye(b).dir[2] > -f.dir[2], 'braking dips the view');
   G.LOW.eye = [1, 2, 3]; b.crashed = true; b.crash = { rd: { x: 11, y: -22 } };
   const c = G.lowEye(b); assert.deepEqual(c.eye, [1, 2, 3]); assert.deepEqual(c.dir, [10, 20, -2.5], 'looks at the rider');

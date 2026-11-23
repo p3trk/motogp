@@ -31,9 +31,9 @@ const FILE = 'file://' + path.resolve(process.argv[2] || path.join(__dirname, '.
   await page.keyboard.down('KeyW'); await until(p => window.__sgp.CAM_VAL.behind.p < p - 0.15, p0); await page.keyboard.up('KeyW');
   const hz1 = await S(() => window.__sgp.horizonYX()), p1 = await S(() => window.__sgp.CAM_VAL.behind.p);
   check('holding W shortens the camera distance: the view changes (horizon lower)', p1 < p0 - 0.1 && hz1 > hz0 + 5, { p0, p1, hz0, hz1 });
-  await page.keyboard.down('KeyT'); await until(() => window.__sgp.CAM_VAL.behind.zMax >= 22); await page.keyboard.up('KeyT');
-  const lenT = await bikeLen(), z = await S(() => window.__sgp.CAM_VAL.behind.zMax);
-  check('holding T zooms in: the bike grows on screen', z >= 22 && lenT > len0 * 1.05, { z, len0, lenT });
+  await page.keyboard.down('KeyT'); await until(() => window.__sgp.CAM_VAL.behind.zoom >= 1.3); await page.keyboard.up('KeyT');
+  const lenT = await bikeLen(), z = await S(() => window.__sgp.CAM_VAL.behind.zoom);
+  check('holding T zooms in (Zoom, GDD 11q-d): the bike grows on screen', z >= 1.3 && lenT > len0 * 1.2, { z, len0, lenT });
   // view distance and haze (GDD 11q-b): E deepens the ground, I thins the haze; both show more road before the haze
   const ahead0 = await S(() => window.__sgp.camEdAhead()), fog0 = await S(() => window.__sgp.WALLS3D.scene.fog.near);
   await page.keyboard.down('KeyE'); await until(() => window.__sgp.CAM_VAL.behind.hk >= 3.3); await page.keyboard.up('KeyE');

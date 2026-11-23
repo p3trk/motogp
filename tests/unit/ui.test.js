@@ -87,6 +87,16 @@ test('drawHUD: bug, fuel laps left jumps at the end of lap 1 instead of followin
   near(after[0], after[1], after[1] * 0.12, 'laps left after the line, shown vs real');
 });
 
+test('drawHUD: bug, fuel marker on the grid shows 9 laps to go instead of the whole race', () => {
+  // 11 L for a 10 lap race: standing behind the line, the whole race and the run to the line are still to ride
+  const { G, W } = play('sprint', undefined, { fuelPct: 0.5 }); const c = rec(G); G.drawHUD(1 / 60);
+  const need = Number.parseFloat(texts(c).find(x => x.startsWith('≈ ')).split('need ')[1]);
+  assert.ok(need >= W.totalLaps && need < W.totalLaps + 0.1, `need ${need} laps on the grid`);
+  const bar = c.calls.find(o => o[0] === 'fillRect' && o[4] === 8), mark = c.calls.find(o => o[0] === 'fillRect' && o[3] === 2 && o[4] === 14);
+  const at = (mark[1] + 1 - bar[1]) / bar[3]; // the bar background is the full tank
+  near(at, need * G.PHYS.lapFuel / G.PHYS.tank, 0.01, 'marker at the fuel the race needs');
+});
+
 // --- HUD drawing -----------------------------------------------------------
 test('drawPhoneDash: speed, gear, lean and slide on the phone dashboard', () => {
   const { G, b } = play('practice', { width: 844, height: 390 });

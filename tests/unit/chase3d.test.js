@@ -52,7 +52,7 @@ test('lowSet: clamped, kept and saved in the browser', () => {
 test('lowReset: back to the defaults, saved', () => {
   const { G, env } = load(); G.lowSet(G.LOW_SET[0], 7, true); G.lowReset();
   assert.deepEqual({ ...G.LOW_VAL }, { ...G.LOW_DEF }); assert.equal(JSON.parse(env.ls.getItem('sgp_cam_low')).dist, G.LOW_DEF.dist);
-  assert.deepEqual({ ...G.LOW_DEF }, { dist: 4.5, height: 1.6, down: 6, fov: 60, lag: 0.25, wd: 100, side: 0 }, 'Petr: as recommended; Side offset 0 (GDD 11q)');
+  assert.deepEqual({ ...G.LOW_DEF }, { dist: 4.5, height: 1.6, down: 6, fov: 60, lag: 0.25, wd: 100, side: 0, range: 600, haze: 40 }, 'Petr: as recommended; Side offset 0 (GDD 11q); 600 m, haze from 40 % (GDD 11q-b)');
 });
 test('lowMap: the game\'s y turned round, height up', () => {
   const { G } = load(); assert.deepEqual(G.lowMap(3, 4, 5), [3, -4, 5]);
@@ -108,7 +108,7 @@ test('lowTiles: fine tiles near the eye, coarse far away, all within the range a
   const T = G.lowTiles(ex, ey, G.LOW.yaw, 60), LV = G.lowLevels();
   assert.ok(T.some(q => q.k === 0) && T.some(q => q.k === 3), 'levels 20 m and 160 m');
   for (const q of T) {
-    assert.ok(q.near <= G.LOW_FIX.range);
+    assert.ok(q.near <= G.LOW_VAL.range);
     if (q.k === 0) assert.ok(q.near < G.LOW_FIX.split[0] + 40, 'inside a 40 m tile nearer than 60 m');
     const M = LV[q.k].m, cx = q.tx * M + M / 2 - ex, cy = q.ty * M + M / 2 - ey, d = Math.hypot(cx, cy);
     if (d > M) assert.ok(Math.abs(G.angWrap(Math.atan2(cy, cx) - G.LOW.yaw)) < Math.PI / 2 + 0.1 + Math.asin(Math.min(1, M * Math.SQRT1_2 / d)), 'not behind');
@@ -146,13 +146,13 @@ test('lowShadows: one patch under each bike, along its heading; spare ones hidde
 });
 test('lowInit: the ground scene with grass under everything and the haze, built once', () => {
   const { G } = chase(); G.lowInit(); const sc = G.LOW.scene;
-  assert.ok(sc.fog); near(sc.fog.far, G.LOW_FIX.range, 1e-9); assert.ok(sc.children.includes(G.LOW.base)); G.lowInit(); assert.equal(G.LOW.scene, sc);
+  assert.ok(sc.fog); near(sc.fog.far, G.LOW_VAL.range, 1e-9); assert.ok(sc.children.includes(G.LOW.base)); G.lowInit(); assert.equal(G.LOW.scene, sc);
 });
 test('lowGround: tiles laid nearest first around the eye, the grass plane under them', () => {
   const { G, b } = chase(); G.lowInit(); G.lowCamera(b, 0, 0);
   const n = G.lowGround(G.LOW.eye[0], -G.LOW.eye[1], 60);
   assert.ok(n > 10, `${n} tiles`); assert.equal(G.LOW.pool.filter(m => m.visible).length, n);
-  near(G.LOW.base.position.x, G.LOW.eye[0], 1e-9); assert.equal(G.LOW.base.scale.x, 2 * G.LOW_FIX.range);
+  near(G.LOW.base.position.x, G.LOW.eye[0], 1e-9); assert.equal(G.LOW.base.scale.x, 2 * G.LOW_VAL.range);
 });
 test('lowSky: blue to the haze down to the horizon, haze below it', () => {
   const { G, b } = chase(); G.lowCamera(b, 0, 0); const g = G.mainCtx; g.calls.length = 0;
@@ -169,7 +169,7 @@ test('lowLights, lowLightsBack: the scenery lit by the world sun, the bikes by t
   assert.equal(G.lowLightsBack(), true); assert.deepEqual(L.sun.position.toArray(), keep.toArray());
 });
 test('lowNear: a piece within the range of the eye', () => {
-  const { G } = load(); const R = G.LOW_FIX.range;
+  const { G } = load(); const R = G.LOW_VAL.range;
   assert.equal(G.lowNear([0, 0, 10, 10], 5, 5), true); assert.equal(G.lowNear([0, 0, 10, 10], 10 + R + 1, 5), false);
 });
 test('lowPlace: pieces and cells near the eye placed at real height, the others hidden', () => {

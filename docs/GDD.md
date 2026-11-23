@@ -1310,7 +1310,7 @@ Asked by Petr (2026-11-23), after trying Camera edit: "Camera edit should also a
 - Own cameras save both settings like the others, so a steep camera can carry the depth it needs.
 - **Cost.** A longer view draws more:
   - In Behind and CLOSE, Ground depth makes the ground pictures bigger (at 6 a CLOSE far picture is about 12 million pixels on a 1470 × 830 screen). The slow-machine quality steps (§11n) still apply. The maximum stays 6.
-  - In Chase, the ground tiles grow with the square of the view distance (1200 m is about 4× the tiles of 600 m). The texture cap (180) stays, so far tiles may show a coarser picture for a moment. The scenery is drawn out to the same distance.
+  - In Chase, more ground tiles are drawn. Measured when built: 1200 m draws about 1.5× the tiles of 600 m (124 against 80 on the Hangar Straight), not the 4× first estimated, because the far ground uses the coarse 160 m tiles. The texture cap (180) stays, so far tiles may show a coarser picture for a moment. The scenery is drawn out to the same distance.
   - Haze start and Haze depth cost nothing.
 - Haze colour, the sky and the far cut of the walls at the ground's edge do not change.
 
@@ -1323,7 +1323,7 @@ Asked by Petr (2026-11-23), after trying Camera edit: "Camera edit should also a
 
 *Questions*
 1. Keys Q/E for view distance and I/K for haze? **Recommended: yes.**
-2. Chase View distance up to 1200 m? **Recommended: yes**; 1500 m would be about 6× the tiles of today.
+2. Chase View distance up to 1200 m? **Recommended: yes**; 1500 m would draw more tiles still. (Approved; the tile cost turned out lower than estimated, see Cost.)
 3. Keep Ground depth's maximum at 6 for Behind and CLOSE? **Recommended: yes**, for the size of the ground pictures. Haze depth gives extra clear distance at no cost (Behind at depth 6 with haze 10 %: about 220 m at low speed, 310 m at 300 km/h).
 4. An automatic Ground depth that grows with the tilt, so the ground always reaches the horizon? **Recommended: not now.** The two settings cover it, and it would change the cost of the picture without the player seeing why.
 

@@ -34,6 +34,13 @@ const FILE = 'file://' + path.resolve(process.argv[2] || path.join(__dirname, '.
   await page.keyboard.down('KeyT'); await until(() => window.__sgp.CAM_VAL.behind.zMax >= 22); await page.keyboard.up('KeyT');
   const lenT = await bikeLen(), z = await S(() => window.__sgp.CAM_VAL.behind.zMax);
   check('holding T zooms in: the bike grows on screen', z >= 22 && lenT > len0 * 1.05, { z, len0, lenT });
+  // view distance and haze (GDD 11q-b): E deepens the ground, I thins the haze; both show more road before the haze
+  const ahead0 = await S(() => window.__sgp.camEdAhead()), fog0 = await S(() => window.__sgp.WALLS3D.scene.fog.near);
+  await page.keyboard.down('KeyE'); await until(() => window.__sgp.CAM_VAL.behind.hk >= 3.3); await page.keyboard.up('KeyE');
+  await page.keyboard.down('KeyI'); await until(() => window.__sgp.CAM_VAL.behind.haze <= 15); await page.keyboard.up('KeyI');
+  await until(f => window.__sgp.WALLS3D.scene.fog.near > f, fog0);
+  const ahead1 = await S(() => window.__sgp.camEdAhead()), panel = await S(() => document.getElementById('camEd').textContent);
+  check('E and I show more road before the haze, and the panel says how much', ahead1 > ahead0 * 1.2 && panel.includes('clear ahead ≈ ' + Math.round(ahead1) + ' m'), { ahead0, ahead1 });
   const moved = await S(() => window.__sgp.W.player.v);
   check('the riding keys do not ride the bike while editing', moved < 0.5, { v: moved });
 
@@ -61,6 +68,15 @@ const FILE = 'file://' + path.resolve(process.argv[2] || path.join(__dirname, '.
   await page.click('#camDelete'); await page.click('#camDelete'); await until(() => window.__sgp.OWN.list.length === 0);
   const gone = await S(() => { const G = window.__sgp; return { n: G.OWN.list.length, id: G.CAM.id, ls: localStorage.getItem('sgp_cams_own') }; });
   check('Delete (twice) removes it and goes back to Behind', gone.n === 0 && gone.id === 'behind' && gone.ls === '[]', gone);
+
+  await S(() => window.__sgp.setCamModeX('low')); await page.keyboard.press('Escape'); await until(() => !window.__sgp.W.paused);
+  await page.keyboard.press('KeyV'); await until(() => window.__sgp.CAMED.on && window.__sgp.LOW.fog);
+  const cf0 = await S(() => window.__sgp.LOW.fog.near);
+  await page.keyboard.down('KeyI'); await until(() => window.__sgp.LOW_VAL.haze >= 55); await page.keyboard.up('KeyI');
+  await until(f => window.__sgp.LOW.fog.near > f, cf0);
+  const cf1 = await S(() => ({ near: window.__sgp.LOW.fog.near, far: window.__sgp.LOW.fog.far }));
+  check('Chase: I moves the haze start further away', cf1.near > cf0 + 50 && cf1.far === 600, { cf0, cf1 });
+  await page.keyboard.press('KeyV');
 
   await browser.close();
   console.log(fails.length ? `${fails.length} Camera edit check(s) FAILED` : 'all Camera edit checks passed');

@@ -89,10 +89,10 @@ ownLoad();
 // --- Camera edit mode
 // key -> [setting, direction] for each kind of camera; one press moves one slider step (Shift: a tenth)
 const CAMED_KEYS = {
-  tilt: { KeyW: ['p', -1], ArrowUp: ['p', -1], KeyS: ['p', 1], ArrowDown: ['p', 1], KeyR: ['a', 1], KeyF: ['a', -1], KeyA: ['bike', -1], ArrowLeft: ['bike', -1], KeyD: ['bike', 1], ArrowRight: ['bike', 1], KeyT: ['zMax', 1], KeyG: ['zMax', -1], KeyZ: ['wk', -1], KeyX: ['wk', 1] },
-  low: { KeyW: ['dist', -1], ArrowUp: ['dist', -1], KeyS: ['dist', 1], ArrowDown: ['dist', 1], KeyR: ['height', 1], KeyF: ['height', -1], KeyA: ['side', -1], ArrowLeft: ['side', -1], KeyD: ['side', 1], ArrowRight: ['side', 1], KeyT: ['down', 1], KeyG: ['down', -1], KeyZ: ['fov', -1], KeyX: ['fov', 1] },
+  tilt: { KeyW: ['p', -1], ArrowUp: ['p', -1], KeyS: ['p', 1], ArrowDown: ['p', 1], KeyR: ['a', 1], KeyF: ['a', -1], KeyA: ['bike', -1], ArrowLeft: ['bike', -1], KeyD: ['bike', 1], ArrowRight: ['bike', 1], KeyT: ['zMax', 1], KeyG: ['zMax', -1], KeyZ: ['wk', -1], KeyX: ['wk', 1], KeyQ: ['hk', -1], KeyE: ['hk', 1], KeyI: ['haze', -1], KeyK: ['haze', 1] },
+  low: { KeyW: ['dist', -1], ArrowUp: ['dist', -1], KeyS: ['dist', 1], ArrowDown: ['dist', 1], KeyR: ['height', 1], KeyF: ['height', -1], KeyA: ['side', -1], ArrowLeft: ['side', -1], KeyD: ['side', 1], ArrowRight: ['side', 1], KeyT: ['down', 1], KeyG: ['down', -1], KeyZ: ['fov', -1], KeyX: ['fov', 1], KeyQ: ['range', -1], KeyE: ['range', 1], KeyI: ['haze', 1], KeyK: ['haze', -1] },
 };
-const CAMED_HELP = [['W S', { tilt: 'camera distance', low: 'closer, further' }], ['R F', { tilt: 'tilt', low: 'up, down' }], ['A D', { tilt: 'bike lower, higher', low: 'left, right' }], ['T G', { tilt: 'zoom in, out', low: 'look down' }], ['Z X', { tilt: 'ground narrower, wider', low: 'view narrower, wider' }]];
+const CAMED_HELP = [['W S', { tilt: 'camera distance', low: 'closer, further' }], ['R F', { tilt: 'tilt', low: 'up, down' }], ['A D', { tilt: 'bike lower, higher', low: 'left, right' }], ['T G', { tilt: 'zoom in, out', low: 'look down' }], ['Z X', { tilt: 'ground narrower, wider', low: 'view narrower, wider' }], ['Q E', { tilt: 'ground depth', low: 'view distance' }], ['I K', { tilt: 'haze thinner, thicker', low: 'haze later, sooner' }]];
 // on: editing; from: where it was entered ('play' riding, 'pause' the pause menu, 'replay'); start: the values then (undo);
 // run: playing on autopilot; auto: the player's autopilot before; held: seconds each held key has been down
 const CAMED = { on: false, from: null, start: null, run: false, auto: false, held: {}, rate: 8, delay: 0.25 };
@@ -115,6 +115,12 @@ function camEdStep(code, n, fine) {
   const d = ownSet(CAM.mode).find(s => s.k === m[0]);
   return camEdPut(d, +(camEdGet(d) + m[1] * d.step * n * (fine ? 0.1 : 1)).toFixed(4));
 }
+// metres of road ahead of the bike before the haze starts: Chase, Haze start of the View distance; Behind and CLOSE,
+// from the bike's row on the ground picture to the haze band, at the current zoom (GDD 11q-b)
+function camEdAhead() {
+  if (CAM.mode === 'low') { return LOW_VAL.range * LOW_VAL.haze / 100; }
+  return Math.max(0, RH * (1 - TILT.haze) - tiltBikeH()) / CAM.ppm;
+}
 // the edit panel's lines: title, one line per key pair with the setting's value, and the other keys
 function camEdLines() {
   const kind = camEdKind(), set = ownSet(CAM.mode);
@@ -123,6 +129,7 @@ function camEdLines() {
     const d = set.find(s => s.k === CAMED_KEYS[kind]['Key' + keys[0]][0]);
     lines.push(`${keys}  ${typeof what === 'string' ? what : what[kind]}  ${+camEdGet(d).toFixed(2)}${d.unit && !d.unit.startsWith('×') ? ' ' + d.unit : ''}`);
   }
+  lines.push(`clear ahead ≈ ${Math.round(camEdAhead())} m before the haze`);
   lines.push('Shift fine · Space ' + (CAMED.from === 'replay' ? 'play/pause' : 'autopilot/freeze'), 'Enter save as new · Backspace undo · Esc done');
   return lines;
 }

@@ -240,7 +240,7 @@ test('pitLogic: pit lane, limiter zone and the stop in the box', () => {
 });
 test('endService: the stop ends and the next lap starts its fuel count', () => {
   const { G, b } = session('practice'); Object.assign(b, { service: true, fuel: 9 });
-  G.endService(b); assert.equal(b.service, false); assert.equal(b.serviceDone, true); assert.equal(b.fuelLapStart, 9);
+  G.endService(b); assert.equal(b.service, false); assert.equal(b.serviceDone, true); assert.equal(b.fuel, 9);
 });
 
 // --- timing ----------------------------------------------------------------
@@ -282,11 +282,20 @@ test('completeLap: the race finish and the chequered flag', () => {
   assert.equal(b.finished, true); assert.equal(b.finishT, 1125); assert.equal(W.flag, true); assert.deepEqual(W.finishOrder, [b]);
   assert.equal(G.HUD.m.t, 'CHEQUERED FLAG'); assert.equal(W.endTimer, 4); assert.match(G.HUD.tick[0].t, /takes the chequered flag/);
 });
-test('completeLap: qualifying ends after three laps; fuel use per lap is learned', () => {
-  const { G, W, b } = session('quali'); b.outLap = false; b.fuelPerLap = 1;
-  for (let k = 1; k <= 3; k++) { b.fuelLapStart = b.fuel; b.fuel -= 1.4; W.time = 130 * k; G.completeLap(b); }
-  assert.equal(W.endTimer, 3); assert.equal(G.HUD.m.t, 'SESSION COMPLETE'); assert.ok(b.fuelPerLap > 1.3 && b.fuelPerLap <= 1.4);
+test('completeLap: qualifying ends after three laps', () => {
+  const { G, W, b } = session('quali'); b.outLap = false;
+  for (let k = 1; k <= 3; k++) { W.time = 130 * k; G.completeLap(b); }
+  assert.equal(W.endTimer, 3); assert.equal(G.HUD.m.t, 'SESSION COMPLETE');
 });
+test('fuelRate: litres per lap over the distance ridden, the design figure at the start, no jump at the line', () => {
+  const { G, b, T } = session('sprint', { fuelPct: 0.5 }); const L = G.PHYS.lapFuel;
+  assert.equal(b.fuel0, 11); assert.equal(fuelRateAt(G, b, 0, 0), L, 'design figure before any distance');
+  near(fuelRateAt(G, b, 0.5 * T.L, 0.75), (0.75 + 0.2 * L) / 0.7, 1e-9, 'half a lap at 1.5 L a lap, design figure as 0.2 lap');
+  near(fuelRateAt(G, b, 5 * T.L, 7.5), 1.5, 0.06, 'close to the real use after a few laps');
+  const a = fuelRateAt(G, b, 0.99 * T.L, 1.485), c = fuelRateAt(G, b, 1.01 * T.L, 1.515); near(a, c, 0.01, 'no jump at the line');
+  assert.equal(fuelRateAt(G, b, -5, -3), L, 'no negative distance or use');
+});
+function fuelRateAt(G, b, dist, used) { b.dist = b.dist0 + dist; b.fuel = b.fuel0 - used; return G.fuelRate(b); }
 test('sector: sector times and the best of each', () => {
   const { G, W, b } = session('practice');
   b.secStart = 10; W.time = 50; G.sector(b, 0);

@@ -70,7 +70,7 @@ function drawTags(b, rx, ry, rw) {
 }
 // fuel warning on phones, where the fuel panel is gone (GDD 11g): a centre message at 3 laps and at 1 lap left
 function fuelWarn(b) {
-  const left = b.fuel / Math.max(1, b.fuelPerLap), w = b.fuelWarned || (b.fuelWarned = {});
+  const left = b.fuel / fuelRate(b), w = b.fuelWarned || (b.fuelWarned = {});
   if (left > 3.5) { w.three = false; w.one = false; return; } // fuel back above 3.5 laps (a restart)
   if (left < 1 && !w.one) { w.one = true; HUD.msg('FUEL', left.toFixed(1) + ' LAP LEFT', '#e3312a', 3); }
   else if (left < 3 && !w.three) { w.three = true; HUD.msg('FUEL', '3 LAPS LEFT', '#ffcf1f', 3); }
@@ -168,13 +168,13 @@ function drawHUD(dt) {
   const rw = small ? 200 : 236, rh = 138, rx = tiny ? PAD : VW - rw - PAD, ry = tiny ? dy - rh - 8 : VH - rh - PAD;
   panel(rx, ry, rw, rh);
   txt('FUEL', rx + 14, ry + 24, 13, '#8d9aa4', 600);
-  const fr = b.fuel / PHYS.tank; const lapsLeft = b.fuel / Math.max(1, b.fuelPerLap);
+  const fr = b.fuel / PHYS.tank; const rate = fuelRate(b), lapsLeft = b.fuel / rate;
   const need = W.mode === 'race' ? Math.max(0, (W.totalLaps - b.lap) - (b.s / T.L)) : 0;
   let fcol = lapsLeft < 1.2 ? '#ffcf1f' : '#3ad17a';
   if (W.mode === 'race' && lapsLeft < need && lapsLeft < 1.3) fcol = '#e3312a';
   txt(b.fuel.toFixed(1) + ' L', rx + rw - 14, ry + 24, 17, '#fff', 700, 'right');
   ctx.fillStyle = 'rgba(255,255,255,.08)'; ctx.fillRect(rx + 14, ry + 32, rw - 28, 8); ctx.fillStyle = fcol; ctx.fillRect(rx + 14, ry + 32, (rw - 28) * fr, 8);
-  if (W.mode === 'race' && need > 0) { const nx = rx + 14 + (rw - 28) * Math.min(1, need * b.fuelPerLap / PHYS.tank); ctx.fillStyle = '#fff'; ctx.fillRect(nx - 1, ry + 29, 2, 14); }
+  if (W.mode === 'race' && need > 0) { const nx = rx + 14 + (rw - 28) * Math.min(1, need * rate / PHYS.tank); ctx.fillStyle = '#fff'; ctx.fillRect(nx - 1, ry + 29, 2, 14); }
   txt('≈ ' + lapsLeft.toFixed(1) + ' laps' + (W.mode === 'race' ? ' · need ' + need.toFixed(1) : ''), rx + 14, ry + 58, 13, '#c9d2d8', 600);
   const dm = [['ENGINE', b.dmg.e], ['AERO', b.dmg.a], ['CHASSIS', b.dmg.c]];
   dm.forEach(([n, v], k) => { const y = ry + 80 + k * 17; txt(n, rx + 14, y + 4, 11, '#8d9aa4', 600); const x0 = rx + 76, ww = rw - 90; ctx.fillStyle = 'rgba(255,255,255,.08)'; ctx.fillRect(x0, y - 4, ww, 7); ctx.fillStyle = dmgCol(v); ctx.fillRect(x0, y - 4, ww * Math.max(0.02, 1 - v), 7); });

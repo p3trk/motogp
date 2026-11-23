@@ -110,7 +110,6 @@ function setupSession(kind, opts) {
       const { sr, i, d } = gridPose(k), [x, y] = T.pt(i, d);
       Object.assign(b, { x, y, h: T.H[i], i, s: T.wrapS(sr), d, prevS: T.wrapS(sr), held: true, gridCross: true, lap: 0, gear: 1, grid: k + 1 });
       b.fuel = b.isPlayer ? PHYS.tank * opts.fuelPct : aiStartFuel(b);
-      b.fuelLapStart = b.fuel;
     });
     W.phase = 'grid'; W.lights = 0; W.phaseT = 0;
   } else {
@@ -118,12 +117,13 @@ function setupSession(kind, opts) {
     const b = pBike; const sr = T.PIT.boxS(b.box); const i = T.idx(sr);
     const [x, y] = T.pt(i, T.PIT.boxD - 0.5);
     Object.assign(b, { x, y, h: T.H[i], i, s: T.wrapS(sr), d: T.PIT.boxD - 0.5, prevS: T.wrapS(sr), outLap: true, lap: 0 });
-    b.fuel = W.mode === 'quali' ? 12 : PHYS.tank; b.fuelLapStart = b.fuel;
+    b.fuel = W.mode === 'quali' ? 12 : PHYS.tank;
     if (W.train) placeTraining(b, W.train);
     else if (W.gridStart) placeGrid(b, W.gridSlot);
     W.phase = 'run'; W.lights = 0;
     if (W.mode === 'quali') W.qualiAI = simulateQualiAI(opts);
   }
+  for (const b of W.bikes) { b.fuel0 = b.fuel; b.dist0 = b.dist; } // start of the fuel use count (fuelRate)
   const nb = Math.ceil((Math.max(W.totalLaps, 1) + 3) * T.L / 10) + 200;
   W.passT = new Float64Array(nb).fill(-1);
   W.curTrace = new Float32Array(Math.ceil(T.L / 10) + 2).fill(-1);
@@ -149,6 +149,14 @@ function placeTraining(b, tr) {
   let gear = 6; for (let g = 1; g <= 6; g++) if (rpmFor(tr.v, g) <= 15000) { gear = g; break; }
   Object.assign(b, { x, y, h: T.H[i], i, s, d: 0, prevS: s, v: tr.v, vs: 0, lean: 0, gear, outLap: true, lap: 0, dist: 3000, trainHold: true });
   b.rpm = b.rpmVis = Math.max(PHYS.idle, rpmFor(tr.v, gear));
+}
+// fuel use in litres per lap for the HUD (GDD 11): litres burned since the start over the distance ridden, so the
+// estimate follows the rider from the first metres instead of jumping at the end of lap 1. The design figure
+// PHYS.lapFuel counts as FUEL_PRIOR laps, so the launch does not swing it.
+const FUEL_PRIOR = 0.2;
+function fuelRate(b) {
+  const laps = Math.max(0, b.dist - b.dist0) / T.L;
+  return Math.max(0.2, (Math.max(0, b.fuel0 - b.fuel) + PHYS.lapFuel * FUEL_PRIOR) / (laps + FUEL_PRIOR));
 }
 function aiStartFuel(b) {
   // AI riders never refuel (GDD 7): start with just enough fuel to finish
@@ -291,7 +299,7 @@ function pitLogic(b, dt) {
   if (b.service) { b.v = 0; b.vs = 0; b.serviceT += dt; }
 }
 function endService(b) {
-  b.service = false; b.serviceDone = true; b.fuelLapStart = b.fuel;
+  b.service = false; b.serviceDone = true;
   HUD.msg('GO GO GO', '', '#3ad17a', 1.5);
 }
 
@@ -300,7 +308,7 @@ function timing(b) {
   if (ds < -L / 2) { // crossed the line forwards
     if (b.isPlayer) W.lineT = W.time; // practice ghosts start a best lap at every crossing (GDD 11c)
     if (b.gridCross) { b.gridCross = false; b.cp = 0; }
-    else if (b.outLap) { b.outLap = false; b.lapStartT = W.time; b.secStart = W.time; b.cp = 0; b.fuelLapStart = b.fuel; b.lapInv = b.offT >= 0; if (b.isPlayer) { HUD.msg('TIMED LAP', '', '#ffcf1f', 1.2); W.curTrace.fill(-1); } }
+    else if (b.outLap) { b.outLap = false; b.lapStartT = W.time; b.secStart = W.time; b.cp = 0; b.lapInv = b.offT >= 0; if (b.isPlayer) { HUD.msg('TIMED LAP', '', '#ffcf1f', 1.2); W.curTrace.fill(-1); } }
     else if (b.cp >= 2) completeLap(b);
     else { b.lapStartT = W.time; b.secStart = W.time; b.cp = 0; b.lapInv = b.offT >= 0; if (b.isPlayer) { HUD.msg('LAP INVALID', 'Missed a sector', '#e3312a', 1.5); W.curTrace.fill(-1); } }
   } else if (ds > L / 2) { b.cp = -1; } // went backwards over the line
@@ -412,8 +420,6 @@ function completeLap(b) {
   if (b.isPlayer) Rec.lap(W.time - lt, W.time, lt, b.autopilot, inv);
   b.lastLap = lt; b.laps.push(lt); b.lapsInv.push(inv); const pb = !inv && (!b.bestLap || lt < b.bestLap); if (pb) b.bestLap = lt;
   b.lap++; b.lapStartT = W.time; b.secStart = W.time; b.cp = 0; b.lapInv = b.offT >= 0;
-  const used = b.fuelLapStart - b.fuel; if (used > 0.3 && used < 3) b.fuelPerLap = lerp(b.fuelPerLap, used, b.laps.length > 1 ? 0.5 : 0.8);
-  b.fuelLapStart = b.fuel;
   if (b.isPlayer) {
     let rec = { allPb: false };
     if (!b.autopilot) rec = Records.add(W.mode, lt, b, W.curTrace, inv);

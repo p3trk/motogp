@@ -16,7 +16,7 @@ let DPR_CAP = 1.5;
 // virtual ground canvas RW x RH (css px): the screen in top-down, larger when tilted, split into LAYERS
 let RW = 800, RH = 600, ODPR = 1;
 let LAYERS = [];
-const TILT = { a: 40 * DEG, p: 1.3, wk: 2.3, hk: 2.9, bike: 0.2, zMax: 20, zBase: 30, zK: 0.5, nearQ: 0.75, farQ: 0.45, fade: 0.3, minLen: 40, bv0: 260, bv1: 330, bs: 20, wd: 0.15, vib: 1.5, q: 1, rows: 1 }; // zK 1.0 and hk 2.6 before 1.24.0 (GDD 11h) // q: resolution scale, lowered on slow machines; rows: device rows per road strip in projectTilted, 2 on slow machines (GDD 11n)
+const TILT = { a: 40 * DEG, p: 1.3, wk: 2.3, hk: 2.9, bike: 0.2, zMax: 20, zBase: 30, zK: 0.5, nearQ: 0.75, farQ: 0.45, fade: 0.3, minLen: 40, bv0: 260, bv1: 330, bs: 20, wd: 0.15, vib: 1.5, haze: 0.22, q: 1, rows: 1 }; // zK 1.0 and hk 2.6 before 1.24.0 (GDD 11h) // q: resolution scale, lowered on slow machines; rows: device rows per road strip in projectTilted, 2 on slow machines (GDD 11n)
 // tilted camera tuning (GDD 11a): the pause-menu panel edits these in display units (deg, %), per camera (below)
 const CAM_SET = [ // k: TILT field, f: display unit -> TILT value, rs: needs resize()
   { k: 'a', lbl: 'Tilt', unit: '°', min: 20, max: 70, step: 1, f: DEG, rs: 1 },
@@ -36,6 +36,7 @@ const CAM_SET = [ // k: TILT field, f: display unit -> TILT value, rs: needs res
   { k: 'bs', lbl: 'Blur strength', unit: 'px', min: 0, max: 40, step: 1 }, // 0 turns the blur off for this camera
   { k: 'wd', lbl: 'Widen at speed', unit: '%', min: 0, max: 30, step: 1, f: 0.01, rs: 1 }, // sense of speed (GDD 11h); the ground layers are sized for the widest view
   { k: 'vib', lbl: 'Vibration', unit: 'px', min: 0, max: 4, step: 0.5 },
+  { k: 'haze', lbl: 'Haze depth', unit: '%', min: 5, max: 40, step: 1, f: 0.01 }, // the far share of the ground in the haze (GDD 11q-b)
 ];
 const TILT_DEF = Object.freeze(Object.fromEntries(CAM_SET.map(d => [d.k, TILT[d.k]])));
 const camGet = d => +(TILT[d.k] / (d.f || 1)).toFixed(4); // display value
@@ -43,7 +44,7 @@ const camGet = d => +(TILT[d.k] / (d.f || 1)).toFixed(4); // display value
 // localStorage 'sgp_cam' (Behind) and 'sgp_cam_close' (CLOSE); TILT holds the values of the tilted camera in use
 const CAM_DEF = {
   behind: Object.fromEntries(CAM_SET.map(d => [d.k, camGet(d)])),
-  close: { a: 55, p: 1.8, bike: 8, zMax: 30, zBase: 12, zK: 0.3, wk: 3.5, hk: 6, nearQ: 1.5, farQ: 0.7, fade: 30, minLen: 40, bv0: 260, bv1: 330, bs: 24, wd: 15, vib: 1.5 }, // 1.13.1: less sky, sees further; 1.24.0: zK 0.4 -> 0.3
+  close: { a: 55, p: 1.8, bike: 8, zMax: 30, zBase: 12, zK: 0.3, wk: 3.5, hk: 6, nearQ: 1.5, farQ: 0.7, fade: 30, minLen: 40, bv0: 260, bv1: 330, bs: 24, wd: 15, vib: 1.5, haze: 22 }, // 1.13.1: less sky, sees further; 1.24.0: zK 0.4 -> 0.3
 };
 const CAM_KEY = { behind: 'sgp_cam', close: 'sgp_cam_close' };
 const CAM_OLD = { behind: { zK: 1, hk: 2.6 }, close: { zK: 0.4 } }; // defaults before 1.24.0: saved values equal to these move to the new defaults (GDD 11h)
@@ -69,7 +70,7 @@ for (const name in CAM_KEY) try {
   // 1.13.x kept the Close profile in 'sgp_cam': unchanged Close values there mean the player picked Close, which is
   // now the CLOSE camera, so Behind starts from its defaults; any other saved values (also Custom) stay with Behind
   const close13 = Object.assign({}, CAM_DEF.close, CAM_OLD.close);
-  const wasClose = name === 'behind' && s.profile === 'close' && CAM_SET.every(d => !(d.k in s) && /^(b[vs]|wd$|vib$)/.test(d.k) || Math.abs(+s[d.k] - close13[d.k]) < 1e-6); // 1.13.x had no blur or speed effect fields
+  const wasClose = name === 'behind' && s.profile === 'close' && CAM_SET.every(d => !(d.k in s) && /^(b[vs]|wd$|vib$|haze$)/.test(d.k) || Math.abs(+s[d.k] - close13[d.k]) < 1e-6); // 1.13.x had no blur, speed effect or haze fields
   for (const k in CAM_OLD[name]) if (Math.abs(+s[k] - CAM_OLD[name][k]) < 1e-6) delete s[k];
   if (!wasClose) for (const d of CAM_SET) { const v = +s[d.k]; if (d.k in s && isFinite(v)) CAM_VAL[name][d.k] = clamp(v, d.min, d.max); }
   if ('profile' in s) camSave(name); // the profile field is no longer written
@@ -1168,7 +1169,7 @@ function drawWorldLayer(Ly, sx, sy) {
   drawParticles(vis);
   ctx.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0);
   if (camTilted() && Ly.y0 === 0) { // haze towards the horizon
-    const fh = RH * 0.22, g = ctx.createLinearGradient(0, 0, 0, fh);
+    const fh = RH * TILT.haze, g = ctx.createLinearGradient(0, 0, 0, fh); // Haze depth (GDD 11q-b)
     g.addColorStop(0, 'rgba(201,216,222,1)'); g.addColorStop(1, 'rgba(201,216,222,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, Ly.w, fh);
   }
 }

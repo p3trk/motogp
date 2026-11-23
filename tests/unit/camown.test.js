@@ -184,7 +184,7 @@ test('camEdStep: one key, one slider step; Shift a tenth; other keys do nothing'
   near(G.camEdStep('KeyW', 1), 1.25, 1e-9, 'W closer'); near(G.camEdStep('ArrowDown', 1), 1.3, 1e-9, 'down further');
   near(G.camEdStep('KeyR', 1), 41, 1e-9, 'R tilt more'); near(G.camEdStep('KeyA', 1), 19, 1e-9, 'A bike lower');
   near(G.camEdStep('KeyT', 1), 21, 1e-9, 'T zoom in'); near(G.camEdStep('KeyX', 1), 2.35, 1e-9, 'X ground wider');
-  near(G.camEdStep('KeyS', 1, true), 1.305, 1e-9, 'Shift: a tenth'); assert.equal(G.camEdStep('KeyQ', 1), null);
+  near(G.camEdStep('KeyS', 1, true), 1.305, 1e-9, 'Shift: a tenth'); assert.equal(G.camEdStep('KeyU', 1), null);
   for (let k = 0; k < 100; k++) { G.camEdStep('KeyR', 1); }
   assert.equal(G.CAM_VAL.behind.a, 70, 'never past the range');
 });
@@ -197,7 +197,7 @@ test('camEdStep: Chase keys move distance, height, side, look and view', () => {
 test('camEdLines: the camera name, each key pair with its value, and the other keys', () => {
   const { G } = play('behind', {}, true);
   let L = G.camEdLines(); assert.equal(L[0], 'CAMERA EDIT · Behind'); assert.equal(L[1], 'W S  camera distance  1.3'); assert.equal(L[2], 'R F  tilt  40 °');
-  assert.equal(L.length, 8); assert.match(L.at(-1), /Enter save as new/);
+  assert.equal(L.length, 11); assert.equal(L[6], 'Q E  ground depth  2.9'); assert.equal(L[7], 'I K  haze thinner, thicker  22 %'); assert.match(L[8], /^clear ahead ≈ \d+ m before the haze$/); assert.match(L.at(-1), /Enter save as new/);
   G.setCamMode('low'); L = G.camEdLines(); assert.equal(L[1], 'W S  closer, further  4.5 m'); assert.equal(L[3], 'A D  left, right  0 m'); assert.equal(L[4], 'T G  look down  6 °');
 });
 test('camEdOpen, camEdClose: frozen with the menu hidden; back to riding or to the pause menu', () => {
@@ -227,7 +227,7 @@ test('camEdUndo: back to the values edit mode started with', () => {
 });
 test('camEdKey: edit keys used, others not; C goes on with the next camera and stops at Top-down', () => {
   const { G, $ } = play('behind'); G.camEdOpen();
-  assert.equal(G.camEdKey('KeyW'), true); assert.equal(G.CAMED.held.KeyW, 0); assert.equal(G.camEdKey('KeyQ'), false);
+  assert.equal(G.camEdKey('KeyW'), true); assert.equal(G.CAMED.held.KeyW, 0); assert.equal(G.camEdKey('KeyU'), false);
   assert.equal(G.camEdKey('Backspace'), true); assert.equal(G.CAM_VAL.behind.p, 1.3);
   assert.equal(G.camEdKey('Enter'), true); assert.equal(G.UI.ownDlgOpen(), true); G.UI.ownDlgClose();
   G.camEdKey('KeyC'); assert.equal(G.CAM.id, 'close'); assert.equal(G.CAMED.on, true); assert.match($('camEd').textContent, /CLOSE/);
@@ -254,4 +254,44 @@ test('camEdKeydown: V enters Camera edit, the riding keys then move the camera, 
   env.fireWin('keydown', { code: 'KeyO' }); assert.equal(b.gear, 1, 'no shift while editing');
   G.UI.ownDialog('save'); env.fireWin('keydown', { code: 'KeyV' }); assert.equal(G.CAMED.on, true, 'the name box has the keys'); G.UI.ownDlgClose();
   env.fireWin('keydown', { code: 'KeyV' }); assert.equal(G.CAMED.on, false); assert.equal(G.W.paused, false);
+});
+
+// --- view distance and haze (GDD 11q-b) ----------------------------------------------------
+test('lowHaze: the Chase fog runs from Haze start to the View distance; defaults as before (240 to 600 m)', () => {
+  const { G } = play('behind', {}, true); G.setCamMode('low'); G.lowInit();
+  let f = G.lowHaze(); assert.equal(f, G.LOW.fog); near(f.near, 240, 1e-9); near(f.far, 600, 1e-9);
+  G.LOW_VAL.range = 1000; G.LOW_VAL.haze = 70; f = G.lowHaze(); near(f.near, 700, 1e-9); near(f.far, 1000, 1e-9);
+});
+test('lowTiles: the tiles reach the View distance', () => {
+  const { G, b } = play('behind', {}, true); G.setCamMode('low');
+  const far = R => { G.LOW_VAL.range = R; return Math.max(...G.lowTiles(b.x, b.y, b.h, 60).map(q => q.near)); };
+  const f6 = far(600), f12 = far(1200);
+  assert.ok(f6 <= 600 && f12 <= 1200 && f12 > 700, `${f6} ${f12}`);
+  const n6 = (far(600), G.lowTiles(b.x, b.y, b.h, 60).length), n12 = (far(1200), G.lowTiles(b.x, b.y, b.h, 60).length);
+  assert.ok(n12 > n6 && n12 < 2 * n6, `more tiles, but far ones are coarse: ${n6} -> ${n12}`);
+});
+test('camEdStep: Q/E and I/K move the view distance and the haze', () => {
+  const { G } = play('behind', {}, true);
+  near(G.camEdStep('KeyE', 1), 2.95, 1e-9, 'E: deeper ground'); near(G.camEdStep('KeyQ', 1), 2.9, 1e-9);
+  near(G.camEdStep('KeyI', 1), 21, 1e-9, 'I: thinner haze'); near(G.TILT.haze, 0.21, 1e-9); near(G.camEdStep('KeyK', 2), 23, 1e-9);
+  G.setCamMode('low');
+  assert.equal(G.camEdStep('KeyE', 1), 650); assert.equal(G.camEdStep('KeyQ', 10), 300, 'never under 300 m');
+  assert.equal(G.camEdStep('KeyI', 1), 45, 'I: haze later'); assert.equal(G.camEdStep('KeyK', 1), 40);
+});
+test('camEdAhead: metres before the haze; a thinner haze or a deeper ground shows more', () => {
+  const { G } = play('behind', {}, true); G.CAM.init = false; G.updateCamera(1 / 60);
+  const a0 = G.camEdAhead(); near(a0, (G.RH * 0.78 - G.tiltBikeH()) / G.CAM.ppm, 1e-9); assert.ok(a0 > 50 && a0 < 200, String(a0));
+  const d = G.CAM_SET.find(k => k.k === 'haze'); G.camEdPut(d, 10); G.updateCamera(1 / 60); assert.ok(G.camEdAhead() > a0 * 1.1, 'thinner haze');
+  G.setCamMode('low'); G.LOW_VAL.range = 800; G.LOW_VAL.haze = 50; assert.equal(G.camEdAhead(), 400);
+});
+test('walls3DPlace, gl3DDraw, drawWorldLayer: the tilted haze band follows Haze depth (22 % by default)', () => {
+  const { G } = play('behind', {}, true); G.CAM.init = false; G.updateCamera(1 / 60);
+  const sa = Math.sin(G.tiltA());
+  G.walls3DPlace(); near(G.WALLS3D.scene.fog.near, 0.78 * G.RH * sa, 1e-6, 'default as before');
+  G.camSet(G.CAM_SET.find(k => k.k === 'haze'), 10, false);
+  G.walls3DPlace(); near(G.WALLS3D.scene.fog.near, 0.9 * G.RH * sa, 1e-6, 'walls');
+  let fog = null; G.GL3D.renderer.render = s => { if (s === G.GL3D.scene) fog = s.fog && { near: s.fog.near }; };
+  G.gl3DDraw([G.W.player]); assert.ok(fog, 'the bikes were drawn'); near(fog.near, 0.9 * G.RH * sa, 1e-6, 'bikes');
+  const Ly = G.LAYERS[0], c = Ly.g; c.calls.length = 0; G.ctx = c; G.drawWorldLayer(Ly, 0, 0); G.ctx = G.mainCtx;
+  const grad = c.calls.filter(k => k[0] === 'createLinearGradient').at(-1); near(grad[4], 0.1 * G.RH, 1e-6, '2D haze on the ground');
 });

@@ -6074,7 +6074,7 @@ let DPR_CAP = 1.5;
 // virtual ground canvas RW x RH (css px): the screen in top-down, larger when tilted, split into LAYERS
 let RW = 800, RH = 600, ODPR = 1;
 let LAYERS = [];
-const TILT = { a: 40 * DEG, p: 1.3, wk: 2.3, hk: 2.9, bike: 0.2, zMax: 20, zBase: 30, zK: 0.5, nearQ: 0.75, farQ: 0.45, fade: 0.3, minLen: 40, bv0: 260, bv1: 330, bs: 20, wd: 0.15, vib: 1.5, q: 1, rows: 1 }; // zK 1.0 and hk 2.6 before 1.24.0 (GDD 11h) // q: resolution scale, lowered on slow machines; rows: device rows per road strip in projectTilted, 2 on slow machines (GDD 11n)
+const TILT = { a: 40 * DEG, p: 1.3, wk: 2.3, hk: 2.9, bike: 0.2, zMax: 20, zBase: 30, zK: 0.5, nearQ: 0.75, farQ: 0.45, fade: 0.3, minLen: 40, bv0: 260, bv1: 330, bs: 20, wd: 0.15, vib: 1.5, haze: 0.22, q: 1, rows: 1 }; // zK 1.0 and hk 2.6 before 1.24.0 (GDD 11h) // q: resolution scale, lowered on slow machines; rows: device rows per road strip in projectTilted, 2 on slow machines (GDD 11n)
 // tilted camera tuning (GDD 11a): the pause-menu panel edits these in display units (deg, %), per camera (below)
 const CAM_SET = [ // k: TILT field, f: display unit -> TILT value, rs: needs resize()
   { k: 'a', lbl: 'Tilt', unit: '\u00B0', min: 20, max: 70, step: 1, f: DEG, rs: 1 },
@@ -6094,6 +6094,7 @@ const CAM_SET = [ // k: TILT field, f: display unit -> TILT value, rs: needs res
   { k: 'bs', lbl: 'Blur strength', unit: 'px', min: 0, max: 40, step: 1 }, // 0 turns the blur off for this camera
   { k: 'wd', lbl: 'Widen at speed', unit: '%', min: 0, max: 30, step: 1, f: 0.01, rs: 1 }, // sense of speed (GDD 11h); the ground layers are sized for the widest view
   { k: 'vib', lbl: 'Vibration', unit: 'px', min: 0, max: 4, step: 0.5 },
+  { k: 'haze', lbl: 'Haze depth', unit: '%', min: 5, max: 40, step: 1, f: 0.01 }, // the far share of the ground in the haze (GDD 11q-b)
 ];
 const TILT_DEF = Object.freeze(Object.fromEntries(CAM_SET.map(d => [d.k, TILT[d.k]])));
 const camGet = d => +(TILT[d.k] / (d.f || 1)).toFixed(4); // display value
@@ -6101,7 +6102,7 @@ const camGet = d => +(TILT[d.k] / (d.f || 1)).toFixed(4); // display value
 // localStorage 'sgp_cam' (Behind) and 'sgp_cam_close' (CLOSE); TILT holds the values of the tilted camera in use
 const CAM_DEF = {
   behind: Object.fromEntries(CAM_SET.map(d => [d.k, camGet(d)])),
-  close: { a: 55, p: 1.8, bike: 8, zMax: 30, zBase: 12, zK: 0.3, wk: 3.5, hk: 6, nearQ: 1.5, farQ: 0.7, fade: 30, minLen: 40, bv0: 260, bv1: 330, bs: 24, wd: 15, vib: 1.5 }, // 1.13.1: less sky, sees further; 1.24.0: zK 0.4 -> 0.3
+  close: { a: 55, p: 1.8, bike: 8, zMax: 30, zBase: 12, zK: 0.3, wk: 3.5, hk: 6, nearQ: 1.5, farQ: 0.7, fade: 30, minLen: 40, bv0: 260, bv1: 330, bs: 24, wd: 15, vib: 1.5, haze: 22 }, // 1.13.1: less sky, sees further; 1.24.0: zK 0.4 -> 0.3
 };
 const CAM_KEY = { behind: 'sgp_cam', close: 'sgp_cam_close' };
 const CAM_OLD = { behind: { zK: 1, hk: 2.6 }, close: { zK: 0.4 } }; // defaults before 1.24.0: saved values equal to these move to the new defaults (GDD 11h)
@@ -6127,7 +6128,7 @@ for (const name in CAM_KEY) try {
   // 1.13.x kept the Close profile in 'sgp_cam': unchanged Close values there mean the player picked Close, which is
   // now the CLOSE camera, so Behind starts from its defaults; any other saved values (also Custom) stay with Behind
   const close13 = Object.assign({}, CAM_DEF.close, CAM_OLD.close);
-  const wasClose = name === 'behind' && s.profile === 'close' && CAM_SET.every(d => !(d.k in s) && /^(b[vs]|wd$|vib$)/.test(d.k) || Math.abs(+s[d.k] - close13[d.k]) < 1e-6); // 1.13.x had no blur or speed effect fields
+  const wasClose = name === 'behind' && s.profile === 'close' && CAM_SET.every(d => !(d.k in s) && /^(b[vs]|wd$|vib$|haze$)/.test(d.k) || Math.abs(+s[d.k] - close13[d.k]) < 1e-6); // 1.13.x had no blur, speed effect or haze fields
   for (const k in CAM_OLD[name]) if (Math.abs(+s[k] - CAM_OLD[name][k]) < 1e-6) delete s[k];
   if (!wasClose) for (const d of CAM_SET) { const v = +s[d.k]; if (d.k in s && isFinite(v)) CAM_VAL[name][d.k] = clamp(v, d.min, d.max); }
   if ('profile' in s) camSave(name); // the profile field is no longer written
@@ -7226,7 +7227,7 @@ function drawWorldLayer(Ly, sx, sy) {
   drawParticles(vis);
   ctx.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0);
   if (camTilted() && Ly.y0 === 0) { // haze towards the horizon
-    const fh = RH * 0.22, g = ctx.createLinearGradient(0, 0, 0, fh);
+    const fh = RH * TILT.haze, g = ctx.createLinearGradient(0, 0, 0, fh); // Haze depth (GDD 11q-b)
     g.addColorStop(0, 'rgba(201,216,222,1)'); g.addColorStop(1, 'rgba(201,216,222,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, Ly.w, fh);
   }
 }
@@ -7704,7 +7705,7 @@ function gl3DDraw(list) {
   if (ground) { ground3DRender(); }
   if (list.length) { // in the haze of the ground's far 22 % (drawWorldLayer, walls3DPlace), so no bike stays sharp where the track has faded
     const a = tiltA(), sa = Math.sin(a);
-    GL3D.scene.fog = gl3DHaze(Math.cos(a), sa, 0.78 * RH * sa, RH * sa);
+    GL3D.scene.fog = gl3DHaze(Math.cos(a), sa, (1 - TILT.haze) * RH * sa, RH * sa); // Haze depth (GDD 11q-b)
     GL3D.renderer.render(GL3D.scene, GL3D.cam); GL3D.scene.fog = null;
   }
   perfAdd('gl3d', t); PERF.gl3d = list.length;
@@ -8162,7 +8163,7 @@ function walls3DPlace() {
   }
   // haze as the 2D far band (drawWorldLayer: haze over the top 22 % of the ground canvas), by ground distance
   // (walls3DFog): the haze depth -v sin a runs from 0.78 RH sin a to RH sin a
-  WALLS3D.scene.fog.near = 0.78 * RH * sa; WALLS3D.scene.fog.far = RH * sa;
+  WALLS3D.scene.fog.near = (1 - TILT.haze) * RH * sa; WALLS3D.scene.fog.far = RH * sa; // Haze depth (GDD 11q-b), 22 % by default
   WALLS3D.fogU.fogCa.value = ca; WALLS3D.fogU.fogSa.value = sa;
   // cut at the ground's far edge (row -RH: v >= -RH), where the haze is whole, so things just inside it stand up into
   // the sky in the haze's colour and nothing beyond it shows (until phase 5 the cut was the plane through the eye and
@@ -8673,11 +8674,11 @@ function sunLightPlace(F, lights) {
 // Y = -game y, Z = up: right-handed, so the three.js perspective camera draws the world the right way round (the game's
 // y runs down the top-down screen). Inside the code the camera is 'low': 'chase' is the Top-down camera's id.
 const LOW = { ready: false, scene: null, cam: null, fog: null, base: null, pool: [], tex: new Map(), shadows: [], shadowTex: null, eye: null, yaw: 0, yawL: null, at: null, hz: [0, 0], tiles: 0, aniso: 1, near: { m: 20, map: new Map(), cap: 64 }, on3d: null, keep: null };
-// fixed settings: range: the ground drawn up to this distance (m), fading into the haze from 40 % of it; split: tiles
+// fixed settings (the draw distance and the haze are the View distance and Haze start sliders, GDD 11q-b): split: tiles
 // nearer than these distances (m) are drawn as four finer tiles (160 -> 80 -> 40 -> 20 m); near: the camera's near plane
 // (m); texCap: ground textures kept on the GPU; pitch: share of the bike's pitch the camera follows; widen: at full
 // Widen at speed, the camera drops back this far (m) and the field of view opens this much (deg) above 200 km/h
-const LOW_FIX = { range: 600, split: [60, 150, 300], near: 0.1, texCap: 180, pitch: 0.3, widen: [1, 10] };
+const LOW_FIX = { split: [60, 150, 300], near: 0.1, texCap: 180, pitch: 0.3, widen: [1, 10] };
 // tuning (GDD 11a, the pause-menu panel), in display units, saved in localStorage 'sgp_cam_low'
 const LOW_SET = [
   { k: 'dist', lbl: 'Distance', unit: 'm', min: 3, max: 8, step: 0.1 },
@@ -8687,8 +8688,10 @@ const LOW_SET = [
   { k: 'lag', lbl: 'Follow lag', unit: 's', min: 0, max: 0.6, step: 0.05 },
   { k: 'wd', lbl: 'Widen at speed', unit: '%', min: 0, max: 100, step: 5 },
   { k: 'side', lbl: 'Side offset', unit: 'm', min: -2, max: 2, step: 0.1 }, // GDD 11q: the camera slides to the bike's right (+) or left (-)
+  { k: 'range', lbl: 'View distance', unit: 'm', min: 300, max: 1200, step: 50 }, // GDD 11q-b: the ground, scenery and haze end here
+  { k: 'haze', lbl: 'Haze start', unit: '%', min: 0, max: 90, step: 5 }, // of the view distance
 ];
-const LOW_DEF = Object.freeze({ dist: 4.5, height: 1.6, down: 6, fov: 60, lag: 0.25, wd: 100, side: 0 });
+const LOW_DEF = Object.freeze({ dist: 4.5, height: 1.6, down: 6, fov: 60, lag: 0.25, wd: 100, side: 0, range: 600, haze: 40 });
 const LOW_VAL = Object.assign({}, LOW_DEF);
 const LOW_KEY = 'sgp_cam_low';
 const LOW_FOG = 0xc9d8de; // the haze colour of the tilted cameras (drawSky)
@@ -8759,9 +8762,9 @@ function lowEye(b, sx = 0, sy = 0) {
 // places the three.js camera for bike b (lowEye), horizon level; also the view's heading (for the tiles) and the
 // horizon point straight ahead (for the sky and the speed lines)
 function lowCamera(b, sx, sy) {
-  if (!LOW.cam) { LOW.cam = new THREE.PerspectiveCamera(LOW_VAL.fov, 1, LOW_FIX.near, LOW_FIX.range * 1.5); }
+  if (!LOW.cam) { LOW.cam = new THREE.PerspectiveCamera(LOW_VAL.fov, 1, LOW_FIX.near, LOW_VAL.range * 1.5); }
   const cam = LOW.cam, { eye, dir, fov } = lowEye(b, sx, sy), n = Math.hypot(...dir) || 1;
-  cam.fov = fov; cam.aspect = VW / VH; cam.updateProjectionMatrix();
+  cam.fov = fov; cam.far = LOW_VAL.range * 1.5; cam.aspect = VW / VH; cam.updateProjectionMatrix();
   cam.position.set(...eye); cam.up.set(0, 0, 1); cam.lookAt(eye[0] + dir[0] / n, eye[1] + dir[1] / n, eye[2] + dir[2] / n); cam.updateMatrixWorld();
   LOW.eye = eye; LOW.yaw = Math.atan2(-dir[1], dir[0]); // the view's heading in game terms
   const far = 5000;
@@ -8787,7 +8790,7 @@ function lowLevels() {
 // the ground tiles in view from the eye (ex, ey in game metres) looking along yaw, as a quadtree: the 160 m tiles
 // within the range and inside the view's width, each split into four while it is nearer than LOW_FIX.split
 function lowTiles(ex, ey, yaw, fov) {
-  const LV = lowLevels(), R = LOW_FIX.range, out = [];
+  const LV = lowLevels(), R = LOW_VAL.range, out = [];
   const half = Math.atan(Math.tan(fov * Math.PI / 360) * VW / VH) + 0.1; // half the view's width, plus a margin
   const visit = (k, tx, ty) => {
     const M = LV[k].m, x0 = tx * M, y0 = ty * M;
@@ -8864,10 +8867,12 @@ function lowShadows(list) {
   });
   return list.length;
 }
+// the haze from Haze start (% of the View distance) to the View distance (GDD 11q-b); returns the fog
+function lowHaze() { LOW.fog.near = LOW_VAL.range * LOW_VAL.haze / 100; LOW.fog.far = LOW_VAL.range; return LOW.fog; }
 // the ground scene: a grass plane under everything and the haze (fog), built once
 function lowInit() {
   if (LOW.ready) { return; }
-  LOW.scene = new THREE.Scene(); LOW.fog = new THREE.Fog(LOW_FOG, LOW_FIX.range * 0.4, LOW_FIX.range); LOW.scene.fog = LOW.fog;
+  LOW.scene = new THREE.Scene(); LOW.fog = new THREE.Fog(LOW_FOG, LOW_VAL.range * LOW_VAL.haze / 100, LOW_VAL.range); LOW.scene.fog = LOW.fog;
   LOW.base = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0x3d6e30, depthTest: false, depthWrite: false }));
   LOW.base.frustumCulled = false; LOW.base.renderOrder = 0; LOW.scene.add(LOW.base);
   const caps = GL3D.renderer && GL3D.renderer.capabilities;
@@ -8887,7 +8892,7 @@ function lowGround(ex, ey, fov) {
     m.position.set(q.tx * M + M / 2, -(q.ty * M + M / 2), 0); m.scale.set(M, M, 1); m.visible = true;
   }
   for (let k = n; k < LOW.pool.length; k++) { LOW.pool[k].visible = false; }
-  LOW.base.position.set(ex, -ey, 0); LOW.base.scale.set(2 * LOW_FIX.range, 2 * LOW_FIX.range, 1);
+  LOW.base.position.set(ex, -ey, 0); LOW.base.scale.set(2 * LOW_VAL.range, 2 * LOW_VAL.range, 1);
   lowTexPrune();
   return n;
 }
@@ -8924,7 +8929,7 @@ function lowLightsBack() {
 // a walls-scene piece (box [x0, y0, x1, y1] in game metres) within the range of the eye (ex, ey)
 function lowNear(box, ex, ey) {
   const [x0, y0, x1, y1] = box;
-  return Math.hypot(Math.max(x0 - ex, 0, ex - x1), Math.max(y0 - ey, 0, ey - y1)) < LOW_FIX.range;
+  return Math.hypot(Math.max(x0 - ex, 0, ex - x1), Math.max(y0 - ey, 0, ey - y1)) < LOW_VAL.range;
 }
 // places the walls-scene pieces and estate cells within the range of the eye (ex, ey in game metres) in world metres
 // at real height (they are built WALL_HS tall for the tilted cameras) and hides the others; returns the pieces shown
@@ -8963,7 +8968,7 @@ function lowScenery(r, ex, ey) {
 function lowDraw(list) {
   const b = W.player;
   if (!b || !gl3DInit()) { gl3DShow(false); return false; }
-  lowInit(); gl3DPrune(list); gl3DShow(true); gl3DSize(); tileWallsSync(!PERF.noWalls);
+  lowInit(); lowHaze(); gl3DPrune(list); gl3DShow(true); gl3DSize(); tileWallsSync(!PERF.noWalls);
   let sx = 0, sy = 0; if (HUD.shake > 0.01) { sx = (Math.random() - 0.5) * 8 * HUD.shake; sy = (Math.random() - 0.5) * 8 * HUD.shake; }
   const A = speedVib(); if (A > 0) { sx += (Math.random() - 0.5) * 2 * A; sy += (Math.random() - 0.5) * 2 * A; }
   const cam = lowCamera(b, sx * 0.004, sy * 0.004); // px of the tilted cameras' shake as a few millimetres
@@ -9073,10 +9078,10 @@ ownLoad();
 // --- Camera edit mode
 // key -> [setting, direction] for each kind of camera; one press moves one slider step (Shift: a tenth)
 const CAMED_KEYS = {
-  tilt: { KeyW: ['p', -1], ArrowUp: ['p', -1], KeyS: ['p', 1], ArrowDown: ['p', 1], KeyR: ['a', 1], KeyF: ['a', -1], KeyA: ['bike', -1], ArrowLeft: ['bike', -1], KeyD: ['bike', 1], ArrowRight: ['bike', 1], KeyT: ['zMax', 1], KeyG: ['zMax', -1], KeyZ: ['wk', -1], KeyX: ['wk', 1] },
-  low: { KeyW: ['dist', -1], ArrowUp: ['dist', -1], KeyS: ['dist', 1], ArrowDown: ['dist', 1], KeyR: ['height', 1], KeyF: ['height', -1], KeyA: ['side', -1], ArrowLeft: ['side', -1], KeyD: ['side', 1], ArrowRight: ['side', 1], KeyT: ['down', 1], KeyG: ['down', -1], KeyZ: ['fov', -1], KeyX: ['fov', 1] },
+  tilt: { KeyW: ['p', -1], ArrowUp: ['p', -1], KeyS: ['p', 1], ArrowDown: ['p', 1], KeyR: ['a', 1], KeyF: ['a', -1], KeyA: ['bike', -1], ArrowLeft: ['bike', -1], KeyD: ['bike', 1], ArrowRight: ['bike', 1], KeyT: ['zMax', 1], KeyG: ['zMax', -1], KeyZ: ['wk', -1], KeyX: ['wk', 1], KeyQ: ['hk', -1], KeyE: ['hk', 1], KeyI: ['haze', -1], KeyK: ['haze', 1] },
+  low: { KeyW: ['dist', -1], ArrowUp: ['dist', -1], KeyS: ['dist', 1], ArrowDown: ['dist', 1], KeyR: ['height', 1], KeyF: ['height', -1], KeyA: ['side', -1], ArrowLeft: ['side', -1], KeyD: ['side', 1], ArrowRight: ['side', 1], KeyT: ['down', 1], KeyG: ['down', -1], KeyZ: ['fov', -1], KeyX: ['fov', 1], KeyQ: ['range', -1], KeyE: ['range', 1], KeyI: ['haze', 1], KeyK: ['haze', -1] },
 };
-const CAMED_HELP = [['W S', { tilt: 'camera distance', low: 'closer, further' }], ['R F', { tilt: 'tilt', low: 'up, down' }], ['A D', { tilt: 'bike lower, higher', low: 'left, right' }], ['T G', { tilt: 'zoom in, out', low: 'look down' }], ['Z X', { tilt: 'ground narrower, wider', low: 'view narrower, wider' }]];
+const CAMED_HELP = [['W S', { tilt: 'camera distance', low: 'closer, further' }], ['R F', { tilt: 'tilt', low: 'up, down' }], ['A D', { tilt: 'bike lower, higher', low: 'left, right' }], ['T G', { tilt: 'zoom in, out', low: 'look down' }], ['Z X', { tilt: 'ground narrower, wider', low: 'view narrower, wider' }], ['Q E', { tilt: 'ground depth', low: 'view distance' }], ['I K', { tilt: 'haze thinner, thicker', low: 'haze later, sooner' }]];
 // on: editing; from: where it was entered ('play' riding, 'pause' the pause menu, 'replay'); start: the values then (undo);
 // run: playing on autopilot; auto: the player's autopilot before; held: seconds each held key has been down
 const CAMED = { on: false, from: null, start: null, run: false, auto: false, held: {}, rate: 8, delay: 0.25 };
@@ -9099,6 +9104,12 @@ function camEdStep(code, n, fine) {
   const d = ownSet(CAM.mode).find(s => s.k === m[0]);
   return camEdPut(d, +(camEdGet(d) + m[1] * d.step * n * (fine ? 0.1 : 1)).toFixed(4));
 }
+// metres of road ahead of the bike before the haze starts: Chase, Haze start of the View distance; Behind and CLOSE,
+// from the bike's row on the ground picture to the haze band, at the current zoom (GDD 11q-b)
+function camEdAhead() {
+  if (CAM.mode === 'low') { return LOW_VAL.range * LOW_VAL.haze / 100; }
+  return Math.max(0, RH * (1 - TILT.haze) - tiltBikeH()) / CAM.ppm;
+}
 // the edit panel's lines: title, one line per key pair with the setting's value, and the other keys
 function camEdLines() {
   const kind = camEdKind(), set = ownSet(CAM.mode);
@@ -9107,6 +9118,7 @@ function camEdLines() {
     const d = set.find(s => s.k === CAMED_KEYS[kind]['Key' + keys[0]][0]);
     lines.push(`${keys}  ${typeof what === 'string' ? what : what[kind]}  ${+camEdGet(d).toFixed(2)}${d.unit && !d.unit.startsWith('\u00D7') ? ' ' + d.unit : ''}`);
   }
+  lines.push(`clear ahead \u2248 ${Math.round(camEdAhead())} m before the haze`);
   lines.push('Shift fine \u00B7 Space ' + (CAMED.from === 'replay' ? 'play/pause' : 'autopilot/freeze'), 'Enter save as new \u00B7 Backspace undo \u00B7 Esc done');
   return lines;
 }
@@ -10279,7 +10291,7 @@ function boot() {
   requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
   setInterval(() => { if (UI.state === 'menu') { for (let k = 0; k < 4; k++) simStep(SUB); } }, 1000 / 30);
 }
-window.__sgp = { CAMED, OWN, CAM_VAL, camValues, LOW, LOW_VAL, LOW_DEF, LOW_FIX, lowEye, lowAvail, lowOn, lowProjectPt, GL3D, gl3DDraw, gl3DOn, gl3DMesh, gl3DBikeFrame, gl3DPoseWeights, worldToScreen, gl3DPlanePoint, gl3DProjection, tiltP, Touch: TouchCtl, bikeStyleNames: () => BIKE_STYLES.map(st => st && st.name), setBikeStyleX: n => { BIKE_STYLE = n; for (const k in SPRITES) { delete SPRITES[k]; } }, bikeStyleCount: () => BIKE_STYLES.length - 1, bikeSpriteX: (t, n, v) => bikeSprite(t, n, v), tiltProjectX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } projectTilted(); return { VW, VH, RW, RH }; }, tiltProject3DX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } drawSky(mainCtx); const on = gl3DDraw([]); mainCtx.setTransform(1, 0, 0, 1, 0, 0); if (on) { mainCtx.drawImage(GL3D.canvas, 0, 0); } return { VW, VH, RW, RH, on }; }, ground3DOn, walls3DOn, wallKinds, WALLS3D, WALL_KIND, PERF, TILE_WALLS, SCN, TEAMS, EST, GROUND, SKY, SUN, SIDE3D, sunShadows, walls3DFog, horizonYX: () => { const P = tiltP(), a = tiltA(); return VH - RH * Math.cos(a) * P / (P + RH * Math.sin(a)); }, screenX: () => { const o = document.createElement('canvas'); o.width = cv.width; o.height = cv.height; const g = o.getContext('2d'); g.drawImage(cv, 0, 0); if (GL3D.canvas && GL3D.shown) { g.drawImage(GL3D.canvas, 0, 0, o.width, o.height); } return o; }, worldToScreenX: (x, y) => worldToScreen(x, y), worldToCanvasX: (x, y) => worldToCanvas(x, y), frameX: t => frame(t), setCamModeX: m => setCamMode(m), CAM, RP, Rec, Lib, Ghost, W, T, PHYS, Input, FX, Records, completeLapX: b => completeLap(b), trackLimitsX: b => trackLimits(b), longLapX: b => longLap(b), applyDropX: b => applyDrop(b), limitRefX: (s0, s1) => limitRef(s0, s1), stepBikeX: (b, dt) => stepBike(b, dt, W), SURF, drawWorldX: () => drawWorld(), speedBlurX: () => speedBlur(), speedVibX: () => speedVib(), SPL, GEO, resizeX: () => resize(), drawSpeedLinesX: dt => { ctx = hudCtx; try { drawSpeedLines(dt); } finally { ctx = mainCtx; } }, camNameX: () => TILT_CAM, setupSession, simStep, standings, UI, SUB, TILT, setAIReal: v => { AI_REAL = v; } };
+window.__sgp = { CAMED, OWN, CAM_VAL, camValues, camEdAhead, LOW, LOW_VAL, LOW_DEF, LOW_FIX, lowEye, lowAvail, lowOn, lowProjectPt, GL3D, gl3DDraw, gl3DOn, gl3DMesh, gl3DBikeFrame, gl3DPoseWeights, worldToScreen, gl3DPlanePoint, gl3DProjection, tiltP, Touch: TouchCtl, bikeStyleNames: () => BIKE_STYLES.map(st => st && st.name), setBikeStyleX: n => { BIKE_STYLE = n; for (const k in SPRITES) { delete SPRITES[k]; } }, bikeStyleCount: () => BIKE_STYLES.length - 1, bikeSpriteX: (t, n, v) => bikeSprite(t, n, v), tiltProjectX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } projectTilted(); return { VW, VH, RW, RH }; }, tiltProject3DX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } drawSky(mainCtx); const on = gl3DDraw([]); mainCtx.setTransform(1, 0, 0, 1, 0, 0); if (on) { mainCtx.drawImage(GL3D.canvas, 0, 0); } return { VW, VH, RW, RH, on }; }, ground3DOn, walls3DOn, wallKinds, WALLS3D, WALL_KIND, PERF, TILE_WALLS, SCN, TEAMS, EST, GROUND, SKY, SUN, SIDE3D, sunShadows, walls3DFog, horizonYX: () => { const P = tiltP(), a = tiltA(); return VH - RH * Math.cos(a) * P / (P + RH * Math.sin(a)); }, screenX: () => { const o = document.createElement('canvas'); o.width = cv.width; o.height = cv.height; const g = o.getContext('2d'); g.drawImage(cv, 0, 0); if (GL3D.canvas && GL3D.shown) { g.drawImage(GL3D.canvas, 0, 0, o.width, o.height); } return o; }, worldToScreenX: (x, y) => worldToScreen(x, y), worldToCanvasX: (x, y) => worldToCanvas(x, y), frameX: t => frame(t), setCamModeX: m => setCamMode(m), CAM, RP, Rec, Lib, Ghost, W, T, PHYS, Input, FX, Records, completeLapX: b => completeLap(b), trackLimitsX: b => trackLimits(b), longLapX: b => longLap(b), applyDropX: b => applyDrop(b), limitRefX: (s0, s1) => limitRef(s0, s1), stepBikeX: (b, dt) => stepBike(b, dt, W), SURF, drawWorldX: () => drawWorld(), speedBlurX: () => speedBlur(), speedVibX: () => speedVib(), SPL, GEO, resizeX: () => resize(), drawSpeedLinesX: dt => { ctx = hudCtx; try { drawSpeedLines(dt); } finally { ctx = mainCtx; } }, camNameX: () => TILT_CAM, setupSession, simStep, standings, UI, SUB, TILT, setAIReal: v => { AI_REAL = v; } };
 if (document.fonts && document.fonts.ready) { Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1500))]).then(boot).catch(e => { console.error("boot failed", e && e.stack); }); } else boot();
 
 })();

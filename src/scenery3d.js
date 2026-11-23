@@ -286,7 +286,7 @@ function walls3DPlace() {
   }
   // haze as the 2D far band (drawWorldLayer: haze over the top 22 % of the ground canvas), by ground distance
   // (walls3DFog): the haze depth -v sin a runs from 0.78 RH sin a to RH sin a
-  WALLS3D.scene.fog.near = 0.78 * RH * sa; WALLS3D.scene.fog.far = RH * sa;
+  WALLS3D.scene.fog.near = (1 - TILT.haze) * RH * sa; WALLS3D.scene.fog.far = RH * sa; // Haze depth (GDD 11q-b), 22 % by default
   WALLS3D.fogU.fogCa.value = ca; WALLS3D.fogU.fogSa.value = sa;
   // cut at the ground's far edge (row -RH: v >= -RH), where the haze is whole, so things just inside it stand up into
   // the sky in the haze's colour and nothing beyond it shows (until phase 5 the cut was the plane through the eye and

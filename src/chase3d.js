@@ -5,12 +5,13 @@
 // come from the Onboard branch (GDD 11p, not used; Petr 2026-11-20: "feel free to use the code"). Frame: X = game x,
 // Y = -game y, Z = up: right-handed, so the three.js perspective camera draws the world the right way round (the game's
 // y runs down the top-down screen). Inside the code the camera is 'low': 'chase' is the Top-down camera's id.
-const LOW = { ready: false, scene: null, cam: null, fog: null, base: null, pool: [], tex: new Map(), shadows: [], shadowTex: null, eye: null, yaw: 0, yawL: null, at: null, hz: [0, 0], tiles: 0, aniso: 1, near: { m: 20, map: new Map(), cap: 64 }, on3d: null, keep: null };
-// fixed settings (the draw distance and the haze are the View distance and Haze start sliders, GDD 11q-b): split: tiles
-// nearer than these distances (m) are drawn as four finer tiles (160 -> 80 -> 40 -> 20 m); near: the camera's near plane
+const LOW = { ready: false, scene: null, cam: null, fog: null, base: null, pool: [], tex: new Map(), shadows: [], shadowTex: null, eye: null, yaw: 0, yawL: null, at: null, hz: [0, 0], tiles: 0, aniso: 1, near: { m: 20, map: new Map(), cap: 64 }, far: [{ m: 320, map: new Map(), cap: 60 }, { m: 640, map: new Map(), cap: 30 }], on3d: null, keep: null };
+// fixed settings (the draw distance and the haze are the View distance and Haze start sliders, GDD 11q-b): scenery: the
+// 3D scenery is drawn out to this distance at most (GDD 11q-c); split: tiles nearer than these distances (m) are drawn
+// as four finer tiles (640 -> 320 -> 160 -> 80 -> 40 -> 20 m); near: the camera's near plane
 // (m); texCap: ground textures kept on the GPU; pitch: share of the bike's pitch the camera follows; widen: at full
 // Widen at speed, the camera drops back this far (m) and the field of view opens this much (deg) above 200 km/h
-const LOW_FIX = { split: [60, 150, 300], near: 0.1, texCap: 180, pitch: 0.3, widen: [1, 10] };
+const LOW_FIX = { scenery: 1500, split: [60, 150, 300, 600, 1500], near: 0.1, texCap: 180, pitch: 0.3, widen: [1, 10] };
 // tuning (GDD 11a, the pause-menu panel), in display units, saved in localStorage 'sgp_cam_low'
 const LOW_SET = [
   { k: 'dist', lbl: 'Distance', unit: 'm', min: 3, max: 8, step: 0.1 },
@@ -20,7 +21,7 @@ const LOW_SET = [
   { k: 'lag', lbl: 'Follow lag', unit: 's', min: 0, max: 0.6, step: 0.05 },
   { k: 'wd', lbl: 'Widen at speed', unit: '%', min: 0, max: 100, step: 5 },
   { k: 'side', lbl: 'Side offset', unit: 'm', min: -2, max: 2, step: 0.1 }, // GDD 11q: the camera slides to the bike's right (+) or left (-)
-  { k: 'range', lbl: 'View distance', unit: 'm', min: 300, max: 1200, step: 50 }, // GDD 11q-b: the ground, scenery and haze end here
+  { k: 'range', lbl: 'View distance', unit: 'm', min: 300, max: 4000, step: 100 }, // up to 4000 m since GDD 11q-c // GDD 11q-b: the ground, scenery and haze end here
   { k: 'haze', lbl: 'Haze start', unit: '%', min: 0, max: 90, step: 5 }, // of the view distance
 ];
 const LOW_DEF = Object.freeze({ dist: 4.5, height: 1.6, down: 6, fov: 60, lag: 0.25, wd: 100, side: 0, range: 600, haze: 40 });
@@ -113,11 +114,11 @@ function lowProjectPt(X, Y, Z) {
 // worldToScreen for Chase: a ground point on screen, far off screen when it is behind the camera
 function lowProject(x, y) { return lowProjectPt(x, -y, 0) || [-1e4, -1e4]; }
 
-// the tile levels, finest first: 20 m (Chase's own, 25.6 px a metre), then the 40, 80 and 160 m levels of TLV; the
-// fine level is cleared when the tiles start or stop leaving out the flat walls (tileWallsSync clears TLV)
+// the tile levels, finest first: 20 m (Chase's own, 25.6 px a metre), then the 40, 80 and 160 m levels of TLV, then
+// Chase's far 320 and 640 m levels (GDD 11q-c); Chase's own levels are cleared when the tiles start or stop leaving out the flat walls (tileWallsSync clears TLV)
 function lowLevels() {
-  if (LOW.on3d !== TILE_WALLS.on3d) { LOW.near.map.clear(); LOW.on3d = TILE_WALLS.on3d; }
-  return [LOW.near, TLV[0], TLV[1], TLV[2]];
+  if (LOW.on3d !== TILE_WALLS.on3d) { for (const L of [LOW.near, ...LOW.far]) { L.map.clear(); } LOW.on3d = TILE_WALLS.on3d; }
+  return [LOW.near, TLV[0], TLV[1], TLV[2], ...LOW.far];
 }
 // the ground tiles in view from the eye (ex, ey in game metres) looking along yaw, as a quadtree: the 160 m tiles
 // within the range and inside the view's width, each split into four while it is nearer than LOW_FIX.split
@@ -133,9 +134,9 @@ function lowTiles(ex, ey, yaw, fov) {
     if (k > 0 && near < LOW_FIX.split[k - 1]) { for (let i = 0; i < 4; i++) { visit(k - 1, tx * 2 + (i & 1), ty * 2 + (i >> 1)); } return; }
     out.push({ k, tx, ty, near });
   };
-  const M = LV[3].m;
+  const top = LV.length - 1, M = LV[top].m;
   for (let tx = Math.floor((ex - R) / M); tx <= Math.floor((ex + R) / M); tx++) {
-    for (let ty = Math.floor((ey - R) / M); ty <= Math.floor((ey + R) / M); ty++) { visit(3, tx, ty); }
+    for (let ty = Math.floor((ey - R) / M); ty <= Math.floor((ey + R) / M); ty++) { visit(top, tx, ty); }
   }
   return out;
 }
@@ -261,7 +262,7 @@ function lowLightsBack() {
 // a walls-scene piece (box [x0, y0, x1, y1] in game metres) within the range of the eye (ex, ey)
 function lowNear(box, ex, ey) {
   const [x0, y0, x1, y1] = box;
-  return Math.hypot(Math.max(x0 - ex, 0, ex - x1), Math.max(y0 - ey, 0, ey - y1)) < LOW_VAL.range;
+  return Math.hypot(Math.max(x0 - ex, 0, ex - x1), Math.max(y0 - ey, 0, ey - y1)) < Math.min(LOW_VAL.range, LOW_FIX.scenery);
 }
 // places the walls-scene pieces and estate cells within the range of the eye (ex, ey in game metres) in world metres
 // at real height (they are built WALL_HS tall for the tilted cameras) and hides the others; returns the pieces shown

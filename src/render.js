@@ -8,7 +8,7 @@ const mainCtx = cv.getContext('2d', { alpha: false });
 const hcv = document.createElement('canvas'); hcv.id = 'hud'; cv.after(hcv);
 // tilted view: the ground plane is rendered top-down into two offscreen canvases (near band at full detail,
 // far band at half resolution), then projected onto the screen in thin horizontal strips (GDD 11a)
-const nearCv = mkCanvas(1, 1), farCv = mkCanvas(1, 1);
+const nearCv = mkCanvas(1, 1), farCv = mkCanvas(1, 1), distCv = mkCanvas(1, 1); // distCv: the distant band beyond 6 screens (GDD 11q-c)
 const hudCtx = hcv.getContext('2d');
 let ctx = mainCtx;
 let DPR = 1, VW = 800, VH = 600;
@@ -26,7 +26,7 @@ const CAM_SET = [ // k: TILT field, f: display unit -> TILT value, rs: needs res
   { k: 'zBase', lbl: 'Zoom base', unit: 'm', min: 10, max: 60, step: 1 },
   { k: 'zK', lbl: 'Zoom speed factor', unit: '', min: 0.1, max: 2, step: 0.05 },
   { k: 'wk', lbl: 'Ground width', unit: '× screen', min: 1.5, max: 3.5, step: 0.05, rs: 1 },
-  { k: 'hk', lbl: 'Ground depth', unit: '× screen', min: 1.5, max: 6, step: 0.05, rs: 1 },
+  { k: 'hk', lbl: 'Ground depth', unit: '× screen; last step: to screen top', min: 1.5, max: 6.05, step: 0.05, rs: 1 }, // 6.05: To screen top (GDD 11q-c)
   { k: 'nearQ', lbl: 'Near band quality', unit: '', min: 0.4, max: 2, step: 0.05, rs: 1 },
   { k: 'farQ', lbl: 'Far band quality', unit: '', min: 0.25, max: 0.8, step: 0.05, rs: 1 },
   { k: 'fade', lbl: 'Fade zone', unit: '%', min: 0, max: 60, step: 1, f: 0.01, rs: 1 },
@@ -76,6 +76,23 @@ for (const name in CAM_KEY) try {
   if ('profile' in s) camSave(name); // the profile field is no longer written
 } catch { /* saved camera values unreadable or storage blocked: the defaults stay */ }
 camLoad('behind');
+const HK_TOP = 6.05; // the Ground depth step that means To screen top (GDD 11q-c)
+// Ground depth is To screen top
+function tiltAuto() { return TILT.hk > HK_TOP - 0.025; }
+// the ground depth (screens) where the ground meets the top of the screen, or the horizon when that is on screen: for
+// the normal and the widest view (Widen at speed), plus 3 %, between 1.5 and 20 (GDD 11q-c)
+function tiltTopDepth() {
+  let D = 0;
+  for (const w of [0, 1]) {
+    const k = 1 - TILT.wd * w, P = TILT.p * VH * k, a = Math.atan(Math.tan(TILT.a) * k), den = P * Math.cos(a) - VH * Math.sin(a);
+    D = Math.max(D, den > 0 ? VH * P / den : Infinity);
+  }
+  return clamp(D * 1.03 / VH, 1.5, 20);
+}
+// the ground depth drawn (screens): the slider's, or To screen top
+function tiltDepth() { return tiltAuto() ? tiltTopDepth() : TILT.hk; }
+// half the width of the ground picture (canvas px): the distant band is wider than the rest (GDD 11q-c)
+function tiltHalfW() { return LAYERS[2] ? LAYERS[2].w / 2 : RW / 2; }
 const tiltP = () => TILT.p * VH * (1 - TILT.wd * CAM.w); // camera distance used for drawing, shorter at speed: wider view (GDD 11h)
 const tiltA = () => CAM.w > 0 ? Math.atan(Math.tan(TILT.a) * (1 - TILT.wd * CAM.w)) : TILT.a; // tilt used for drawing: lowered with the distance, so the horizon (at distance x cot(tilt)) stays put
 function tiltBikeH() { const P = tiltP(), ca = Math.cos(tiltA()), sa = Math.sin(tiltA()), s = Math.min(TILT.bike * VH, 0.8 * P * ca / sa); return s * P / (ca * P - s * sa); } // canvas px above the bottom edge that project to TILT.bike of the screen (kept below the horizon at P*cot(a), GDD 1.13.0)
@@ -85,12 +102,17 @@ function resize() {
   const tilt = camTilted();
   ODPR = tilt ? clamp(TILT.nearQ * TILT.q, 1, Math.max(1, DPR)) : DPR; // tilted view is resampled anyway; near quality above 1 uses Retina pixels (GDD 1.13.0)
   cv.width = Math.round(VW * ODPR); cv.height = Math.round(VH * ODPR);
-  RW = tilt ? Math.round(VW * TILT.wk) : VW; RH = tilt ? Math.round(VH * TILT.hk) : VH;
+  RW = tilt ? Math.round(VW * TILT.wk) : VW; RH = tilt ? Math.round(VH * tiltDepth()) : VH;
   const layer = (c, x0, y0, w, h, dpr) => { if (c !== cv) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); } return { c, g: c === cv ? mainCtx : c.getContext('2d', { alpha: false }), x0, y0, w, h, dpr }; };
   if (tilt) {
     const P = TILT.p * VH * (1 - TILT.wd), hN = Math.round(VH), wN = Math.min(RW, Math.ceil(VW * (P + hN * Math.sin(TILT.a)) / P) + 8);
     const hB = Math.round(hN * TILT.fade); // far band reaches this far into the near band, where the two cross-fade (GDD 1.11.6)
-    LAYERS = [layer(farCv, 0, 0, RW, RH - hN + hB + 4, TILT.farQ * TILT.q), layer(nearCv, (RW - wN) / 2, RH - hN, wN, hN, TILT.nearQ * TILT.q)]; LAYERS[0].hB = hB;
+    const D6 = 6 * VH, y0F = RH > D6 + 1 ? RH - D6 : 0; // beyond 6 screens the distant band takes over (GDD 11q-c)
+    LAYERS = [layer(farCv, 0, y0F, RW, RH - y0F - hN + hB + 4, TILT.farQ * TILT.q), layer(nearCv, (RW - wN) / 2, RH - hN, wN, hN, TILT.nearQ * TILT.q)]; LAYERS[0].hB = hB;
+    if (y0F > 0) { // as wide as the view at the far edge, at 0.15 resolution; it fades into the far band over half a screen
+      const Pw = TILT.p * VH * (1 - TILT.wd), wD = Math.max(RW, Math.ceil(VW * (Pw + RH * Math.sin(TILT.a)) / Pw) + 8), hBD = Math.round(VH * 0.5);
+      LAYERS.push(Object.assign(layer(distCv, Math.round((RW - wD) / 2), 0, wD, y0F + hBD + 4, 0.15 * TILT.q), { hB: hBD }));
+    }
   } else LAYERS = [layer(cv, 0, 0, VW, VH, DPR)];
 }
 
@@ -1087,7 +1109,7 @@ function projectTilted() {
   // as small steps, worst where the near and far bands join (GDD 1.11.5)
   // the sharper near band fades into the far band over the last hB of the near band, so the picture does not
   // get blurrier in one step where they join (GDD 1.11.6)
-  const hB = far.hB, hF = hN - hB;
+  const hB = far.hB, hF = hN - hB, dist = LAYERS[2], dS = RH - far.y0;
   const row = (Ly, u0, u1, h0, h1, sc) => {
     const d = Ly.dpr, cw = Ly.c.width;
     const sy0 = Math.max(0, (RH - h1 - Ly.y0) * d), sh = Math.min(Ly.c.height, (RH - h0 - Ly.y0) * d) - sy0; if (sh <= 0) return;
@@ -1100,6 +1122,7 @@ function projectTilted() {
     const u1 = Math.min(uTop, u0 + du), h0 = hOf(u0), h1 = hOf(u1), hm = (h0 + h1) / 2, sc = P / (P + hm * sa);
     if (hm < hN) row(near, u0, u1, h0, h1, sc);
     if (hm > hF) { const a = hm >= hN ? 1 : (hm - hF) / hB; if (a < 1) { g.globalAlpha = a; } row(far, u0, u1, h0, h1, sc); g.globalAlpha = 1; }
+    if (dist && hm > dS - dist.hB) { const a = hm >= dS ? 1 : (hm - dS + dist.hB) / dist.hB; if (a < 1) { g.globalAlpha = a; } row(dist, u0, u1, h0, h1, sc); g.globalAlpha = 1; } // the distant band over the far one (GDD 11q-c)
   }
 }
 function drawWorldLayer(Ly, sx, sy) {
@@ -1168,9 +1191,10 @@ function drawWorldLayer(Ly, sx, sy) {
   for (const b of list) if (!gl3DOn(b)) drawBike(b, vis);
   drawParticles(vis);
   ctx.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0);
-  if (camTilted() && Ly.y0 === 0) { // haze towards the horizon
-    const fh = RH * TILT.haze, g = ctx.createLinearGradient(0, 0, 0, fh); // Haze depth (GDD 11q-b)
-    g.addColorStop(0, 'rgba(201,216,222,1)'); g.addColorStop(1, 'rgba(201,216,222,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, Ly.w, fh);
+  const fh = RH * TILT.haze; // Haze depth (GDD 11q-b), over every band that reaches into it (the distant one, GDD 11q-c)
+  if (camTilted() && Ly.y0 < fh) { // haze towards the horizon
+    const g = ctx.createLinearGradient(0, -Ly.y0, 0, fh - Ly.y0);
+    g.addColorStop(0, 'rgba(201,216,222,1)'); g.addColorStop(1, 'rgba(201,216,222,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, Ly.w, fh - Ly.y0);
   }
 }
 function drawTrackPaint(vis) {

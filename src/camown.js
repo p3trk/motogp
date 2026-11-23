@@ -119,7 +119,19 @@ function camEdStep(code, n, fine) {
 // from the bike's row on the ground picture to the haze band, at the current zoom (GDD 11q-b)
 function camEdAhead() {
   if (CAM.mode === 'low') { return LOW_VAL.range * LOW_VAL.haze / 100; }
-  return Math.max(0, RH * (1 - TILT.haze) - tiltBikeH()) / CAM.ppm;
+  return Math.max(0, Math.min(RH * (1 - TILT.haze), camEdTop()) - tiltBikeH()) / CAM.ppm;
+}
+// the ground depth (canvas px) seen at the top of the screen now, Infinity when the horizon is on screen (GDD 11q-c)
+function camEdTop() {
+  const P = tiltP(), a = tiltA(), den = P * Math.cos(a) - VH * Math.sin(a);
+  return den > 0 ? VH * P / den : Infinity;
+}
+// what ends the clear view (GDD 11q-c): Chase its View distance; Behind and CLOSE the top of the screen, the haze (To
+// screen top, or a thick haze), or the Ground depth
+function camEdLimit() {
+  if (CAM.mode === 'low') { return 'view distance'; }
+  if (camEdTop() < RH * (1 - TILT.haze)) { return 'screen top'; }
+  return tiltAuto() ? 'haze' : 'ground depth';
 }
 // the edit panel's lines: title, one line per key pair with the setting's value, and the other keys
 function camEdLines() {
@@ -127,9 +139,11 @@ function camEdLines() {
   const lines = ['CAMERA EDIT · ' + camName(CAM.id)];
   for (const [keys, what] of CAMED_HELP) {
     const d = set.find(s => s.k === CAMED_KEYS[kind]['Key' + keys[0]][0]);
-    lines.push(`${keys}  ${typeof what === 'string' ? what : what[kind]}  ${+camEdGet(d).toFixed(2)}${d.unit && !d.unit.startsWith('×') ? ' ' + d.unit : ''}`);
+    const unit = d.unit && !d.unit.startsWith('×') ? ' ' + d.unit : '';
+    const val = d.k === 'hk' && tiltAuto() ? 'to screen top' : +camEdGet(d).toFixed(2) + unit;
+    lines.push(`${keys}  ${typeof what === 'string' ? what : what[kind]}  ${val}`);
   }
-  lines.push(`clear ahead ≈ ${Math.round(camEdAhead())} m before the haze`);
+  lines.push(`clear ahead ≈ ${Math.round(camEdAhead())} m · limit: ${camEdLimit()}`);
   lines.push('Shift fine · Space ' + (CAMED.from === 'replay' ? 'play/pause' : 'autopilot/freeze'), 'Enter save as new · Backspace undo · Esc done');
   return lines;
 }

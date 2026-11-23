@@ -1366,7 +1366,7 @@ Asked by Petr (2026-11-23), after 11q-b: "allow to see more ahead... way more...
 2. Behind and CLOSE: "To screen top" depth (up to 20 screens) with a soft distant band? **Recommended: yes.** It is the most they can show at their tilt; to see further in them you tilt more or zoom out, which the edit keys already do.
 3. Scenery only out to 1500 m in Chase? **Recommended: yes**; beyond that it is a few pixels and costs the most.
 
-**11q-d. Zoom range ×10 (proposed, version set at Release)**
+**11q-d. Zoom range ×10 (approved 2026-11-23, questions as recommended; version set at Release)**
 
 Asked by Petr (2026-11-23): "Allow more 10x more zoom".
 

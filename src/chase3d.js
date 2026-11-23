@@ -19,8 +19,9 @@ const LOW_SET = [
   { k: 'fov', lbl: 'Field of view', unit: '°', min: 50, max: 80, step: 1 },
   { k: 'lag', lbl: 'Follow lag', unit: 's', min: 0, max: 0.6, step: 0.05 },
   { k: 'wd', lbl: 'Widen at speed', unit: '%', min: 0, max: 100, step: 5 },
+  { k: 'side', lbl: 'Side offset', unit: 'm', min: -2, max: 2, step: 0.1 }, // GDD 11q: the camera slides to the bike's right (+) or left (-)
 ];
-const LOW_DEF = Object.freeze({ dist: 4.5, height: 1.6, down: 6, fov: 60, lag: 0.25, wd: 100 });
+const LOW_DEF = Object.freeze({ dist: 4.5, height: 1.6, down: 6, fov: 60, lag: 0.25, wd: 100, side: 0 });
 const LOW_VAL = Object.assign({}, LOW_DEF);
 const LOW_KEY = 'sgp_cam_low';
 const LOW_FOG = 0xc9d8de; // the haze colour of the tilted cameras (drawSky)
@@ -29,16 +30,34 @@ try {
   const s = JSON.parse(localStorage.getItem(LOW_KEY) || 'null');
   if (s && typeof s === 'object') for (const d of LOW_SET) { const v = +s[d.k]; if (d.k in s && isFinite(v)) LOW_VAL[d.k] = clamp(v, d.min, d.max); }
 } catch { /* saved values unreadable or storage blocked: the defaults stay */ }
+// LOW_VAL holds the values of the camera in use: Chase's own (LOW_MINE, saved in 'sgp_cam_low') or an own camera made
+// from Chase (GDD 11q; LOW_CUR is its id, its values are saved with the own cameras)
+const LOW_MINE = Object.assign({}, LOW_VAL);
+let LOW_CUR = null;
+// puts the values of Chase (id null) or of own camera id into LOW_VAL; returns LOW_VAL
+function lowLoad(id) {
+  const o = id ? ownGet(id) : null; LOW_CUR = o ? id : null;
+  return Object.assign(LOW_VAL, o ? o.values : LOW_MINE);
+}
+// where the values of the camera in use are kept, and saves them
+function lowStore() { const o = LOW_CUR && ownGet(LOW_CUR); return o ? o.values : LOW_MINE; }
+function lowSave() {
+  if (LOW_CUR && ownGet(LOW_CUR)) { return ownSave(); }
+  try { localStorage.setItem(LOW_KEY, JSON.stringify(LOW_MINE)); return true; } catch { return false; } // storage blocked: not saved
+}
 
 // sets one tuning value (display units), clamped, and saves it when asked; returns the value kept
 function lowSet(d, v, save) {
   v = +v; if (!isFinite(v)) { v = LOW_DEF[d.k]; }
-  v = clamp(v, d.min, d.max); LOW_VAL[d.k] = v;
-  if (save) { try { localStorage.setItem(LOW_KEY, JSON.stringify(LOW_VAL)); } catch { /* storage blocked: not saved */ } }
+  v = clamp(v, d.min, d.max); LOW_VAL[d.k] = v; lowStore()[d.k] = v;
+  if (save) { lowSave(); }
   return v;
 }
-// back to the defaults, saved
-function lowReset() { Object.assign(LOW_VAL, LOW_DEF); try { localStorage.setItem(LOW_KEY, JSON.stringify(LOW_VAL)); } catch { /* storage blocked: not saved */ } }
+// back to the defaults (an own camera: back to its saved values, GDD 11q), saved
+function lowReset() {
+  const o = LOW_CUR && ownGet(LOW_CUR);
+  Object.assign(lowStore(), o ? o.saved : LOW_DEF); Object.assign(LOW_VAL, lowStore()); lowSave();
+}
 // Chase can be used: 3D graphics, not a phone (until it shows 60 fps on one), WebGL running
 function lowAvail() { return useBike3D() && !coarseMQ.matches && gl3DInit(); }
 // the Chase camera is in use
@@ -57,7 +76,7 @@ function lowFollow(b, dt) {
 }
 // where the camera is and where it looks for bike b, in the Chase frame: behind the bike along the lagged heading,
 // further back and wider at speed (CAM.w, Widen at speed), the look down the set angle plus a share of the bike's pitch
-// (braking dips the view); shake (sx, sy in metres) moves the eye. While the rider is down the camera stays and watches.
+// (braking dips the view); shake (sx, sy in metres) and the Side offset move the eye. While the rider is down the camera stays and watches.
 function lowEye(b, sx = 0, sy = 0) {
   const w = CAM.w * LOW_VAL.wd / 100;
   if (b.crashed && b.crash && LOW.eye) {
@@ -66,7 +85,8 @@ function lowEye(b, sx = 0, sy = 0) {
   }
   const yaw = LOW.yawL === null ? b.h : LOW.yawL, c = Math.cos(yaw), s = Math.sin(yaw), back = LOW_VAL.dist + w * LOW_FIX.widen[0];
   const down = LOW_VAL.down * Math.PI / 180 - LOW_FIX.pitch * gl3DPitch(b), cd = Math.cos(down), sd = Math.sin(down);
-  const eye = lowMap(b.x - c * back - s * sx, b.y - s * back + c * sx, LOW_VAL.height + sy);
+  const side = sx + LOW_VAL.side; // Side offset (GDD 11q): to the bike's right, the view stays parallel to the heading
+  const eye = lowMap(b.x - c * back - s * side, b.y - s * back + c * side, LOW_VAL.height + sy);
   return { eye, dir: [c * cd, -s * cd, -sd], fov: LOW_VAL.fov + w * LOW_FIX.widen[1] };
 }
 // places the three.js camera for bike b (lowEye), horizon level; also the view's heading (for the tiles) and the

@@ -52,7 +52,7 @@ test('lowSet: clamped, kept and saved in the browser', () => {
 test('lowReset: back to the defaults, saved', () => {
   const { G, env } = load(); G.lowSet(G.LOW_SET[0], 7, true); G.lowReset();
   assert.deepEqual({ ...G.LOW_VAL }, { ...G.LOW_DEF }); assert.equal(JSON.parse(env.ls.getItem('sgp_cam_low')).dist, G.LOW_DEF.dist);
-  assert.deepEqual({ ...G.LOW_DEF }, { dist: 4.5, height: 1.6, down: 6, fov: 60, lag: 0.25, wd: 100 }, 'Petr: as recommended');
+  assert.deepEqual({ ...G.LOW_DEF }, { dist: 4.5, height: 1.6, down: 6, fov: 60, lag: 0.25, wd: 100, side: 0 }, 'Petr: as recommended; Side offset 0 (GDD 11q)');
 });
 test('lowMap: the game\'s y turned round, height up', () => {
   const { G } = load(); assert.deepEqual(G.lowMap(3, 4, 5), [3, -4, 5]);

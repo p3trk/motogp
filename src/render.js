@@ -49,7 +49,10 @@ const CAM_KEY = { behind: 'sgp_cam', close: 'sgp_cam_close' };
 const CAM_OLD = { behind: { zK: 1, hk: 2.6 }, close: { zK: 0.4 } }; // defaults before 1.24.0: saved values equal to these move to the new defaults (GDD 11h)
 const CAM_VAL = { behind: Object.assign({}, CAM_DEF.behind), close: Object.assign({}, CAM_DEF.close) };
 let TILT_CAM = 'behind'; // the tilted camera whose values are in TILT
-function camSave(name) { try { localStorage.setItem(CAM_KEY[name], JSON.stringify(CAM_VAL[name])); } catch { /* storage blocked: the camera values are not saved */ } }
+function camSave(name) { // Behind and CLOSE in their own keys, an own camera with the own cameras (GDD 11q)
+  if (!(name in CAM_KEY)) { ownSave(); return; }
+  try { localStorage.setItem(CAM_KEY[name], JSON.stringify(CAM_VAL[name])); } catch { /* storage blocked: the camera values are not saved */ }
+}
 function camSet(d, v, save) { // clamps, applies to the tilted camera in use, saves; returns the display value
   v = +v; if (!isFinite(v)) v = CAM_DEF[TILT_CAM][d.k];
   v = clamp(v, d.min, d.max); const V = CAM_VAL[TILT_CAM]; V[d.k] = v; TILT[d.k] = v * (d.f || 1);
@@ -776,12 +779,22 @@ function stretchAt(x, y) {
 
 // --- camera: 'behind' and 'close' = tilted chase views with their own values, 'low' = the Chase camera, a low 3D follow
 // shot (GDD 11o phase 6, chase3d.js), 'chase' = top-down rotating (GDD 11a)
-const CAM = { x: 0, y: 0, rot: 0, v: 0, ppm: 10, mode: 'behind', init: false, ax: 0.5, ay: 0.6, boost: 1, w: 0, dec: 0 }; // w: wider view at speed, dec: deceleration in m/s2 (GDD 11h)
+const CAM = { x: 0, y: 0, rot: 0, v: 0, ppm: 10, mode: 'behind', id: 'behind', init: false, ax: 0.5, ay: 0.6, boost: 1, w: 0, dec: 0 }; // w: wider view at speed, dec: deceleration in m/s2 (GDD 11h)
 const CAM_ORDER = ['behind', 'close', 'low', 'chase'], CAM_NAME = { behind: 'Behind', close: 'CLOSE', low: 'Chase', chase: 'Top-down' }; // C goes through them in this order
 const camTilted = () => CAM.mode === 'behind' || CAM.mode === 'close';
 const camTuned = () => camTilted() || CAM.mode === 'low'; // the cameras with a tuning panel in the pause menu (GDD 11a)
 // Chase needs 3D graphics, WebGL and not a phone; where it cannot be used, Behind is chosen instead (GDD 11o phase 6)
-function setCamMode(m) { if (m === 'low' && !lowAvail()) { m = 'behind'; } if (CAM.mode === m || !CAM_NAME[m]) { return; } CAM.mode = m; if (m in CAM_KEY) { camLoad(m); } CAM.init = false; resize(); }
+// CAM.id: the camera picked (built-in or own, GDD 11q); CAM.mode: how it is drawn (an own camera's base). force: load
+// the values again, also for the camera in use (after an own camera was replaced)
+function setCamMode(m, force) {
+  const o = ownGet(m); let base = o ? o.base : m;
+  if (base === 'low' && !lowAvail()) { m = base = 'behind'; }
+  if (!CAM_NAME[base] || (!force && CAM.id === m && CAM.mode === base)) { return; }
+  CAM.id = m; CAM.mode = base;
+  if (o && base !== 'low') { CAM_VAL[m] = o.values; CAM_DEF[m] = o.saved; camLoad(m); } else if (base in CAM_KEY) { camLoad(base); }
+  if (base === 'low') { lowLoad(o ? m : null); }
+  CAM.init = false; resize();
+}
 function updateCamera(dt) {
   const b = W.player; if (!b) return;
   let px = b.x, py = b.y, h = b.h, v = b.v;

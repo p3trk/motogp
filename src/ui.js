@@ -936,10 +936,12 @@ const UI = {
       const rg = document.createElement('input'), nb = document.createElement('input');
       rg.type = 'range'; rg.id = id; nb.type = 'number'; nb.setAttribute('aria-label', d.lbl);
       for (const el of [rg, nb]) { el.min = d.min; el.max = d.max; el.step = d.step; }
+      const lg = d.log ? Math.log10 : v => v, ex = d.log ? v => 10 ** v : v => v; // Zoom: the slider moves in equal ratios (GDD 11q-d)
+      if (d.log) { rg.min = lg(d.min); rg.max = lg(d.max); rg.step = 0.01; }
       const line = document.createElement('div'); line.style.cssText = 'display:flex;gap:10px;align-items:center';
       nb.style.width = '92px'; nb.style.flex = 'none'; line.append(rg, nb); w.append(lb, line);
-      const put = (v, save) => { v = io.put(d, v, save); rg.value = v; if (document.activeElement !== nb || !save) { nb.value = v; } io.after(d, save); };
-      rg.addEventListener('input', () => put(rg.value, true));
+      const put = (v, save) => { v = io.put(d, v, save); rg.value = lg(v); if (document.activeElement !== nb || !save) { nb.value = d.log ? +v.toFixed(2) : v; } io.after(d, save); };
+      rg.addEventListener('input', () => put(ex(+rg.value), true));
       nb.addEventListener('input', () => { if (nb.value !== '' && isFinite(+nb.value)) put(nb.value, true); });
       nb.addEventListener('change', () => { put(nb.value, true); nb.value = io.get(d); });
       refresh[d.k] = () => put(io.get(d), false);

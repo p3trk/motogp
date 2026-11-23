@@ -1366,6 +1366,36 @@ Asked by Petr (2026-11-23), after 11q-b: "allow to see more ahead... way more...
 2. Behind and CLOSE: "To screen top" depth (up to 20 screens) with a soft distant band? **Recommended: yes.** It is the most they can show at their tilt; to see further in them you tilt more or zoom out, which the edit keys already do.
 3. Scenery only out to 1500 m in Chase? **Recommended: yes**; beyond that it is a few pixels and costs the most.
 
+**11q-d. Zoom range ×10 (approved 2026-11-23, questions as recommended; version set at Release)**
+
+Asked by Petr (2026-11-23): "Allow more 10x more zoom".
+
+*Today.* In Behind and CLOSE the zoom is `ppm = min(Zoom maximum, min(VW, 1.25·VH) / (Zoom base + factor·v))` (§11a). T/G in Camera edit move only **Zoom maximum** (10–30 px/m), which caps the zoom at low speed: the whole range is 3×, and at speed T/G often do nothing because the speed term sets the zoom. In Chase, Z/X change the **Field of view** (50–80°).
+
+*Proposal: one **Zoom** setting per camera, from 0.1× to 10× (default 1×), that multiplies whatever the camera does now.*
+- **Behind, CLOSE:** `ppm = Zoom × (the formula above)`. 10× fills the screen with the bike and the road just ahead; 0.1× shows about 10× more ground in each direction, at the same tilt.
+- **Chase:** Zoom narrows the view like a telephoto lens: the field of view used is `2·atan(tan(fov/2) / Zoom)`. 10× at 60° is a 6.6° view; below 1× it widens, up to 150° (0.27×), the most a flat picture can show. To see more ground in Chase you move back or up (W/S, R/F) or use View distance (§11q-c).
+- **Keys:** **T / G** zoom in / out by ×1.1 a step (Shift ×1.01), so 24 steps cover 1× to 10×; held, as the other keys. In Behind and CLOSE T/G move Zoom instead of Zoom maximum; Zoom maximum, Zoom base and the speed factor stay on the sliders. **0** (zero) puts Zoom back to 1×.
+- **Slider:** "Zoom" in the tuning panel of every camera, shown as ×0.10 … ×10, moving in equal ratios (logarithmic), so 1× is in the middle.
+- **Minimum bike length** (§11a) still keeps the other bikes readable when zoomed out; the player's bike too.
+- Own cameras save Zoom like the other settings.
+- **Found while building:** in Chase T/G were **Look down**. They now zoom in every camera, so Chase's Look down moved to **Y / H**.
+
+*Measured when built* (`tests/far_view.test.js`, headless Chromium, 1470 × 830): Behind at low speed, 10× makes the bike 9.2× longer on screen (18.7 → 173 px; the perspective of the tilted picture takes a little off the exact 10×). 0.1× costs 1.42× the frame time of 1×.
+
+*Cost.* Zooming in costs nothing. Zooming out in Behind and CLOSE shows more ground on the same pictures:
+- At 0.1× the ground pictures cover up to 10× more metres each way, about the whole circuit; the 2D tiles go to their coarsest level. The 320 m and 640 m levels of Chase (§11q-c) are added to the tilted cameras too, so the tile count stays about what it is today.
+- The ground picture is drawn at a coarser level when zoomed out, so the road edges and kerbs get soft. Measured in the browser test.
+
+*Implementation sketch.* `CAM_SET` and `LOW_SET` get `zoom` (stored as the factor; the slider runs on log10 of it). `updateCamera` multiplies `targetPpm` by `TILT.zoom`; `lowEye` returns the narrowed fov; `CAMED_KEYS` T/G multiply `zoom` (tilted and Chase), Digit0 resets it. `drawWorldLayer`'s tile level picks from `TLV` plus the far levels.
+
+*Tests (§13b).* Unit tests: Zoom multiplies the tilted ppm and narrows Chase's fov as stated; T/G step ×1.1 and Shift ×1.01; the range 0.1–10 is kept; 0 resets; the log slider round trip; the tile level at 0.1×. Browser tests: at 10× the bike is about 10× longer on screen than at 1× (Behind, low speed); at 0.1× the frame cost stays within 1.6× of 1×.
+
+*Questions*
+1. ×10 both ways, 0.1× to 10×? **Recommended: yes.** If you meant only one way (closer, or further out), say which.
+2. T/G change Zoom instead of Zoom maximum in Behind and CLOSE? **Recommended: yes**; the old setting stays on its slider.
+3. In Chase, Zoom as a telephoto lens (narrower view), and Z/X stay field of view? **Recommended: yes.**
+
 ## 12. Track and graphics
 
 - Centreline from the TUMFTM racetrack-database (LGPL-3.0), resampled every ~2 m (5 888 m, 2 944 points); start line at the real finish line.

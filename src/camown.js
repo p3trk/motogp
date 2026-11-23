@@ -89,10 +89,10 @@ ownLoad();
 // --- Camera edit mode
 // key -> [setting, direction] for each kind of camera; one press moves one slider step (Shift: a tenth)
 const CAMED_KEYS = {
-  tilt: { KeyW: ['p', -1], ArrowUp: ['p', -1], KeyS: ['p', 1], ArrowDown: ['p', 1], KeyR: ['a', 1], KeyF: ['a', -1], KeyA: ['bike', -1], ArrowLeft: ['bike', -1], KeyD: ['bike', 1], ArrowRight: ['bike', 1], KeyT: ['zMax', 1], KeyG: ['zMax', -1], KeyZ: ['wk', -1], KeyX: ['wk', 1], KeyQ: ['hk', -1], KeyE: ['hk', 1], KeyI: ['haze', -1], KeyK: ['haze', 1] },
-  low: { KeyW: ['dist', -1], ArrowUp: ['dist', -1], KeyS: ['dist', 1], ArrowDown: ['dist', 1], KeyR: ['height', 1], KeyF: ['height', -1], KeyA: ['side', -1], ArrowLeft: ['side', -1], KeyD: ['side', 1], ArrowRight: ['side', 1], KeyT: ['down', 1], KeyG: ['down', -1], KeyZ: ['fov', -1], KeyX: ['fov', 1], KeyQ: ['range', -1], KeyE: ['range', 1], KeyI: ['haze', 1], KeyK: ['haze', -1] },
+  tilt: { KeyW: ['p', -1], ArrowUp: ['p', -1], KeyS: ['p', 1], ArrowDown: ['p', 1], KeyR: ['a', 1], KeyF: ['a', -1], KeyA: ['bike', -1], ArrowLeft: ['bike', -1], KeyD: ['bike', 1], ArrowRight: ['bike', 1], KeyT: ['zoom', 1], KeyG: ['zoom', -1], KeyZ: ['wk', -1], KeyX: ['wk', 1], KeyQ: ['hk', -1], KeyE: ['hk', 1], KeyI: ['haze', -1], KeyK: ['haze', 1] },
+  low: { KeyW: ['dist', -1], ArrowUp: ['dist', -1], KeyS: ['dist', 1], ArrowDown: ['dist', 1], KeyR: ['height', 1], KeyF: ['height', -1], KeyA: ['side', -1], ArrowLeft: ['side', -1], KeyD: ['side', 1], ArrowRight: ['side', 1], KeyT: ['zoom', 1], KeyG: ['zoom', -1], KeyY: ['down', 1], KeyH: ['down', -1], KeyZ: ['fov', -1], KeyX: ['fov', 1], KeyQ: ['range', -1], KeyE: ['range', 1], KeyI: ['haze', 1], KeyK: ['haze', -1] },
 };
-const CAMED_HELP = [['W S', { tilt: 'camera distance', low: 'closer, further' }], ['R F', { tilt: 'tilt', low: 'up, down' }], ['A D', { tilt: 'bike lower, higher', low: 'left, right' }], ['T G', { tilt: 'zoom in, out', low: 'look down' }], ['Z X', { tilt: 'ground narrower, wider', low: 'view narrower, wider' }], ['Q E', { tilt: 'ground depth', low: 'view distance' }], ['I K', { tilt: 'haze thinner, thicker', low: 'haze later, sooner' }]];
+const CAMED_HELP = [['W S', { tilt: 'camera distance', low: 'closer, further' }], ['R F', { tilt: 'tilt', low: 'up, down' }], ['A D', { tilt: 'bike lower, higher', low: 'left, right' }], ['T G', 'zoom in, out'], ['Y H', { low: 'look down' }], ['Z X', { tilt: 'ground narrower, wider', low: 'view narrower, wider' }], ['Q E', { tilt: 'ground depth', low: 'view distance' }], ['I K', { tilt: 'haze thinner, thicker', low: 'haze later, sooner' }]];
 // on: editing; from: where it was entered ('play' riding, 'pause' the pause menu, 'replay'); start: the values then (undo);
 // run: playing on autopilot; auto: the player's autopilot before; held: seconds each held key has been down
 const CAMED = { on: false, from: null, start: null, run: false, auto: false, held: {}, rate: 8, delay: 0.25 };
@@ -113,6 +113,7 @@ function camEdPut(d, v) {
 function camEdStep(code, n, fine) {
   const m = CAMED_KEYS[camEdKind()][code]; if (!m) { return null; }
   const d = ownSet(CAM.mode).find(s => s.k === m[0]);
+  if (d.log) { return camEdPut(d, camEdGet(d) * (fine ? 1.01 : 1.1) ** (m[1] * n)); } // Zoom: in equal ratios (GDD 11q-d)
   return camEdPut(d, +(camEdGet(d) + m[1] * d.step * n * (fine ? 0.1 : 1)).toFixed(4));
 }
 // metres of road ahead of the bike before the haze starts: Chase, Haze start of the View distance; Behind and CLOSE,
@@ -138,13 +139,15 @@ function camEdLines() {
   const kind = camEdKind(), set = ownSet(CAM.mode);
   const lines = ['CAMERA EDIT · ' + camName(CAM.id)];
   for (const [keys, what] of CAMED_HELP) {
+    const label = typeof what === 'string' ? what : what[kind]; if (!label) { continue; } // a key pair this camera does not use
     const d = set.find(s => s.k === CAMED_KEYS[kind]['Key' + keys[0]][0]);
     const unit = d.unit && !d.unit.startsWith('×') ? ' ' + d.unit : '';
-    const val = d.k === 'hk' && tiltAuto() ? 'to screen top' : +camEdGet(d).toFixed(2) + unit;
-    lines.push(`${keys}  ${typeof what === 'string' ? what : what[kind]}  ${val}`);
+    let val = +camEdGet(d).toFixed(2) + unit;
+    if (d.log) { val = '×' + camEdGet(d).toFixed(2); } else if (d.k === 'hk' && tiltAuto()) { val = 'to screen top'; }
+    lines.push(`${keys}  ${label}  ${val}`);
   }
   lines.push(`clear ahead ≈ ${Math.round(camEdAhead())} m · limit: ${camEdLimit()}`);
-  lines.push('Shift fine · Space ' + (CAMED.from === 'replay' ? 'play/pause' : 'autopilot/freeze'), 'Enter save as new · Backspace undo · Esc done');
+  lines.push('Shift fine · Space ' + (CAMED.from === 'replay' ? 'play/pause' : 'autopilot/freeze'), '0 zoom ×1 · Enter save as new · Backspace undo · Esc done');
   return lines;
 }
 // enters edit mode: the game (or the replay) is frozen and the pause menu hidden; false when it cannot be used
@@ -190,6 +193,7 @@ function camEdKey(code, fine) {
   if (code === 'Escape' || code === 'KeyV') { camEdClose(); return true; }
   if (code === 'Space') { camEdRun(); return true; }
   if (code === 'Backspace') { camEdUndo(); return true; }
+  if (code === 'Digit0' || code === 'Numpad0') { camEdPut(ownSet(CAM.mode).find(d => d.k === 'zoom'), 1); return true; } // zoom back to 1x (GDD 11q-d)
   if (code === 'Enter' || code === 'NumpadEnter') { UI.ownDialog('save'); return true; }
   if (code === 'KeyC') { // another camera: edit goes on with it, or ends at Top-down
     camCycle();
@@ -205,7 +209,7 @@ function camEdKey(code, fine) {
 function camEdKeydown(e) {
   if (!CAMED.on) { return e.code === 'KeyV' && !e.repeat && (UI.state === 'play' || UI.state === 'replay') && camEdOpen(); }
   const used = !e.repeat && camEdKey(e.code, e.shiftKey);
-  if (used || GAME_KEYS.has(e.code) || e.code in CAMED_KEYS.tilt) { e.preventDefault(); }
+  if (used || GAME_KEYS.has(e.code) || e.code in CAMED_KEYS.tilt || e.code in CAMED_KEYS.low) { e.preventDefault(); }
   return true;
 }
 // every frame in edit mode: held keys keep moving the camera after a short delay (8 steps a second), the panel is

@@ -183,22 +183,22 @@ test('camEdStep: one key, one slider step; Shift a tenth; other keys do nothing'
   const { G } = play('behind');
   near(G.camEdStep('KeyW', 1), 1.25, 1e-9, 'W closer'); near(G.camEdStep('ArrowDown', 1), 1.3, 1e-9, 'down further');
   near(G.camEdStep('KeyR', 1), 41, 1e-9, 'R tilt more'); near(G.camEdStep('KeyA', 1), 19, 1e-9, 'A bike lower');
-  near(G.camEdStep('KeyT', 1), 21, 1e-9, 'T zoom in'); near(G.camEdStep('KeyX', 1), 2.35, 1e-9, 'X ground wider');
+  near(G.camEdStep('KeyT', 1), 1.1, 1e-9, 'T zoom in x1.1'); near(G.camEdStep('KeyG', 1), 1, 1e-9); near(G.camEdStep('KeyX', 1), 2.35, 1e-9, 'X ground wider');
   near(G.camEdStep('KeyS', 1, true), 1.305, 1e-9, 'Shift: a tenth'); assert.equal(G.camEdStep('KeyU', 1), null);
   for (let k = 0; k < 100; k++) { G.camEdStep('KeyR', 1); }
   assert.equal(G.CAM_VAL.behind.a, 70, 'never past the range');
 });
-test('camEdStep: Chase keys move distance, height, side, look and view', () => {
+test('camEdStep: Chase keys move distance, height, side, look (Y/H) and view', () => {
   const { G } = play('behind', {}, true); G.setCamMode('low');
   near(G.camEdStep('KeyW', 1), 4.4, 1e-9); near(G.camEdStep('KeyR', 1), 1.7, 1e-9); near(G.camEdStep('KeyD', 1), 0.1, 1e-9);
-  near(G.camEdStep('ArrowLeft', 2), -0.1, 1e-9); near(G.camEdStep('KeyT', 1), 6.5, 1e-9); near(G.camEdStep('KeyZ', 1), 59, 1e-9);
+  near(G.camEdStep('ArrowLeft', 2), -0.1, 1e-9); near(G.camEdStep('KeyY', 1), 6.5, 1e-9, 'Y look down'); near(G.camEdStep('KeyZ', 1), 59, 1e-9);
   assert.equal(G.LOW_VAL.side, -0.1);
 });
 test('camEdLines: the camera name, each key pair with its value, and the other keys', () => {
   const { G } = play('behind', {}, true);
   let L = G.camEdLines(); assert.equal(L[0], 'CAMERA EDIT · Behind'); assert.equal(L[1], 'W S  camera distance  1.3'); assert.equal(L[2], 'R F  tilt  40 °');
-  assert.equal(L.length, 11); assert.equal(L[6], 'Q E  ground depth  2.9'); assert.equal(L[7], 'I K  haze thinner, thicker  22 %'); assert.match(L[8], /^clear ahead ≈ \d+ m · limit: (screen top|ground depth|haze)$/); assert.match(L.at(-1), /Enter save as new/);
-  G.setCamMode('low'); L = G.camEdLines(); assert.equal(L[1], 'W S  closer, further  4.5 m'); assert.equal(L[3], 'A D  left, right  0 m'); assert.equal(L[4], 'T G  look down  6 °');
+  assert.equal(L.length, 11); assert.equal(L[4], 'T G  zoom in, out  ×1.00'); assert.equal(L[6], 'Q E  ground depth  2.9'); assert.equal(L[7], 'I K  haze thinner, thicker  22 %'); assert.match(L[8], /^clear ahead ≈ \d+ m · limit: (screen top|ground depth|haze)$/); assert.match(L.at(-1), /Enter save as new/);
+  G.setCamMode('low'); L = G.camEdLines(); assert.equal(L[1], 'W S  closer, further  4.5 m'); assert.equal(L[3], 'A D  left, right  0 m'); assert.equal(L[4], 'T G  zoom in, out  ×1.00'); assert.equal(L[5], 'Y H  look down  6 °'); assert.equal(L.length, 12, 'Chase has Y/H');
 });
 test('camEdOpen, camEdClose: frozen with the menu hidden; back to riding or to the pause menu', () => {
   const { G, $, b } = play('behind');
@@ -371,4 +371,38 @@ test('lowTiles: out to 4000 m with 320 and 640 m tiles far away; within the text
     if (q.near < 600) { assert.ok(M <= 160, `${M} m tile at ${q.near} m`); }
     if (q.near > 1500 + 640 * Math.SQRT2) { assert.equal(M, 640, `${M} m tile at ${q.near} m`); }
   }
+});
+
+// --- zoom range x10 (GDD 11q-d) ---------------------------------------------------------------------
+test('updateCamera: Zoom multiplies the tilted cameras\' zoom, 0.1x to 10x', () => {
+  const { G } = play('behind'); G.CAM.init = false; G.updateCamera(1 / 60); const p1 = G.CAM.ppm;
+  const d = G.CAM_SET.find(k => k.k === 'zoom'); assert.equal(d.min, 0.1); assert.equal(d.max, 10);
+  G.camSet(d, 10, false); G.CAM.init = false; G.updateCamera(1 / 60); near(G.CAM.ppm, 10 * p1, 1e-9);
+  G.camSet(d, 0.1, false); G.CAM.init = false; G.updateCamera(1 / 60); near(G.CAM.ppm, 0.1 * p1, 1e-9);
+  assert.equal(G.camSet(d, 50, false), 10, 'clamped');
+});
+test('lowZoomFov: a telephoto lens: 60 deg at 10x is 6.6 deg; at most 150 deg', () => {
+  const { G } = play('behind', {}, true); G.setCamMode('low');
+  near(G.lowZoomFov(60), 60, 1e-9); G.LOW_VAL.zoom = 10; near(G.lowZoomFov(60), 6.6, 0.05);
+  G.LOW_VAL.zoom = 0.1; assert.equal(G.lowZoomFov(60), 150); G.LOW_VAL.zoom = 2; const b = G.W.player; near(G.lowEye(b).fov, G.lowZoomFov(60 + G.CAM.w * 10 * G.LOW_VAL.wd / 100), 1e-9);
+  G.LOW_VAL.zoom = 1;
+});
+test('camEdStep, camEdKey: T/G zoom x1.1 a step (Shift x1.01), 24 steps to 10x; 0 back to 1x', () => {
+  const { G } = play('behind', {}, true); G.camEdOpen();
+  near(G.camEdStep('KeyT', 1, true), 1.01, 1e-9); G.camEdKey('Digit0'); assert.equal(G.TILT.zoom, 1);
+  for (let k = 0; k < 24; k++) { G.camEdStep('KeyT', 1); }
+  assert.ok(G.TILT.zoom > 9.8 && G.TILT.zoom <= 10, String(G.TILT.zoom)); G.camEdStep('KeyT', 5); assert.equal(G.TILT.zoom, 10);
+  G.camEdKey('Numpad0'); assert.equal(G.TILT.zoom, 1);
+  G.setCamMode('low'); near(G.camEdStep('KeyG', 2), 1 / 1.21, 1e-9); G.camEdKey('Digit0'); assert.equal(G.LOW_VAL.zoom, 1);
+});
+test('UI.camRows: the Zoom slider moves in equal ratios, 1x in the middle; its box shows the factor', () => {
+  const { G, $ } = play('behind'); G.W.paused = true; G.UI.camIn(true);
+  const rg = $('cam_zoom'); assert.equal(+rg.min, -1); assert.equal(+rg.max, 1); assert.equal(+rg.value, 0);
+  rg.value = '0.5'; rg.fire('input'); near(G.TILT.zoom, Math.sqrt(10), 1e-9); near(+rg.parentNode.querySelectorAll('input').find(e => e.type === 'number').value, 3.16, 1e-9);
+  rg.value = '-1'; rg.fire('input'); near(G.TILT.zoom, 0.1, 1e-9);
+});
+test('drawWorldLayer: zoomed far out, the tilted ground uses the 320 and 640 m tiles', () => {
+  const { G } = play('behind'); G.camSet(G.CAM_SET.find(k => k.k === 'zoom'), 0.1, false); G.CAM.init = false; G.updateCamera(1 / 60);
+  const Ly = G.LAYERS[0]; G.ctx = Ly.g; G.drawWorldLayer(Ly, 0, 0); G.ctx = G.mainCtx;
+  assert.ok(G.LOW.far.some(L => L.map.size > 0), 'far levels used'); assert.equal(G.TLV[0].map.size, 0, 'no 40 m tiles');
 });

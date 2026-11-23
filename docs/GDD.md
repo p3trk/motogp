@@ -1327,7 +1327,7 @@ Asked by Petr (2026-11-23), after trying Camera edit: "Camera edit should also a
 3. Keep Ground depth's maximum at 6 for Behind and CLOSE? **Recommended: yes**, for the size of the ground pictures. Haze depth gives extra clear distance at no cost (Behind at depth 6 with haze 10 %: about 220 m at low speed, 310 m at 300 km/h).
 4. An automatic Ground depth that grows with the tilt, so the ground always reaches the horizon? **Recommended: not now.** The two settings cover it, and it would change the cost of the picture without the player seeing why.
 
-**11q-c. Far view (proposed, version set at Release)**
+**11q-c. Far view (approved 2026-11-23, questions as recommended; version set at Release)**
 
 Asked by Petr (2026-11-23), after 11q-b: "allow to see more ahead... way more...".
 

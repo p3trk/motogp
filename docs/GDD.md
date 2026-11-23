@@ -1296,7 +1296,7 @@ Asked by Petr (2026-11-23): "adjust position of camera by controls and allow to 
 Asked by Petr (2026-11-23), after trying Camera edit: "Camera edit should also allow distance before fog. When I tilt camera in some configurations you cannot see enough distance ahead."
 
 *Why it happens.* The haze sits at the end of what each camera draws:
-- **Behind and CLOSE** draw the ground as a flat picture **Ground depth** screens deep (slider 1.5–6; Behind 2.9, CLOSE 6), and the haze covers the **far 22 %** of it (fixed). The 3D walls and bikes use the same band. A steeper tilt or a shorter camera distance brings the ground's far edge further down the screen, so the haze starts closer and above it there is only haze colour. In metres, Behind sees about 120 m of road at low speed and about 165 m at 300 km/h before the haze; CLOSE about 250 m and 340 m.
+- **Behind and CLOSE** draw the ground as a flat picture **Ground depth** screens deep (slider 1.5–6; Behind 2.9, CLOSE 6), and the haze covers the **far 22 %** of it (fixed). The 3D walls and bikes use the same band. A steeper tilt or a shorter camera distance brings the ground's far edge further down the screen, so the haze starts closer and above it there is only haze colour. In metres on a 1470 × 830 screen (ground depth × screen height × 0.78, divided by the zoom in px/m), Behind sees about 95 m of road before the haze at low speed and about 130 m at 300 km/h; CLOSE, deeper but zoomed in more, about 130 m at any speed.
 - **Chase** draws out to **600 m** (fixed), with the haze from **40 %** of that (240 m) to 600 m.
 
 *What changes.* Two settings per camera, on the sliders and in Camera edit:
@@ -1324,7 +1324,7 @@ Asked by Petr (2026-11-23), after trying Camera edit: "Camera edit should also a
 *Questions*
 1. Keys Q/E for view distance and I/K for haze? **Recommended: yes.**
 2. Chase View distance up to 1200 m? **Recommended: yes**; 1500 m would be about 6× the tiles of today.
-3. Keep Ground depth's maximum at 6 for Behind and CLOSE? **Recommended: yes**, for the size of the ground pictures. Haze depth gives extra clear distance at no cost; 6 already shows about 250–340 m.
+3. Keep Ground depth's maximum at 6 for Behind and CLOSE? **Recommended: yes**, for the size of the ground pictures. Haze depth gives extra clear distance at no cost (Behind at depth 6 with haze 10 %: about 220 m at low speed, 310 m at 300 km/h).
 4. An automatic Ground depth that grows with the tilt, so the ground always reaches the horizon? **Recommended: not now.** The two settings cover it, and it would change the cost of the picture without the player seeing why.
 
 ## 12. Track and graphics

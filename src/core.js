@@ -360,7 +360,7 @@ function makeBike(o) {
     lap: 0, gridCross: false, cp: 0, lapStartT: 0, lastLap: 0, bestLap: 0, laps: [], secStart: 0, sectors: [0, 0, 0], bestSec: [0, 0, 0], lastSec: [0, 0, 0], sec: 0,
     crashed: false, crash: null, held: false, dnf: false, finished: false, finishT: 0, crashes: 0, pits: 0,
     service: false, serviceT: 0, inPitLane: false, limiter: false, box: 0, needRelease: false,
-    ai: null, fuelLapStart: PHYS.tank, fuelPerLap: PHYS.lapFuel, progress: 0, msgs: [],
+    ai: null, fuel0: PHYS.tank, dist0: 0, progress: 0, msgs: [],
     offT: -1, offS: 0, offCr: 0, offLL: false, lapInv: false, lapsInv: [], pen: 0, tl: 0, llPend: [], llRun: null, llExitLap: -1, llGiven: 0, dropBehind: null, dropPen: 0
   }, o);
 }

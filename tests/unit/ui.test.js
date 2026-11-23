@@ -60,11 +60,11 @@ test('drawTags: pit limiter, slipstream, cold tyres, no fuel, over-rev', () => {
   Object.assign(b, { limiter: false, draft: 0, dist: 5000, fuel: 5, overrev: 0 }); const d = rec(G); G.drawTags(b, 100, 500, 200); assert.equal(texts(d).length, 0);
 });
 test('fuelWarn: phone fuel messages at 3 laps and 1 lap left, once each', () => {
-  const { G, b } = play('practice'); b.fuelPerLap = 1;
-  b.fuel = 2.5; G.fuelWarn(b); assert.equal(G.HUD.m.sub, '3 LAPS LEFT');
+  const { G, b } = play('practice'); b.dist0 = b.dist = 0; // no distance yet: the design use, 1.0 L a lap
+  b.fuel = 2.5; b.fuel0 = 2.5; G.fuelWarn(b); assert.equal(G.HUD.m.sub, '3 LAPS LEFT');
   G.HUD.m = null; G.fuelWarn(b); assert.equal(G.HUD.m, null, 'only once');
-  b.fuel = 0.6; G.fuelWarn(b); assert.equal(G.HUD.m.sub, '0.6 LAP LEFT');
-  b.fuel = 20; G.fuelWarn(b); assert.equal(b.fuelWarned.three, false, 'reset after a restart');
+  b.fuel = 0.6; b.fuel0 = 0.6; G.fuelWarn(b); assert.equal(G.HUD.m.sub, '0.6 LAP LEFT');
+  b.fuel = 20; b.fuel0 = 20; G.fuelWarn(b); assert.equal(b.fuelWarned.three, false, 'reset after a restart');
 });
 
 test('drawHUD: bug, fuel laps left jumps at the end of lap 1 instead of following the real use', () => {

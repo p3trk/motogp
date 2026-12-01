@@ -251,7 +251,7 @@ function gl3DDraw(list) {
   if (ground) { ground3DRender(); }
   if (list.length) { // in the haze of the ground's far 22 % (drawWorldLayer, walls3DPlace), so no bike stays sharp where the track has faded
     const a = tiltA(), sa = Math.sin(a);
-    GL3D.scene.fog = gl3DHaze(Math.cos(a), sa, 0.78 * RH * sa, RH * sa);
+    GL3D.scene.fog = gl3DHaze(Math.cos(a), sa, (1 - TILT.haze) * RH * sa, RH * sa); // Haze depth (GDD 11q-b)
     GL3D.renderer.render(GL3D.scene, GL3D.cam); GL3D.scene.fog = null;
   }
   perfAdd('gl3d', t); PERF.gl3d = list.length;

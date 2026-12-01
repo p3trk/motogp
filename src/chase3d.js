@@ -5,12 +5,13 @@
 // come from the Onboard branch (GDD 11p, not used; Petr 2026-11-20: "feel free to use the code"). Frame: X = game x,
 // Y = -game y, Z = up: right-handed, so the three.js perspective camera draws the world the right way round (the game's
 // y runs down the top-down screen). Inside the code the camera is 'low': 'chase' is the Top-down camera's id.
-const LOW = { ready: false, scene: null, cam: null, fog: null, base: null, pool: [], tex: new Map(), shadows: [], shadowTex: null, eye: null, yaw: 0, yawL: null, at: null, hz: [0, 0], tiles: 0, aniso: 1, near: { m: 20, map: new Map(), cap: 64 }, on3d: null, keep: null };
-// fixed settings: range: the ground drawn up to this distance (m), fading into the haze from 40 % of it; split: tiles
-// nearer than these distances (m) are drawn as four finer tiles (160 -> 80 -> 40 -> 20 m); near: the camera's near plane
+const LOW = { ready: false, scene: null, cam: null, fog: null, base: null, pool: [], tex: new Map(), shadows: [], shadowTex: null, eye: null, yaw: 0, yawL: null, at: null, hz: [0, 0], tiles: 0, aniso: 1, near: { m: 20, map: new Map(), cap: 64 }, far: [{ m: 320, map: new Map(), cap: 60 }, { m: 640, map: new Map(), cap: 30 }], on3d: null, keep: null };
+// fixed settings (the draw distance and the haze are the View distance and Haze start sliders, GDD 11q-b): scenery: the
+// 3D scenery is drawn out to this distance at most (GDD 11q-c); split: tiles nearer than these distances (m) are drawn
+// as four finer tiles (640 -> 320 -> 160 -> 80 -> 40 -> 20 m); near: the camera's near plane
 // (m); texCap: ground textures kept on the GPU; pitch: share of the bike's pitch the camera follows; widen: at full
 // Widen at speed, the camera drops back this far (m) and the field of view opens this much (deg) above 200 km/h
-const LOW_FIX = { range: 600, split: [60, 150, 300], near: 0.1, texCap: 180, pitch: 0.3, widen: [1, 10] };
+const LOW_FIX = { scenery: 1500, split: [60, 150, 300, 600, 1500], near: 0.1, texCap: 180, pitch: 0.3, widen: [1, 10] };
 // tuning (GDD 11a, the pause-menu panel), in display units, saved in localStorage 'sgp_cam_low'
 const LOW_SET = [
   { k: 'dist', lbl: 'Distance', unit: 'm', min: 3, max: 8, step: 0.1 },
@@ -19,8 +20,12 @@ const LOW_SET = [
   { k: 'fov', lbl: 'Field of view', unit: '°', min: 50, max: 80, step: 1 },
   { k: 'lag', lbl: 'Follow lag', unit: 's', min: 0, max: 0.6, step: 0.05 },
   { k: 'wd', lbl: 'Widen at speed', unit: '%', min: 0, max: 100, step: 5 },
+  { k: 'side', lbl: 'Side offset', unit: 'm', min: -2, max: 2, step: 0.1 }, // GDD 11q: the camera slides to the bike's right (+) or left (-)
+  { k: 'range', lbl: 'View distance', unit: 'm', min: 300, max: 4000, step: 100 }, // up to 4000 m since GDD 11q-c // GDD 11q-b: the ground, scenery and haze end here
+  { k: 'haze', lbl: 'Haze start', unit: '%', min: 0, max: 90, step: 5 }, // of the view distance
+  { k: 'zoom', lbl: 'Zoom', unit: '×', min: 0.1, max: 10, step: 0.01, log: 1 }, // a telephoto lens: narrows the view (GDD 11q-d)
 ];
-const LOW_DEF = Object.freeze({ dist: 4.5, height: 1.6, down: 6, fov: 60, lag: 0.25, wd: 100 });
+const LOW_DEF = Object.freeze({ dist: 4.5, height: 1.6, down: 6, fov: 60, lag: 0.25, wd: 100, side: 0, range: 600, haze: 40, zoom: 1 });
 const LOW_VAL = Object.assign({}, LOW_DEF);
 const LOW_KEY = 'sgp_cam_low';
 const LOW_FOG = 0xc9d8de; // the haze colour of the tilted cameras (drawSky)
@@ -29,16 +34,34 @@ try {
   const s = JSON.parse(localStorage.getItem(LOW_KEY) || 'null');
   if (s && typeof s === 'object') for (const d of LOW_SET) { const v = +s[d.k]; if (d.k in s && isFinite(v)) LOW_VAL[d.k] = clamp(v, d.min, d.max); }
 } catch { /* saved values unreadable or storage blocked: the defaults stay */ }
+// LOW_VAL holds the values of the camera in use: Chase's own (LOW_MINE, saved in 'sgp_cam_low') or an own or added
+// camera made from Chase (GDD 11q, 11q-e; LOW_CUR is its id, its values are saved with the own or the added cameras)
+const LOW_MINE = Object.assign({}, LOW_VAL);
+let LOW_CUR = null;
+// puts the values of Chase (id null) or of own or added camera id into LOW_VAL; returns LOW_VAL
+function lowLoad(id) {
+  const o = id ? camEntry(id) : null; LOW_CUR = o ? id : null;
+  return Object.assign(LOW_VAL, o ? o.values : LOW_MINE);
+}
+// where the values of the camera in use are kept, and saves them
+function lowStore() { const o = LOW_CUR && camEntry(LOW_CUR); return o ? o.values : LOW_MINE; }
+function lowSave() {
+  if (LOW_CUR && camEntry(LOW_CUR)) { return camKeep(LOW_CUR); }
+  try { localStorage.setItem(LOW_KEY, JSON.stringify(LOW_MINE)); return true; } catch { return false; } // storage blocked: not saved
+}
 
 // sets one tuning value (display units), clamped, and saves it when asked; returns the value kept
 function lowSet(d, v, save) {
   v = +v; if (!isFinite(v)) { v = LOW_DEF[d.k]; }
-  v = clamp(v, d.min, d.max); LOW_VAL[d.k] = v;
-  if (save) { try { localStorage.setItem(LOW_KEY, JSON.stringify(LOW_VAL)); } catch { /* storage blocked: not saved */ } }
+  v = clamp(v, d.min, d.max); LOW_VAL[d.k] = v; lowStore()[d.k] = v;
+  if (save) { lowSave(); }
   return v;
 }
-// back to the defaults, saved
-function lowReset() { Object.assign(LOW_VAL, LOW_DEF); try { localStorage.setItem(LOW_KEY, JSON.stringify(LOW_VAL)); } catch { /* storage blocked: not saved */ } }
+// back to the defaults (an own camera: back to its saved values, GDD 11q; an added one: to the values as added), saved
+function lowReset() {
+  const o = LOW_CUR && camEntry(LOW_CUR);
+  Object.assign(lowStore(), o ? o.saved : LOW_DEF); Object.assign(LOW_VAL, lowStore()); lowSave();
+}
 // Chase can be used: 3D graphics, not a phone (until it shows 60 fps on one), WebGL running
 function lowAvail() { return useBike3D() && !coarseMQ.matches && gl3DInit(); }
 // the Chase camera is in use
@@ -57,24 +80,27 @@ function lowFollow(b, dt) {
 }
 // where the camera is and where it looks for bike b, in the Chase frame: behind the bike along the lagged heading,
 // further back and wider at speed (CAM.w, Widen at speed), the look down the set angle plus a share of the bike's pitch
-// (braking dips the view); shake (sx, sy in metres) moves the eye. While the rider is down the camera stays and watches.
+// (braking dips the view); shake (sx, sy in metres) and the Side offset move the eye. While the rider is down the camera stays and watches.
 function lowEye(b, sx = 0, sy = 0) {
   const w = CAM.w * LOW_VAL.wd / 100;
   if (b.crashed && b.crash && LOW.eye) {
     const e = LOW.eye, r = b.crash.rd;
-    return { eye: e, dir: [r.x - e[0], -r.y - e[1], 0.5 - e[2]], fov: LOW_VAL.fov + w * LOW_FIX.widen[1] };
+    return { eye: e, dir: [r.x - e[0], -r.y - e[1], 0.5 - e[2]], fov: lowZoomFov(LOW_VAL.fov + w * LOW_FIX.widen[1]) };
   }
   const yaw = LOW.yawL === null ? b.h : LOW.yawL, c = Math.cos(yaw), s = Math.sin(yaw), back = LOW_VAL.dist + w * LOW_FIX.widen[0];
   const down = LOW_VAL.down * Math.PI / 180 - LOW_FIX.pitch * gl3DPitch(b), cd = Math.cos(down), sd = Math.sin(down);
-  const eye = lowMap(b.x - c * back - s * sx, b.y - s * back + c * sx, LOW_VAL.height + sy);
-  return { eye, dir: [c * cd, -s * cd, -sd], fov: LOW_VAL.fov + w * LOW_FIX.widen[1] };
+  const side = sx + LOW_VAL.side; // Side offset (GDD 11q): to the bike's right, the view stays parallel to the heading
+  const eye = lowMap(b.x - c * back - s * side, b.y - s * back + c * side, LOW_VAL.height + sy);
+  return { eye, dir: [c * cd, -s * cd, -sd], fov: lowZoomFov(LOW_VAL.fov + w * LOW_FIX.widen[1]) };
 }
+// the field of view (deg) through the Zoom, a telephoto lens: 2 atan(tan(fov / 2) / Zoom), at most 150 (GDD 11q-d)
+function lowZoomFov(fov) { return Math.min(150, 2 * Math.atan(Math.tan(fov * Math.PI / 360) / LOW_VAL.zoom) * 180 / Math.PI); }
 // places the three.js camera for bike b (lowEye), horizon level; also the view's heading (for the tiles) and the
 // horizon point straight ahead (for the sky and the speed lines)
 function lowCamera(b, sx, sy) {
-  if (!LOW.cam) { LOW.cam = new THREE.PerspectiveCamera(LOW_VAL.fov, 1, LOW_FIX.near, LOW_FIX.range * 1.5); }
+  if (!LOW.cam) { LOW.cam = new THREE.PerspectiveCamera(LOW_VAL.fov, 1, LOW_FIX.near, LOW_VAL.range * 1.5); }
   const cam = LOW.cam, { eye, dir, fov } = lowEye(b, sx, sy), n = Math.hypot(...dir) || 1;
-  cam.fov = fov; cam.aspect = VW / VH; cam.updateProjectionMatrix();
+  cam.fov = fov; cam.far = LOW_VAL.range * 1.5; cam.aspect = VW / VH; cam.updateProjectionMatrix();
   cam.position.set(...eye); cam.up.set(0, 0, 1); cam.lookAt(eye[0] + dir[0] / n, eye[1] + dir[1] / n, eye[2] + dir[2] / n); cam.updateMatrixWorld();
   LOW.eye = eye; LOW.yaw = Math.atan2(-dir[1], dir[0]); // the view's heading in game terms
   const far = 5000;
@@ -91,16 +117,16 @@ function lowProjectPt(X, Y, Z) {
 // worldToScreen for Chase: a ground point on screen, far off screen when it is behind the camera
 function lowProject(x, y) { return lowProjectPt(x, -y, 0) || [-1e4, -1e4]; }
 
-// the tile levels, finest first: 20 m (Chase's own, 25.6 px a metre), then the 40, 80 and 160 m levels of TLV; the
-// fine level is cleared when the tiles start or stop leaving out the flat walls (tileWallsSync clears TLV)
+// the tile levels, finest first: 20 m (Chase's own, 25.6 px a metre), then the 40, 80 and 160 m levels of TLV, then
+// Chase's far 320 and 640 m levels (GDD 11q-c); Chase's own levels are cleared when the tiles start or stop leaving out the flat walls (tileWallsSync clears TLV)
 function lowLevels() {
-  if (LOW.on3d !== TILE_WALLS.on3d) { LOW.near.map.clear(); LOW.on3d = TILE_WALLS.on3d; }
-  return [LOW.near, TLV[0], TLV[1], TLV[2]];
+  if (LOW.on3d !== TILE_WALLS.on3d) { for (const L of [LOW.near, ...LOW.far]) { L.map.clear(); } LOW.on3d = TILE_WALLS.on3d; }
+  return [LOW.near, TLV[0], TLV[1], TLV[2], ...LOW.far];
 }
 // the ground tiles in view from the eye (ex, ey in game metres) looking along yaw, as a quadtree: the 160 m tiles
 // within the range and inside the view's width, each split into four while it is nearer than LOW_FIX.split
 function lowTiles(ex, ey, yaw, fov) {
-  const LV = lowLevels(), R = LOW_FIX.range, out = [];
+  const LV = lowLevels(), R = LOW_VAL.range, out = [];
   const half = Math.atan(Math.tan(fov * Math.PI / 360) * VW / VH) + 0.1; // half the view's width, plus a margin
   const visit = (k, tx, ty) => {
     const M = LV[k].m, x0 = tx * M, y0 = ty * M;
@@ -111,9 +137,9 @@ function lowTiles(ex, ey, yaw, fov) {
     if (k > 0 && near < LOW_FIX.split[k - 1]) { for (let i = 0; i < 4; i++) { visit(k - 1, tx * 2 + (i & 1), ty * 2 + (i >> 1)); } return; }
     out.push({ k, tx, ty, near });
   };
-  const M = LV[3].m;
+  const top = LV.length - 1, M = LV[top].m;
   for (let tx = Math.floor((ex - R) / M); tx <= Math.floor((ex + R) / M); tx++) {
-    for (let ty = Math.floor((ey - R) / M); ty <= Math.floor((ey + R) / M); ty++) { visit(3, tx, ty); }
+    for (let ty = Math.floor((ey - R) / M); ty <= Math.floor((ey + R) / M); ty++) { visit(top, tx, ty); }
   }
   return out;
 }
@@ -177,10 +203,12 @@ function lowShadows(list) {
   });
   return list.length;
 }
+// the haze from Haze start (% of the View distance) to the View distance (GDD 11q-b); returns the fog
+function lowHaze() { LOW.fog.near = LOW_VAL.range * LOW_VAL.haze / 100; LOW.fog.far = LOW_VAL.range; return LOW.fog; }
 // the ground scene: a grass plane under everything and the haze (fog), built once
 function lowInit() {
   if (LOW.ready) { return; }
-  LOW.scene = new THREE.Scene(); LOW.fog = new THREE.Fog(LOW_FOG, LOW_FIX.range * 0.4, LOW_FIX.range); LOW.scene.fog = LOW.fog;
+  LOW.scene = new THREE.Scene(); LOW.fog = new THREE.Fog(LOW_FOG, LOW_VAL.range * LOW_VAL.haze / 100, LOW_VAL.range); LOW.scene.fog = LOW.fog;
   LOW.base = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0x3d6e30, depthTest: false, depthWrite: false }));
   LOW.base.frustumCulled = false; LOW.base.renderOrder = 0; LOW.scene.add(LOW.base);
   const caps = GL3D.renderer && GL3D.renderer.capabilities;
@@ -200,7 +228,7 @@ function lowGround(ex, ey, fov) {
     m.position.set(q.tx * M + M / 2, -(q.ty * M + M / 2), 0); m.scale.set(M, M, 1); m.visible = true;
   }
   for (let k = n; k < LOW.pool.length; k++) { LOW.pool[k].visible = false; }
-  LOW.base.position.set(ex, -ey, 0); LOW.base.scale.set(2 * LOW_FIX.range, 2 * LOW_FIX.range, 1);
+  LOW.base.position.set(ex, -ey, 0); LOW.base.scale.set(2 * LOW_VAL.range, 2 * LOW_VAL.range, 1);
   lowTexPrune();
   return n;
 }
@@ -237,7 +265,7 @@ function lowLightsBack() {
 // a walls-scene piece (box [x0, y0, x1, y1] in game metres) within the range of the eye (ex, ey)
 function lowNear(box, ex, ey) {
   const [x0, y0, x1, y1] = box;
-  return Math.hypot(Math.max(x0 - ex, 0, ex - x1), Math.max(y0 - ey, 0, ey - y1)) < LOW_FIX.range;
+  return Math.hypot(Math.max(x0 - ex, 0, ex - x1), Math.max(y0 - ey, 0, ey - y1)) < Math.min(LOW_VAL.range, LOW_FIX.scenery);
 }
 // places the walls-scene pieces and estate cells within the range of the eye (ex, ey in game metres) in world metres
 // at real height (they are built WALL_HS tall for the tilted cameras) and hides the others; returns the pieces shown
@@ -276,7 +304,7 @@ function lowScenery(r, ex, ey) {
 function lowDraw(list) {
   const b = W.player;
   if (!b || !gl3DInit()) { gl3DShow(false); return false; }
-  lowInit(); gl3DPrune(list); gl3DShow(true); gl3DSize(); tileWallsSync(!PERF.noWalls);
+  lowInit(); lowHaze(); gl3DPrune(list); gl3DShow(true); gl3DSize(); tileWallsSync(!PERF.noWalls);
   let sx = 0, sy = 0; if (HUD.shake > 0.01) { sx = (Math.random() - 0.5) * 8 * HUD.shake; sy = (Math.random() - 0.5) * 8 * HUD.shake; }
   const A = speedVib(); if (A > 0) { sx += (Math.random() - 0.5) * 2 * A; sy += (Math.random() - 0.5) * 2 * A; }
   const cam = lowCamera(b, sx * 0.004, sy * 0.004); // px of the tilted cameras' shake as a few millimetres

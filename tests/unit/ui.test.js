@@ -60,11 +60,41 @@ test('drawTags: pit limiter, slipstream, cold tyres, no fuel, over-rev', () => {
   Object.assign(b, { limiter: false, draft: 0, dist: 5000, fuel: 5, overrev: 0 }); const d = rec(G); G.drawTags(b, 100, 500, 200); assert.equal(texts(d).length, 0);
 });
 test('fuelWarn: phone fuel messages at 3 laps and 1 lap left, once each', () => {
-  const { G, b } = play('practice'); b.fuelPerLap = 1;
-  b.fuel = 2.5; G.fuelWarn(b); assert.equal(G.HUD.m.sub, '3 LAPS LEFT');
+  const { G, b } = play('practice'); b.dist0 = b.dist = 0; // no distance yet: the design use, 1.0 L a lap
+  b.fuel = 2.5; b.fuel0 = 2.5; G.fuelWarn(b); assert.equal(G.HUD.m.sub, '3 LAPS LEFT');
   G.HUD.m = null; G.fuelWarn(b); assert.equal(G.HUD.m, null, 'only once');
-  b.fuel = 0.6; G.fuelWarn(b); assert.equal(G.HUD.m.sub, '0.6 LAP LEFT');
-  b.fuel = 20; G.fuelWarn(b); assert.equal(b.fuelWarned.three, false, 'reset after a restart');
+  b.fuel = 0.6; b.fuel0 = 0.6; G.fuelWarn(b); assert.equal(G.HUD.m.sub, '0.6 LAP LEFT');
+  b.fuel = 20; b.fuel0 = 20; G.fuelWarn(b); assert.equal(b.fuelWarned.three, false, 'reset after a restart');
+});
+
+test('drawHUD: bug, fuel laps left jumps at the end of lap 1 instead of following the real use', () => {
+  // the rider burns about 1.5 L a lap, half as much again as the 1.0 L the game assumes at the start
+  const { G, W, b, T } = play('sprint', undefined, { fuelPct: 0.5 }); b.autopilot = true;
+  const lapsLeft = () => { const c = rec(G); G.drawHUD(1 / 60); const t = texts(c).find(x => x.startsWith('≈ ')); return Number.parseFloat(t.slice(2)); };
+  const f0 = b.fuel; let d0 = null, before = null, after = null;
+  const sample = () => { const real = b.fuel / ((f0 - b.fuel) / ((b.dist - d0) / T.L)); return [lapsLeft(), real]; };
+  for (let k = 0; k < 120 * 400 && after === null; k++) {
+    const pd = b.dist; G.simStep(1 / 120);
+    if (W.phase === 'run') {
+      if (d0 === null) d0 = pd;
+      b.fuel -= 0.5 * (b.dist - pd) / T.L;
+    }
+    if (b.lap === 0 && before === null && b.s > 0.9 * T.L && b.s < 0.95 * T.L && b.dist - d0 > T.L / 2) before = sample();
+    if (b.lap === 1 && b.s > 0.1 * T.L) after = sample();
+  }
+  assert.ok(before && after, 'lap 1 completed');
+  near(before[0], before[1], before[1] * 0.12, 'laps left before the line, shown vs real');
+  near(after[0], after[1], after[1] * 0.12, 'laps left after the line, shown vs real');
+});
+
+test('drawHUD: bug, fuel marker on the grid shows 9 laps to go instead of the whole race', () => {
+  // 11 L for a 10 lap race: standing behind the line, the whole race and the run to the line are still to ride
+  const { G, W } = play('sprint', undefined, { fuelPct: 0.5 }); const c = rec(G); G.drawHUD(1 / 60);
+  const need = Number.parseFloat(texts(c).find(x => x.startsWith('≈ ')).split('need ')[1]);
+  assert.ok(need >= W.totalLaps && need < W.totalLaps + 0.1, `need ${need} laps on the grid`);
+  const bar = c.calls.find(o => o[0] === 'fillRect' && o[4] === 8), mark = c.calls.find(o => o[0] === 'fillRect' && o[3] === 2 && o[4] === 14);
+  const at = (mark[1] + 1 - bar[1]) / bar[3]; // the bar background is the full tank
+  near(at, need * G.PHYS.lapFuel / G.PHYS.tank, 0.01, 'marker at the fuel the race needs');
 });
 
 // --- HUD drawing -----------------------------------------------------------

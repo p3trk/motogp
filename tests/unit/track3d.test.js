@@ -63,13 +63,13 @@ test('groundTexture: one texture per canvas, renewed when the canvas changes siz
   c.width = 128; const t2 = G.groundTexture(c);
   assert.notEqual(t2, t, 'new size: new texture'); assert.equal(t2.userData.w, 128);
 });
-test('ground3DInit: three ground quads drawn in order, the middle one fading, built once', () => {
+test('ground3DInit: five ground quads drawn in order, the two fades see-through, built once', () => {
   const { G } = load();
   G.ground3DInit(); const qs = G.GROUND.quads, scene = G.GROUND.scene;
-  assert.equal(qs.length, 3); assert.deepEqual(qs.map(q => q.renderOrder), [0, 1, 2]);
-  assert.deepEqual(qs.map(q => q.material.transparent), [false, true, false]);
+  assert.equal(qs.length, 5); assert.deepEqual(qs.map(q => q.renderOrder), [0, 1, 2, 3, 4]);
+  assert.deepEqual(qs.map(q => q.material.transparent), [false, true, false, true, false]);
   assert.ok(qs.every(q => !q.material.depthWrite), 'the bikes are drawn over the ground');
-  G.ground3DInit(); assert.equal(G.GROUND.scene, scene); assert.equal(G.GROUND.quads.length, 3);
+  G.ground3DInit(); assert.equal(G.GROUND.scene, scene); assert.equal(G.GROUND.quads.length, 5);
 });
 test('glslType: float, vec2 or sampler2D from the uniform value', () => {
   const { G } = load();

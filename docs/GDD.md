@@ -1,6 +1,6 @@
 # Silverstone GP — Game Design Document
 
-**Version:** 1.28.1 · **Last updated:** 2026-11-22 · **Owner:** Petr
+**Version:** 1.29.0 · **Last updated:** 2026-12-01 · **Owner:** Petr
 
 This document is the source of truth for how the game should work. Every
 change starts here: update the GDD on a feature branch first, then change the
@@ -1238,6 +1238,195 @@ Asked by Petr (2026-11-19): the track should be 3D, with trees and other objects
 1. Objects built in code, or modelled in Blender like the bike? **Code for walls, fences, posts, boards and gantries (simple shapes, many copies); Blender only if a hero object (the Wing, a bridge) needs it later.**
 2. Keep Classic and Top-down as 2D? **Yes, as fallback and for phones that cannot run it.**
 3. Real brand names on boards? **No, fictional only, as for the teams.**
+
+## 11q. Camera edit and own cameras (approved 2026-11-23, questions as recommended; version set at Release)
+
+Asked by Petr (2026-11-23): "adjust position of camera by controls and allow to save new camera in a game". Today a camera is changed only with the sliders of the pause-menu Camera tuning panel (§11a), and each camera has one set of values. This adds (1) **Camera edit**, moving the camera with keys while looking at the game, and (2) **own cameras**, saved under a name and picked like the built-in ones.
+
+**1. Camera edit mode**
+- **How to enter:** in a session or a replay, with Behind, CLOSE, Chase or an own camera on: **V**, or the **Adjust camera** button in the Camera tuning panel of the pause menu. Not with Top-down (nothing to move).
+- **The game is frozen while editing**, as in the pause menu, but the menu is hidden so the whole screen shows the view. The keys that ride the bike (W A S D, arrows) move the camera instead, so they cannot be used for both at once. A small panel in the bottom left lists the keys and the current values; the top-centre message says **CAMERA EDIT · <camera name>**.
+- **Space** plays the game on autopilot while still editing (Space again freezes it), so the camera can be judged at speed and in corners. In a replay Space plays and pauses the replay, as now.
+- **Keys** (hold to keep moving; **Shift** = fine steps, a tenth of the step):
+
+| Key | Chase (real 3D camera) | Behind, CLOSE (tilted picture) |
+|---|---|---|
+| W / S or ↑ / ↓ | closer / further (Distance, 0.1 m) | shorter / longer camera distance (Camera distance, 0.05) |
+| R / F | up / down (Height, 0.1 m) | tilt more / less (Tilt, 1°) |
+| A / D or ← / → | slide left / right (**Side offset**, new, 0.1 m) | bike lower / higher on screen (Bike height, 1 %) |
+| T / G | look down more / less (Look down, 0.5°) | zoom in / out (Zoom maximum, 1 px/m) |
+| Z / X | narrower / wider view (Field of view, 1°) | narrower / wider ground (Ground width, 0.05) |
+
+  Each value stays inside the slider's range (§11a, §11o phase 6). Found while building: in Behind and CLOSE the Camera distance is the perspective of the tilted picture, not how near the bike is. A shorter distance makes the perspective stronger and moves the horizon down, and the bike gets slightly smaller. So the panel calls W/S "camera distance" there, and **T/G (zoom) makes the bike bigger**. In Chase W/S really moves the camera closer.
+  The other settings (lag, blur, quality, zoom base and so on) stay on the sliders.
+- **Enter: Save as new camera** (below). **Backspace: undo**, back to the values the camera had when edit mode started. **Esc or V: leave**, keeping the changes; the game goes back to the pause menu it came from, or straight back to riding if edit was entered with V while riding.
+- Changes are applied to the camera being edited and saved as its values (so editing Behind and saving it as a new camera also leaves Behind changed until its Reset to defaults), the same as moving its sliders (a built-in camera's Reset to defaults still brings it back).
+- **New setting, Chase only: Side offset** (−2 to +2 m, default 0): moves the camera sideways from straight behind the bike, for a shot from beside the rear wheel. It is also added to the Chase sliders.
+- Phones: no keyboard, so no edit mode; the sliders stay (own cameras still work, below).
+
+**2. Own cameras**
+- **Save as new camera** (Enter in edit mode, or a button in the Camera tuning panel) saves the current camera's values under a name. The game asks for the name in a small box (up to 14 characters, default "My camera 1", "My camera 2" and so on). Same name as an own camera already there: it asks to replace it.
+- An own camera is a copy of the camera it was made from (its **base**: Behind, CLOSE or Chase) with its own values. It is drawn exactly like its base.
+- **Where it appears:** in the C order after the built-in cameras and before Top-down (Behind → CLOSE → Chase → own cameras in the order made → Top-down), in the Camera option of the start screen and in the replay Camera button. The C message shows its name.
+- **Tuning an own camera:** the pause-menu panel is titled "Camera tuning (<name>)" and shows its base's sliders, plus **Rename** and **Delete**. Instead of Reset to defaults it has **Reset to saved**, back to the values it had when last saved with Enter or Save. Changes on the sliders or in edit mode are kept as you go, like the built-in cameras.
+- **Up to 6 own cameras.** At 6, Save as new camera asks which one to replace.
+- **Saved in the browser:** `localStorage` key `sgp_cams_own`, a list of `{ id, name, base, values, saved }` (saved: the values at the last save, for Reset to saved); values in the same display units as the base's sliders. Unknown fields are dropped and values clamped on load, as for the built-in cameras. If the start-screen option points to an own camera that is gone (deleted, other browser), the game starts with Behind.
+- An own camera with base Chase is skipped where Chase is not offered (Classic graphics, phones), as Chase itself.
+- Recordings and replays do not store the camera (as now).
+
+**Implementation sketch**
+- `CAM.mode` stays the base (`behind`, `close`, `low`), so the drawing code does not change; a new `CAM.own` holds the own camera in use (or null). The tilted values move from the fixed `CAM_VAL.behind / close` to a store keyed by camera id (built-in ids and own ids), so `camLoad`, `camSet` and `camSave` work for own cameras too; Chase's `LOW_VAL` gets the same load/save by id.
+- `CAM_ORDER` becomes a function: the built-in order with the own cameras inserted before Top-down. `camCycle`, the start-screen option and the replay button use it; `UI.opts.cam` can hold an own id.
+- Code: `src/camown.js` (own cameras, edit mode), loaded before `ui.js`. Edit mode: `CAMED = { on, from, start }`, a key map from key to `{ setting, step }` per base, applied each frame from `Input.k` (held keys, `dt`-scaled so a held key moves at a steady rate). The game loop already freezes on `W.paused`; edit mode keeps it paused and hides the menu. Space runs the frames with the player on autopilot.
+- Chase: `lowEye` adds the side offset along the bike's right.
+
+**Tests (§13b)**
+- Unit tests for each new or changed function: the key map per base (each key moves its setting by one step, Shift by a tenth, held for 1 s at the stated rate, never past the range); undo; save, rename, delete, replace and reset to saved of own cameras, with the `localStorage` round trip, bad saved data and the 6-camera limit; the C order with own cameras and a Chase-based one skipped where Chase is not offered; the side offset moving the Chase eye sideways and nothing else.
+- New browser test `tests/camera_edit.test.js`: V enters edit mode, W moves the camera closer on screen, Enter saves a named camera, C reaches it, a reload keeps it, Delete removes it.
+
+**Questions**
+1. Edit with the game frozen (Space to play on autopilot), not while riding yourself? **Recommended: yes.** The riding keys are needed to move the camera; a second key set while riding (for example I J K L) would be hard to use at speed.
+2. Keys as in the table (W/S closer-further, R/F up-down, A/D sideways, T/G look, Z/X field of view)? **Recommended: yes.**
+3. Add Side offset to Chase? **Recommended: yes**, it is the one position move Chase lacks today. Behind and CLOSE get no side offset (their picture is built around the bike in the middle).
+4. Own cameras live in this browser only, with no export to a file? **Recommended: yes for now**; export and import can follow later like the session files.
+5. Limit 6 own cameras? **Recommended: yes**, so C does not get long.
+
+**11q-b. View distance and haze in Camera edit (approved 2026-11-23, questions as recommended; version set at Release)**
+
+Asked by Petr (2026-11-23), after trying Camera edit: "Camera edit should also allow distance before fog. When I tilt camera in some configurations you cannot see enough distance ahead."
+
+*Why it happens.* The haze sits at the end of what each camera draws:
+- **Behind and CLOSE** draw the ground as a flat picture **Ground depth** screens deep (slider 1.5–6; Behind 2.9, CLOSE 6), and the haze covers the **far 22 %** of it (fixed). The 3D walls and bikes use the same band. A steeper tilt or a shorter camera distance brings the ground's far edge further down the screen, so the haze starts closer and above it there is only haze colour. In metres on a 1470 × 830 screen (ground depth × screen height × 0.78, divided by the zoom in px/m), Behind sees about 95 m of road before the haze at low speed and about 130 m at 300 km/h; CLOSE, deeper but zoomed in more, about 130 m at any speed.
+- **Chase** draws out to **600 m** (fixed), with the haze from **40 %** of that (240 m) to 600 m.
+
+*What changes.* Two settings per camera, on the sliders and in Camera edit:
+
+| Key | Chase | Behind, CLOSE |
+|---|---|---|
+| Q / E | shorter / longer **View distance** (new, 300–1200 m, default 600, step 50) | shorter / longer **Ground depth** (the existing slider, 1.5–6 × screen, step 0.05) |
+| I / K | haze **later** / **sooner**: **Haze start** (new, 0–90 % of the view distance, default 40, step 5) | haze **thinner** / **thicker**: **Haze depth** (new, 5–40 % of the ground, default 22, step 1) |
+
+- Q, E, I and K are on the same keys on English and Czech keyboards. Shift gives a tenth of a step, holding keeps moving, as for the other edit keys. The edit panel shows both values, the view distance in metres for every camera (for Behind and CLOSE: the ground ahead of the bike at the current zoom, before the haze).
+- Own cameras save both settings like the others, so a steep camera can carry the depth it needs.
+- **Cost.** A longer view draws more:
+  - In Behind and CLOSE, Ground depth makes the ground pictures bigger (at 6 a CLOSE far picture is about 12 million pixels on a 1470 × 830 screen). The slow-machine quality steps (§11n) still apply. The maximum stays 6.
+  - In Chase, more ground tiles are drawn. Measured when built: 1200 m draws about 1.5× the tiles of 600 m (124 against 80 on the Hangar Straight), not the 4× first estimated, because the far ground uses the coarse 160 m tiles. The texture cap (180) stays, so far tiles may show a coarser picture for a moment. The scenery is drawn out to the same distance.
+  - Haze start and Haze depth cost nothing.
+- Haze colour, the sky and the far cut of the walls at the ground's edge do not change.
+
+*Implementation sketch.*
+- Chase: `LOW_SET` gets `range` and `haze`; `LOW_FIX.range` is replaced by `LOW_VAL.range` in the tiles, the scenery range, the base plane and the camera's far plane (1.5 × range), and the fog is set each frame from `range × haze` to `range`.
+- Behind and CLOSE: `CAM_SET` gets `haze` (fraction); the 2D haze gradient (`drawWorldLayer`), the walls fog (`walls3DPlace`) and the bikes' haze (`gl3DDraw`) use `1 − haze` instead of the fixed 0.78. Q/E edit the existing `hk` (it needs `resize()`, as the slider does).
+- `CAMED_KEYS` and `CAMED_HELP` get the two key pairs.
+
+*Tests (§13b).* Unit tests: the new keys move each setting by one step and stay in range; the Chase fog and the tile range follow View distance and Haze start; the tilted haze band (2D gradient, walls fog, bikes' fog) follows Haze depth, and the defaults give exactly the old 22 % and 40 %/600 m pictures. Browser test (`camera_edit`): E in Behind lowers the haze line on screen; I in Chase moves the fog start.
+
+*Questions*
+1. Keys Q/E for view distance and I/K for haze? **Recommended: yes.**
+2. Chase View distance up to 1200 m? **Recommended: yes**; 1500 m would draw more tiles still. (Approved; the tile cost turned out lower than estimated, see Cost.)
+3. Keep Ground depth's maximum at 6 for Behind and CLOSE? **Recommended: yes**, for the size of the ground pictures. Haze depth gives extra clear distance at no cost (Behind at depth 6 with haze 10 %: about 220 m at low speed, 310 m at 300 km/h).
+4. An automatic Ground depth that grows with the tilt, so the ground always reaches the horizon? **Recommended: not now.** The two settings cover it, and it would change the cost of the picture without the player seeing why.
+
+**11q-c. Far view (approved 2026-11-23, questions as recommended; version set at Release)**
+
+Asked by Petr (2026-11-23), after 11q-b: "allow to see more ahead... way more...".
+
+*What limits the view today* (1470 × 830 screen, measured from the camera geometry):
+- **Behind and CLOSE cannot show much more, whatever the depth or haze.** They tilt a flat picture of the ground. With their tilt the horizon sits above the top of the screen (Behind 1286 px, CLOSE 1046 px above the bottom edge), so the top of the screen cuts the ground off first:
+  - Behind reaches the top of the screen at about 3.7 screens of ground, about **150 m** slow and **210 m** at 300 km/h. A Ground depth over 3.7 is drawn but never seen.
+  - CLOSE reaches it at about 8.4 screens, about **230–250 m**.
+  - They can only see further by zooming out (smaller bike) or tilting until the horizon comes onto the screen (above about 52° for Behind's camera distance), and then the ground needs a lot more depth.
+- **Chase is a real 3D camera** with the horizon on screen, so it can see to the horizon. Today it stops at its View distance (at most 1200 m), and its coarsest ground tiles are 160 m.
+
+*Proposal: far view in Chase, and Behind and CLOSE drawn to the top of the screen.*
+
+1. **Chase: View distance up to 4000 m** (was 1200; the circuit measures 1.7 × 1.0 km in the game's track data, 2.0 km corner to corner, so from anywhere on track the whole circuit is well inside 4 km, and 2500 m would already cover it).
+   - **Two coarser tile levels**, 320 m and 640 m (same 512 px pictures, 0.6 and 1.25 m a pixel), used beyond 600 m and 1500 m. Far away a pixel on screen covers several metres, so they look the same as finer tiles there. Measured when built (Hangar Straight, 60° view): 4000 m draws 156 tiles, 1.26× the 124 that 1200 m drew before; 1200 m itself now draws 98. All within the 180-texture cap.
+   - The scenery (walls, trees, stands, boards) is drawn out to 1500 m at most; beyond that only the ground (track, run-off, grass) is drawn, too small to miss.
+   - The camera's far plane and the grass plane follow the View distance (as now). The default stays 600 m with haze from 40 %, so nothing changes until the slider or Q/E is moved.
+2. **Behind and CLOSE: Ground depth "To screen top"**, a new last step of the Ground depth slider and of E: the depth is set each frame to where the ground meets the top of the screen (or the horizon, if it is on screen), up to 20 screens.
+   - Nothing is drawn that cannot be seen. When the tilt or the camera distance shows the horizon, the ground follows it out, up to 20 screens.
+   - Beyond the far band a **distant band** (at 0.15 resolution, widened to the view's width at that depth) covers the extra depth, so 20 screens costs about 4 million pixels of picture rather than 40 million. Its picture is soft, but on screen it is squeezed into a few rows near the horizon.
+   - The edit panel says what is limiting the view: "screen top", "ground depth" or "haze".
+3. The edit panel's "clear ahead" figure stays, so the gain is visible when the keys are moved.
+
+*Measured when built* (`tests/far_view.test.js`, headless Chromium, 1470 × 830; the ratios count, not the absolute times of a software GPU):
+- Behind To screen top with 5 % haze: ground instead of haze colour at the top of the screen, depth 3.79 screens; frame cost 1.07× the default.
+- CLOSE To screen top: 8.7 screens with the distant band; frame cost 0.99× the default.
+- Chase at 4000 m with haze from 90 %: ground drawn 2500 m ahead, 142 tiles; frame cost **1.54×** 600 m, close to the 1.6× limit the test allows.
+
+*Implementation sketch.*
+- Chase: `TLV` gets the 320 m and 640 m levels; `lowLevels`/`lowTiles` split down from 640 m; `LOW_SET.range` max 4000, step 100; `lowNear` uses `min(range, 1500)` for the scenery.
+- Behind and CLOSE: `hk` gets a top step meaning "to screen top" (built as the slider value 6.05, one step past 6, so E reaches it naturally); `resize` works out the depth from `tiltP`/`tiltA` (the depth where the projected far edge reaches row 0, or the horizon) and adds the distant layer to `LAYERS` when the depth is over 6. `drawWorldLayer`, `projectTilted` and `ground3DPlace` take the third layer like the other two.
+
+*Tests (§13b).* Unit tests: the tile level by distance, and the tile count at 4000 m no more than 1.3 × today's at 1200 m; the scenery cut at 1500 m; the screen-top depth for Behind and CLOSE matches the geometry above (3.7 and 8.4 screens) and grows with the tilt; the distant band only exists beyond 6 screens and its size. Browser tests: the frame time with Chase at 4000 m and with Behind "To screen top" stays within the frame-rate budget of §11n (P overlay numbers before and after); the far ground is drawn (not haze colour) at the screen top.
+
+*Questions*
+1. Chase out to 4000 m with coarser far tiles? **Recommended: yes.**
+2. Behind and CLOSE: "To screen top" depth (up to 20 screens) with a soft distant band? **Recommended: yes.** It is the most they can show at their tilt; to see further in them you tilt more or zoom out, which the edit keys already do.
+3. Scenery only out to 1500 m in Chase? **Recommended: yes**; beyond that it is a few pixels and costs the most.
+
+**11q-d. Zoom range ×10 (approved 2026-11-23, questions as recommended; version set at Release)**
+
+Asked by Petr (2026-11-23): "Allow more 10x more zoom".
+
+*Today.* In Behind and CLOSE the zoom is `ppm = min(Zoom maximum, min(VW, 1.25·VH) / (Zoom base + factor·v))` (§11a). T/G in Camera edit move only **Zoom maximum** (10–30 px/m), which caps the zoom at low speed: the whole range is 3×, and at speed T/G often do nothing because the speed term sets the zoom. In Chase, Z/X change the **Field of view** (50–80°).
+
+*Proposal: one **Zoom** setting per camera, from 0.1× to 10× (default 1×), that multiplies whatever the camera does now.*
+- **Behind, CLOSE:** `ppm = Zoom × (the formula above)`. 10× fills the screen with the bike and the road just ahead; 0.1× shows about 10× more ground in each direction, at the same tilt.
+- **Chase:** Zoom narrows the view like a telephoto lens: the field of view used is `2·atan(tan(fov/2) / Zoom)`. 10× at 60° is a 6.6° view; below 1× it widens, up to 150° (0.27×), the most a flat picture can show. To see more ground in Chase you move back or up (W/S, R/F) or use View distance (§11q-c).
+- **Keys:** **T / G** zoom in / out by ×1.1 a step (Shift ×1.01), so 24 steps cover 1× to 10×; held, as the other keys. In Behind and CLOSE T/G move Zoom instead of Zoom maximum; Zoom maximum, Zoom base and the speed factor stay on the sliders. **0** (zero) puts Zoom back to 1×.
+- **Slider:** "Zoom" in the tuning panel of every camera, shown as ×0.10 … ×10, moving in equal ratios (logarithmic), so 1× is in the middle.
+- **Minimum bike length** (§11a) still keeps the other bikes readable when zoomed out; the player's bike too.
+- Own cameras save Zoom like the other settings.
+- **Found while building:** in Chase T/G were **Look down**. They now zoom in every camera, so Chase's Look down moved to **Y / H**.
+
+*Measured when built* (`tests/far_view.test.js`, headless Chromium, 1470 × 830): Behind at low speed, 10× makes the bike 9.2× longer on screen (18.7 → 173 px; the perspective of the tilted picture takes a little off the exact 10×). 0.1× costs 1.42× the frame time of 1×.
+
+*Cost.* Zooming in costs nothing. Zooming out in Behind and CLOSE shows more ground on the same pictures:
+- At 0.1× the ground pictures cover up to 10× more metres each way, about the whole circuit; the 2D tiles go to their coarsest level. The 320 m and 640 m levels of Chase (§11q-c) are added to the tilted cameras too, so the tile count stays about what it is today.
+- The ground picture is drawn at a coarser level when zoomed out, so the road edges and kerbs get soft. Measured in the browser test.
+
+*Implementation sketch.* `CAM_SET` and `LOW_SET` get `zoom` (stored as the factor; the slider runs on log10 of it). `updateCamera` multiplies `targetPpm` by `TILT.zoom`; `lowEye` returns the narrowed fov; `CAMED_KEYS` T/G multiply `zoom` (tilted and Chase), Digit0 resets it. `drawWorldLayer`'s tile level picks from `TLV` plus the far levels.
+
+*Tests (§13b).* Unit tests: Zoom multiplies the tilted ppm and narrows Chase's fov as stated; T/G step ×1.1 and Shift ×1.01; the range 0.1–10 is kept; 0 resets; the log slider round trip; the tile level at 0.1×. Browser tests: at 10× the bike is about 10× longer on screen than at 1× (Behind, low speed); at 0.1× the frame cost stays within 1.6× of 1×.
+
+*Questions*
+1. ×10 both ways, 0.1× to 10×? **Recommended: yes.** If you meant only one way (closer, or further out), say which.
+2. T/G change Zoom instead of Zoom maximum in Behind and CLOSE? **Recommended: yes**; the old setting stays on its slider.
+3. In Chase, Zoom as a telephoto lens (narrower view), and Z/X stay field of view? **Recommended: yes.**
+
+**11q-e. Copy a camera, and cameras added to the game (approved 2026-11-23, questions as recommended; version set at Release)**
+
+Asked by Petr (2026-11-23): "allow to export custom cameras, by copying camera settings and paste here so you can make added into release". The own cameras (§11q) stay in one browser. This adds a way to copy a camera's settings as text, so it can be pasted (into the chat) and added to the game as a camera every player gets.
+
+**1. Copy camera (in the game)**
+- A **Copy camera** button in the Camera tuning panel of the pause menu. It works for every camera except Top-down: Behind, CLOSE, Chase and the own cameras.
+- It copies one line of text to the clipboard and shows it in a small box, selected, with **Copied** (or "Select and copy it" when the browser blocks the clipboard, as it can for a file:// page). Example:
+  `SGPCAM1 {"name":"Low wide","base":"low","values":{"dist":3.2,"height":0.9,"down":4,"fov":75,"lag":0.25,"wd":100,"side":0,"range":1200,"haze":40,"zoom":1}}`
+- `SGPCAM1` marks the format (version 1). The values are in the slider units (the same as the panel shows), rounded to a tenth of the slider step (a Shift step in Camera edit, so fine edits survive; Zoom to 4 digits), so the line is short and can be read. Text around the line (as when pasted from a chat) is ignored.
+
+**2. Paste camera (in the game)**
+- A **Paste camera** button next to it opens the same box: paste a line, then **Add**. The camera is added as an own camera (§11q) under its name; a name in use asks to replace it, as Save as new does. With 6 own cameras kept, it asks which to replace.
+- An unreadable line, a missing or unknown base, or text without `SGPCAM1` gives "Not a camera code" and adds nothing. Missing settings take the base's defaults; values outside a slider are moved inside it (as `ownClean` does now).
+- So a camera can also be moved between browsers or computers without me.
+
+**3. Cameras added to the game**
+- When Petr pastes a camera line into the chat, it is added to `CAM_ADDED` in `src/camown.js` on a feature branch, and from the next release every player has it.
+- **Where:** in the C order after the built-in cameras and before the own cameras: Behind, CLOSE, Chase, *added cameras*, own cameras, Top-down. Also on the start screen and in the replay.
+- **How they behave:** like the built-in cameras. The sliders and Camera edit change them; the changes are kept in this browser (localStorage `sgp_cams_added`); **Reset** puts back the values as added. They cannot be renamed or deleted; **Save as new camera** makes an own copy.
+- A later release can change an added camera's values. A player who has not changed it gets the new values; one who has keeps theirs until Reset.
+- A new setting added later (as Zoom and Haze were) takes the base's default in old lines and in added cameras that do not have it.
+- *Built:* `sgp_cams_added` keeps only the settings the player changed, so a release that changes an added camera moves every setting the player did not touch. No camera is added yet (`CAM_ADDED` is empty); the first comes with the first line Petr sends.
+
+*Implementation sketch.* `camCode(id)` makes the line from `camName`, `camBase` and `camValues`, rounding each value to its slider step. `camParse(text)` reads a line into `{ name, base, values }` or `{ err }`. `ownPaste(text, replace)` adds it through the same path as `ownSaveAs`. `CAM_ADDED` is a frozen list of `{ id: 'add<n>', name, base, values }`, loaded like `CAM_VAL` (saved tuning in `sgp_cams_added`); `camOrder`, `camName`, `camBase`, `camValues` and Reset know the `add` ids. The pause panel gets the two buttons and the code box (`#camCode`).
+
+*Tests (§13b).* Unit tests: `camCode` round trip through `camParse` for Behind, CLOSE, Chase and an own camera; values rounded to the step and clamped; bad lines (no marker, broken JSON, unknown base, empty name) rejected; missing settings take defaults; paste adds an own camera, and asks on a taken name and when 6 are kept; an added camera sits in the C order, is tuned and kept, Reset restores it, and Rename/Delete are hidden. Browser test (`tests/camera_code.test.js`, 5 checks): Copy camera puts the line in the box (and on the clipboard where allowed), Paste camera with it adds the camera and switches to it, C reaches an added camera before the own cameras. *Measured when built:* headless Chromium put the line on the clipboard ("Copied.").
+
+*Questions*
+1. Also **Paste camera** in the game (for moving cameras between browsers), not only Copy? **Recommended: yes**; it is small and lets you check a line before sending it.
+2. Added cameras can be tuned like Behind, with Reset back to the added values, rather than fixed? **Recommended: yes.**
+3. Added cameras after Chase and before your own cameras in the C order? **Recommended: yes.**
 
 ## 12. Track and graphics
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Camera tuning test (GDD 11a): the pause menu shows a Camera tuning panel with the Behind or CLOSE camera only.
-// It has 17 sliders (since 1.17.0 with Blur start speed, Blur full speed and Blur strength; since 1.24.0 with Widen at speed and Vibration), each with a number box; changed values apply to the camera at once, are kept after a
+// It has 19 sliders (since 1.17.0 with Blur start speed, Blur full speed and Blur strength; since 1.24.0 with Widen at speed and Vibration; since GDD 11q-b with Haze depth; since GDD 11q-d with Zoom), each with a number box; changed values apply to the camera at once, are kept after a
 // reload (localStorage 'sgp_cam'), and Reset to defaults brings back the built-in values.
 // Since 1.14.0 CLOSE is its own camera (the 1.13.x profile list is gone): chosen on the start screen and kept after
 // a reload, C cycles Behind -> CLOSE -> Top-down in a session and in replay, CLOSE starts with the Close values,
@@ -62,7 +62,7 @@ const UNIT = { a: DEG, bike: 0.01, fade: 0.01, wd: 0.01 }; // display unit -> TI
   await pauseBehind();
   let p = await panel();
   check(p.visible, 'panel visible in the Behind pause menu');
-  check(p.sliders === 17 && p.boxes === 17, '17 sliders, each with a number box', `sliders ${p.sliders}  number boxes ${p.boxes}`);
+  check(p.sliders === 19 && p.boxes === 19, '19 sliders, each with a number box', `sliders ${p.sliders}  number boxes ${p.boxes}`);
 
   // b) change tilt with the slider and zoom maximum with the number box
   await page.evaluate(() => {
@@ -87,7 +87,7 @@ const UNIT = { a: DEG, bike: 0.01, fade: 0.01, wd: 0.01 }; // display unit -> TI
   check(p.visible && shown === 50, 'panel shows the saved values', `tilt slider ${shown}`);
   await page.locator('#pauseCam button', { hasText: 'Reset to defaults' }).click();
   T = await tilt();
-  check(isDef(T), 'Reset to defaults restores all 17 values', fmt(T));
+  check(isDef(T), 'Reset to defaults restores all 19 values', fmt(T));
   await page.reload(); await ready();
   T = await tilt();
   check(isDef(T), 'defaults kept after a reload', fmt(T));

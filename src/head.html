@@ -99,6 +99,11 @@ tr.me td.pos{color:var(--accent)}
 .rrow .tm{font-family:var(--disp);font-weight:700;font-size:16px;color:var(--fg);font-variant-numeric:tabular-nums}
 .rrow select{width:auto;padding:4px 8px;font-size:14px}
 .note{border-left:3px solid var(--accent);padding:6px 12px;color:#c9d2d8;font-size:14px;background:rgba(255,255,255,.03)}
+#camEd{position:fixed;left:12px;bottom:12px;z-index:6;white-space:pre;background:rgba(9,13,16,.82);border:1px solid var(--line);border-radius:4px;padding:8px 12px;font:13px/1.5 ui-monospace,Menlo,monospace;color:var(--fg);pointer-events:none}
+#ownDlg{position:fixed;inset:0;z-index:8;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45)}
+#ownDlg .box{background:var(--ink);border:1px solid var(--line);border-radius:6px;padding:16px 18px;display:flex;flex-direction:column;gap:10px;min-width:280px}
+#ownDlg textarea{width:min(560px,80vw);font:12px/1.4 ui-monospace,Menlo,monospace;background:rgba(255,255,255,.06);color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:6px;resize:vertical}
+#ownDlg .row{display:flex;gap:8px}#ownDlg .lbl{font-family:var(--disp);font-weight:700;letter-spacing:.08em;text-transform:uppercase}
 #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-family:var(--disp);font-size:22px;letter-spacing:.1em;color:var(--mute);background:var(--ink);z-index:9}
 @media (max-width:520px){.btn{font-size:19px;padding:11px 18px}}
 #touch{position:fixed;inset:0;z-index:3;display:flex;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}

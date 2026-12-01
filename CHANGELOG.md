@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.29.0 (2026-12-01)
+- Camera edit (GDD 11q): press V (or Adjust camera in the pause menu) to move the camera with the keys while the game is frozen; Space plays on autopilot to judge it at speed, Esc leaves. W/S distance, R/F tilt or height, A/D bike height or side offset, T/G zoom, Z/X ground width or field of view, Q/E view distance, I/K haze; Shift for fine steps.
+- Own cameras (GDD 11q): save the camera in use under a name (up to 6), pick them with C, on the start screen and in the replay; rename, delete, reset to saved.
+- View distance and haze (GDD 11q-b): every camera has a haze setting, and Chase a View distance; the edit panel shows how much road is clear ahead.
+- Far view (GDD 11q-c): Chase sees up to 4000 m with coarse far ground; Behind and CLOSE can draw the ground to the top of the screen, with a soft distant band.
+- Zoom 0.1x to 10x (GDD 11q-d) for every camera, on T/G (x1.1 a step, 0 resets) and a Zoom slider. Chase's Look down moved to Y/H.
+- Copy camera and Paste camera (GDD 11q-e): a camera as one line of text, to move it between browsers or send it to be added to the game. Cameras added to the game come after Chase in the C order, can be tuned, and Reset brings back the values as added.
+- Fix: the fuel laps-left estimate follows the real use from the start, with no jump at the end of lap 1.
+- Fix: the fuel marker on the grid counts the whole race, not one lap short.
+- Tests: new browser tests camera_edit, far_view and camera_code; unit tests for own cameras, Camera edit, haze, far view, zoom and camera codes.
+
 ## v1.28.1 (2026-11-22)
 - Fix: the 3D bikes now fade into the haze with the track. In the tilted cameras, opponents far ahead were drawn sharp where the track under them had already faded into the haze.
 - Bug workflow: writing "bug: <description>" reproduces the bug with a failing test first, then plans and fixes it (.claude/skills/bug).

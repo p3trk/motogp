@@ -151,18 +151,21 @@ function ownPaste(text, replace) { const c = camParse(text); return c.err ? c : 
 // --- Camera edit mode
 // key -> [setting, direction] for each kind of camera; one press moves one slider step (Shift: a tenth)
 const CAMED_KEYS = {
-  tilt: { KeyW: ['p', -1], ArrowUp: ['p', -1], KeyS: ['p', 1], ArrowDown: ['p', 1], KeyR: ['a', 1], KeyF: ['a', -1], KeyA: ['bike', -1], ArrowLeft: ['bike', -1], KeyD: ['bike', 1], ArrowRight: ['bike', 1], KeyT: ['zoom', 1], KeyG: ['zoom', -1], KeyZ: ['wk', -1], KeyX: ['wk', 1], KeyQ: ['hk', -1], KeyE: ['hk', 1], KeyI: ['haze', -1], KeyK: ['haze', 1] },
-  low: { KeyW: ['dist', -1], ArrowUp: ['dist', -1], KeyS: ['dist', 1], ArrowDown: ['dist', 1], KeyR: ['height', 1], KeyF: ['height', -1], KeyA: ['side', -1], ArrowLeft: ['side', -1], KeyD: ['side', 1], ArrowRight: ['side', 1], KeyT: ['zoom', 1], KeyG: ['zoom', -1], KeyY: ['down', 1], KeyH: ['down', -1], KeyZ: ['fov', -1], KeyX: ['fov', 1], KeyQ: ['range', -1], KeyE: ['range', 1], KeyI: ['haze', 1], KeyK: ['haze', -1] },
+  tilt: { KeyW: ['p', -1], ArrowUp: ['p', -1], KeyS: ['p', 1], ArrowDown: ['p', 1], KeyR: ['a', 1], KeyF: ['a', -1], KeyA: ['bike', -1], ArrowLeft: ['bike', -1], KeyD: ['bike', 1], ArrowRight: ['bike', 1], KeyT: ['zoom', 1], KeyG: ['zoom', -1], KeyZ: ['wk', -1], KeyX: ['wk', 1], KeyQ: ['hk', -1], KeyE: ['hk', 1], KeyI: ['haze', -1], KeyK: ['haze', 1], KeyU: ['zs', -1], KeyJ: ['zs', 1] },
+  low: { KeyW: ['dist', -1], ArrowUp: ['dist', -1], KeyS: ['dist', 1], ArrowDown: ['dist', 1], KeyR: ['height', 1], KeyF: ['height', -1], KeyA: ['side', -1], ArrowLeft: ['side', -1], KeyD: ['side', 1], ArrowRight: ['side', 1], KeyT: ['zoom', 1], KeyG: ['zoom', -1], KeyY: ['down', 1], KeyH: ['down', -1], KeyZ: ['fov', -1], KeyX: ['fov', 1], KeyQ: ['range', -1], KeyE: ['range', 1], KeyI: ['haze', 1], KeyK: ['haze', -1], KeyU: ['zs', -1], KeyJ: ['zs', 1] },
 };
-const CAMED_HELP = [['W S', { tilt: 'camera distance', low: 'closer, further' }], ['R F', { tilt: 'tilt', low: 'up, down' }], ['A D', { tilt: 'bike lower, higher', low: 'left, right' }], ['T G', 'zoom in, out'], ['Y H', { low: 'look down' }], ['Z X', { tilt: 'ground narrower, wider', low: 'view narrower, wider' }], ['Q E', { tilt: 'ground depth', low: 'view distance' }], ['I K', { tilt: 'haze thinner, thicker', low: 'haze later, sooner' }]];
+const CAMED_HELP = [['W S', { tilt: 'camera distance', low: 'closer, further' }], ['R F', { tilt: 'tilt', low: 'up, down' }], ['A D', { tilt: 'bike lower, higher', low: 'left, right' }], ['T G', 'zoom in, out'], ['Y H', { low: 'look down' }], ['Z X', { tilt: 'ground narrower, wider', low: 'view narrower, wider' }], ['Q E', { tilt: 'ground depth', low: 'view distance' }], ['I K', { tilt: 'haze thinner, thicker', low: 'haze later, sooner' }], ['U J', 'zoom out at speed less, more']];
 // on: editing; from: where it was entered ('play' riding, 'pause' the pause menu, 'replay'); start: the values then (undo);
 // run: playing on autopilot; auto: the player's autopilot before; held: seconds each held key has been down
-const CAMED = { on: false, from: null, start: null, run: false, auto: false, held: {}, rate: 8, delay: 0.25 };
+// peek: seconds left showing the view as at 300 km/h, after U or J (GDD 11q-f)
+const CAMED = { on: false, from: null, start: null, run: false, auto: false, held: {}, rate: 8, delay: 0.25, peek: 0, peekT: 1 };
+// the speed (m/s) the zoom out at speed uses: 300 km/h for a moment after U or J in Camera edit, else v (GDD 11q-f)
+function camZoomV(v) { return CAMED.on && CAMED.peek > 0 ? 300 / 3.6 : v; }
 
 // the key set of the camera in use
 function camEdKind() { return CAM.mode === 'low' ? 'low' : 'tilt'; }
 // edit mode can be used: a session or a replay, a camera with sliders, not on a touch screen
-function camEdCan() { return (UI.state === 'play' || UI.state === 'replay') && camTuned() && !TouchCtl.on; }
+function camEdCan() { return (UI.state === 'play' || UI.state === 'replay') && camMoves() && !TouchCtl.on; }
 // a setting of the camera in use, display units
 function camEdGet(d) { return CAM.mode === 'low' ? LOW_VAL[d.k] : camGet(d); }
 // sets a setting of the camera in use (clamped and saved, as its slider does) and shows it at once; returns the value
@@ -175,6 +178,7 @@ function camEdPut(d, v) {
 function camEdStep(code, n, fine) {
   const m = CAMED_KEYS[camEdKind()][code]; if (!m) { return null; }
   const d = ownSet(CAM.mode).find(s => s.k === m[0]);
+  if (d.k === 'zs') { CAMED.peek = CAMED.peekT; } // show it as at 300 km/h for a moment
   if (d.log) { return camEdPut(d, camEdGet(d) * (fine ? 1.01 : 1.1) ** (m[1] * n)); } // Zoom: in equal ratios (GDD 11q-d)
   return camEdPut(d, +(camEdGet(d) + m[1] * d.step * n * (fine ? 0.1 : 1)).toFixed(4));
 }
@@ -206,6 +210,7 @@ function camEdLines() {
     const unit = d.unit && !d.unit.startsWith('×') ? ' ' + d.unit : '';
     let val = +camEdGet(d).toFixed(2) + unit;
     if (d.log) { val = '×' + camEdGet(d).toFixed(2); } else if (d.k === 'hk' && tiltAuto()) { val = 'to screen top'; }
+    if (d.k === 'zs') { val = '×' + camEdGet(d).toFixed(2) + ' at 300 km/h' + (CAMED.peek > 0 ? ' (shown now)' : ''); }
     lines.push(`${keys}  ${label}  ${val}`);
   }
   lines.push(`clear ahead ≈ ${Math.round(camEdAhead())} m · limit: ${camEdLimit()}`);
@@ -259,7 +264,7 @@ function camEdKey(code, fine) {
   if (code === 'Enter' || code === 'NumpadEnter') { UI.ownDialog('save'); return true; }
   if (code === 'KeyC') { // another camera: edit goes on with it, or ends at Top-down
     camCycle();
-    if (camTuned()) { CAMED.start = Object.assign({}, camValues(CAM.id)); UI.camEdShow(true); } else { camEdClose(); }
+    if (camMoves()) { CAMED.start = Object.assign({}, camValues(CAM.id)); UI.camEdShow(true); } else { camEdClose(); }
     return true;
   }
   if (camEdStep(code, 1, fine) === null) { return false; }
@@ -285,6 +290,7 @@ function camEdFrame(dt) {
     CAMED.held[code] += dt;
     if (CAMED.held[code] > CAMED.delay) { camEdStep(code, CAMED.rate * dt, fine); }
   }
+  if (CAMED.peek > 0) { CAMED.peek -= dt; if (CAMED.peek <= 0) { CAMED.peek = 0; CAM.init = false; } } // back to the real speed: snap the zoom
   UI.camEdShow(true);
   return true;
 }

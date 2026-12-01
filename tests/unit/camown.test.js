@@ -184,7 +184,7 @@ test('camEdStep: one key, one slider step; Shift a tenth; other keys do nothing'
   near(G.camEdStep('KeyW', 1), 1.25, 1e-9, 'W closer'); near(G.camEdStep('ArrowDown', 1), 1.3, 1e-9, 'down further');
   near(G.camEdStep('KeyR', 1), 41, 1e-9, 'R tilt more'); near(G.camEdStep('KeyA', 1), 19, 1e-9, 'A bike lower');
   near(G.camEdStep('KeyT', 1), 1.1, 1e-9, 'T zoom in x1.1'); near(G.camEdStep('KeyG', 1), 1, 1e-9); near(G.camEdStep('KeyX', 1), 2.35, 1e-9, 'X ground wider');
-  near(G.camEdStep('KeyS', 1, true), 1.305, 1e-9, 'Shift: a tenth'); assert.equal(G.camEdStep('KeyU', 1), null);
+  near(G.camEdStep('KeyS', 1, true), 1.305, 1e-9, 'Shift: a tenth'); assert.equal(G.camEdStep('KeyB', 1), null);
   for (let k = 0; k < 100; k++) { G.camEdStep('KeyR', 1); }
   assert.equal(G.CAM_VAL.behind.a, 70, 'never past the range');
 });
@@ -197,8 +197,8 @@ test('camEdStep: Chase keys move distance, height, side, look (Y/H) and view', (
 test('camEdLines: the camera name, each key pair with its value, and the other keys', () => {
   const { G } = play('behind', {}, true);
   let L = G.camEdLines(); assert.equal(L[0], 'CAMERA EDIT · Behind'); assert.equal(L[1], 'W S  camera distance  1.3'); assert.equal(L[2], 'R F  tilt  40 °');
-  assert.equal(L.length, 11); assert.equal(L[4], 'T G  zoom in, out  ×1.00'); assert.equal(L[6], 'Q E  ground depth  2.9'); assert.equal(L[7], 'I K  haze thinner, thicker  22 %'); assert.match(L[8], /^clear ahead ≈ \d+ m · limit: (screen top|ground depth|haze)$/); assert.match(L.at(-1), /Enter save as new/);
-  G.setCamMode('low'); L = G.camEdLines(); assert.equal(L[1], 'W S  closer, further  4.5 m'); assert.equal(L[3], 'A D  left, right  0 m'); assert.equal(L[4], 'T G  zoom in, out  ×1.00'); assert.equal(L[5], 'Y H  look down  6 °'); assert.equal(L.length, 12, 'Chase has Y/H');
+  assert.equal(L.length, 12); assert.equal(L[4], 'T G  zoom in, out  ×1.00'); assert.equal(L[6], 'Q E  ground depth  2.9'); assert.equal(L[7], 'I K  haze thinner, thicker  22 %'); assert.equal(L[8], 'U J  zoom out at speed less, more  ×1.40 at 300 km/h'); assert.match(L[9], /^clear ahead ≈ \d+ m · limit: (screen top|ground depth|haze)$/); assert.match(L.at(-1), /Enter save as new/);
+  G.setCamMode('low'); L = G.camEdLines(); assert.equal(L[1], 'W S  closer, further  4.5 m'); assert.equal(L[3], 'A D  left, right  0 m'); assert.equal(L[4], 'T G  zoom in, out  ×1.00'); assert.equal(L[5], 'Y H  look down  6 °'); assert.equal(L.length, 13, 'Chase has Y/H'); assert.equal(L[9], 'U J  zoom out at speed less, more  ×1.00 at 300 km/h');
 });
 test('camEdOpen, camEdClose: frozen with the menu hidden; back to riding or to the pause menu', () => {
   const { G, $, b } = play('behind');
@@ -227,7 +227,7 @@ test('camEdUndo: back to the values edit mode started with', () => {
 });
 test('camEdKey: edit keys used, others not; C goes on with the next camera and stops at Top-down', () => {
   const { G, $ } = play('behind'); G.camEdOpen();
-  assert.equal(G.camEdKey('KeyW'), true); assert.equal(G.CAMED.held.KeyW, 0); assert.equal(G.camEdKey('KeyU'), false);
+  assert.equal(G.camEdKey('KeyW'), true); assert.equal(G.CAMED.held.KeyW, 0); assert.equal(G.camEdKey('KeyB'), false);
   assert.equal(G.camEdKey('Backspace'), true); assert.equal(G.CAM_VAL.behind.p, 1.3);
   assert.equal(G.camEdKey('Enter'), true); assert.equal(G.UI.ownDlgOpen(), true); G.UI.ownDlgClose();
   G.camEdKey('KeyC'); assert.equal(G.CAM.id, 'close'); assert.equal(G.CAMED.on, true); assert.match($('camEd').textContent, /CLOSE/);
@@ -511,4 +511,69 @@ test('UI.camClip: on the clipboard where the browser allows it, and the box says
     Object.defineProperty(globalThis.navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('blocked')) }, configurable: true });
     G.UI.ownDialog('copy'); await Promise.resolve(); await Promise.resolve(); assert.equal($('ownMsg').textContent, 'Select the line and copy it.', 'blocked: select it');
   } finally { Object.defineProperty(globalThis.navigator, 'clipboard', { value: old, configurable: true }); }
+});
+
+// --- Zoom out at speed (GDD 11q-f) -------------------------------------------------------------------------------
+// the zoom (px/m) of the camera in use at kmh, snapped
+const ppmAt = (G, kmh) => { G.W.player.v = kmh / 3.6; G.CAM.init = false; G.updateCamera(1 / 60); return G.CAM.ppm; };
+test('speedZoom: 1 up to the start speed, s at 300 km/h, on in a straight line beyond', () => {
+  const { G } = load();
+  assert.equal(G.speedZoom(100 / 3.6, 2, 160), 1); assert.equal(G.speedZoom(160 / 3.6, 2, 160), 1);
+  near(G.speedZoom(300 / 3.6, 2, 160), 2, 1e-9); near(G.speedZoom(230 / 3.6, 3, 160), 2, 1e-9, 'half way: half'); near(G.speedZoom(370 / 3.6, 2, 160), 1.5 + 1, 1e-9, 'beyond');
+  near(G.speedZoom(300 / 3.6, 1, 0), 1, 1e-12, 'x1: never');
+});
+test('updateCamera: the default zoom out at speed keeps today\'s zoom within 3 % (Behind, CLOSE, Top-down at 1470 x 830)', () => {
+  const S = 1037.5, old = { behind: v => Math.min(20, S / (30 + v * 0.5)), close: v => Math.min(30, S / (12 + v * 0.3)), chase: v => Math.min(24, S / (34 + v * 0.95)) };
+  const { G } = play('behind', { width: 1470, height: 830 });
+  for (const m of ['behind', 'close', 'chase']) {
+    G.setCamMode(m);
+    for (const kmh of [0, 100, 160, 200, 250, 300]) { const p = ppmAt(G, kmh), o = old[m](kmh / 3.6); assert.ok(Math.abs(p / o - 1) < 0.03, `${m} ${kmh} km/h: ${p} vs ${o}`); }
+  }
+});
+test('updateCamera: Zoom out at speed x3 from 0 km/h shows a 3x shorter bike at 300 km/h; Zoom out from moves the start', () => {
+  const { G } = play('behind'); const d = k => G.CAM_SET.find(x => x.k === k);
+  G.camSet(d('zs'), 3, false); G.camSet(d('zFrom'), 0, false);
+  near(ppmAt(G, 0) / ppmAt(G, 300), 3, 1e-9); near(ppmAt(G, 0) / ppmAt(G, 150), 2, 1e-9);
+  G.camSet(d('zFrom'), 200, false); near(ppmAt(G, 0) / ppmAt(G, 200), 1, 1e-9); near(ppmAt(G, 0) / ppmAt(G, 300), 3, 1e-9);
+  assert.equal(G.camSet(d('zs'), 9, false), 4); assert.equal(G.camSet(d('zFrom'), 400, false), 250);
+});
+test('lowZoomFov, lowEye: Chase at x2 has the view of Zoom 0.5x at 300 km/h, unchanged below the start speed', () => {
+  const { G, b } = play('low', {}, true); G.LOW_VAL.zs = 2; G.LOW_VAL.zFrom = 100;
+  near(G.lowZoomFov(60, 300 / 3.6), 2 * Math.atan(Math.tan(Math.PI / 6) * 2) * 180 / Math.PI, 1e-9); near(G.lowZoomFov(60, 50 / 3.6), 60, 1e-9);
+  G.CAM.v = 300 / 3.6; G.CAM.w = 0; assert.ok(G.lowEye(b).fov > 80, 'wider at speed'); G.CAM.v = 0; near(G.lowEye(b).fov, 60, 1e-9);
+});
+test('camZsOld: a changed Zoom speed factor or Zoom base turns into the nearest Zoom out at speed, once, saved without zK', () => {
+  const { G } = load();
+  const s = { zK: 1, zBase: 30, zMax: 20 }; assert.equal(G.camZsOld(s, 'behind'), true);
+  near(s.zs, 20 / (1037.5 / (30 + 250 / 3)), 1e-9); near(s.zFrom, (1037.5 / 20 - 30) * 3.6, 1e-9);
+  assert.equal(G.camZsOld({ zK: 0.5, zBase: 30 }, 'behind'), false, 'the defaults: the new defaults');
+  assert.equal(G.camZsOld({ zs: 2, zK: 1 }, 'behind'), false, 'already new'); assert.equal(G.camZsOld({ a: 40 }, 'close'), false);
+  const g = load({ storage: { sgp_cam: { zK: 1.2 } } }); near(g.G.CAM_VAL.behind.zs, 20 / (1037.5 / (30 + 100)), 1e-9); // zK 1 was the default before 1.24.0: moved to the default
+  const saved = JSON.parse(g.env.ls.getItem('sgp_cam')); assert.equal(saved.zK, undefined); near(saved.zs, g.G.CAM_VAL.behind.zs, 1e-9);
+});
+test('topSet, topReset, UI.camIn: Top-down has its own panel (zoom out at speed, start speed, Zoom), saved; no Adjust, Save as new or Copy', () => {
+  const g = play('chase'); const { G, $ } = g; G.W.paused = true; G.UI.camIn(true);
+  assert.equal($('pauseCam').hidden, false); assert.equal($('camTitle').textContent, 'Camera tuning (Top-down)');
+  assert.ok($('camtop_zs')); assert.ok($('camtop_zoom')); assert.equal($('cam_a'), null, 'no tilted sliders');
+  for (const id of ['camAdjust', 'camSaveNew', 'camCopy', 'camRename', 'camDelete']) { assert.equal($(id).hidden, true, id); }
+  assert.equal($('camPaste').hidden, false);
+  const rg = $('camtop_zs'); rg.value = '1.5'; rg.fire('input'); assert.equal(G.TOP_VAL.zs, 1.5); assert.equal(g.ls('sgp_cam_top').zs, 1.5);
+  assert.equal(G.topSet(G.TOP_SET[1], 999, false), 250);
+  $('camReset').click(); assert.deepEqual({ ...G.TOP_VAL }, { zs: 2.6, zFrom: 35, zoom: 1 }); assert.equal(g.ls('sgp_cam_top').zFrom, 35);
+  G.topSet(G.TOP_SET[2], 2, true); assert.equal(load({ storage: { sgp_cam_top: { zoom: 2, zs: 'x' } } }).G.TOP_VAL.zoom, 2);
+  G.setCamMode('behind'); G.UI.camSync(); assert.equal($('camAdjust').hidden, false); assert.equal($('camSaveNew').hidden, false); assert.ok($('cam_zs'));
+});
+test('camZoomV, camEdStep, camEdFrame: U/J step Zoom out at speed and show the view as at 300 km/h for a second', () => {
+  const { G } = play('behind'); G.camEdOpen(); const p0 = ppmAt(G, 0);
+  assert.equal(G.camZoomV(10), 10); near(G.camEdStep('KeyJ', 1), 1.45, 1e-9); near(G.camEdStep('KeyU', 1, true), 1.445, 1e-9, 'Shift: a tenth');
+  assert.equal(G.CAMED.peek, 1); near(G.camZoomV(0), 300 / 3.6, 1e-9);
+  G.updateCamera(0.0001); near(G.CAM.ppm, p0 / 1.445, 1e-6, 'shows 300 km/h while frozen'); assert.match(G.camEdLines()[8], /×1\.45 at 300 km\/h \(shown now\)/);
+  G.camEdFrame(0.6); assert.ok(G.CAMED.peek > 0); G.camEdFrame(0.5); assert.equal(G.CAMED.peek, 0); assert.equal(G.CAM.init, false, 'snaps back');
+  G.updateCamera(0.0001); near(G.CAM.ppm, p0, 1e-6); assert.equal(G.camZoomV(10), 10);
+  G.camEdClose(); G.CAMED.peek = 1; assert.equal(G.camZoomV(10), 10, 'only while editing');
+});
+test('camCode, camParse: camera lines carry Zoom out at speed and its start speed; older lines take the defaults', () => {
+  const { G } = load(); G.CAM_VAL.behind.zs = 2.2; G.CAM_VAL.behind.zFrom = 90;
+  const c = G.camParse(G.camCode('behind')); assert.equal(c.values.zs, 2.2); assert.equal(c.values.zFrom, 90);
+  const o = G.camParse('SGPCAM1 {"name":"Old","base":"low","values":{"dist":4}}'); assert.equal(o.values.zs, 1); assert.equal(o.values.zFrom, 100);
 });

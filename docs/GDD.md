@@ -1428,7 +1428,7 @@ Asked by Petr (2026-11-23): "allow to export custom cameras, by copying camera s
 2. Added cameras can be tuned like Behind, with Reset back to the added values, rather than fixed? **Recommended: yes.**
 3. Added cameras after Chase and before your own cameras in the C order? **Recommended: yes.**
 
-**11q-f. Zoom out at speed, for each camera (proposed 2026-12-01, waiting for approval; version set at Release)**
+**11q-f. Zoom out at speed, for each camera (approved 2026-12-01, questions as recommended; version set at Release)**
 
 Asked by Petr (2026-12-01): "allow to adjust zooming out when speeding up for each camera".
 
@@ -1437,7 +1437,7 @@ Asked by Petr (2026-12-01): "allow to adjust zooming out when speeding up for ea
 | Camera | Zooms out from | View at 300 km/h vs slow | Can it be changed? |
 |---|---|---|---|
 | Behind | 158 km/h | 1.38× more | Zoom speed factor (zK), indirectly |
-| CLOSE | 305 km/h, barely | 1.07× | same |
+| CLOSE | 271 km/h, barely | 1.07× | same |
 | Chase | none (only Widen at speed above 200 km/h: 1 m back, 10° wider) | 1× | no |
 | Top-down | 35 km/h | 2.6× | no (no tuning panel) |
 
@@ -1445,11 +1445,16 @@ Asked by Petr (2026-12-01): "allow to adjust zooming out when speeding up for ea
 - **Zoom out at speed**: how many times more the camera shows at 300 km/h than when slow. ×1 = no zoom out, up to ×4. Shown as "×1.40 at 300 km/h".
 - **Zoom out from**: the speed where it starts, 0 to 250 km/h. Between that speed and 300 km/h the view widens smoothly (the zoom is divided by `1 + (s − 1) · u`, u from 0 at the start speed to 1 at 300 km/h, and a little beyond 1 above 300 km/h).
 - It works on top of **Zoom** (§11q-d) and **Widen at speed** (§11h), which stay as they are.
-- **Behind, CLOSE:** these two replace Zoom speed factor and Zoom base, so the zoom when slow is Zoom maximum (still cut down on a small screen, as Zoom base does now). The defaults match today: Behind ×1.40 from 160 km/h, CLOSE ×1.05 from 250 km/h. A saved Zoom speed factor that differs from the default is turned into the nearest Zoom out at speed once, at loading.
+- **Behind, CLOSE:** these two replace Zoom speed factor and Zoom base, so the zoom when slow is Zoom maximum (still cut down on a small screen, as Zoom base does now). The defaults match today: Behind ×1.40 from 160 km/h, CLOSE ×1.07 from 250 km/h (×1.05 in the proposal; ×1.07 keeps 320 km/h within 2 % of today). A saved Zoom speed factor that differs from the default is turned into the nearest Zoom out at speed once, at loading.
 - **Chase:** zooms out by widening the view, like Zoom below 1× (up to the 150° limit). Default ×1 (as now).
 - **Top-down:** gets a small tuning panel in the pause menu with just these two sliders and Zoom. Defaults as today: ×2.6 from 35 km/h. Not in Camera edit (nothing to see moving while frozen).
 - **Camera edit:** **U / J** = zoom out at speed less / more (×0.05 a step, Shift ×0.005). The edit panel shows it, and while frozen it shows the view "as at 300 km/h" for a second after each press, so the change can be seen. Zoom out from stays on its slider.
 - Own cameras, added cameras and Copy camera (§11q-e) carry both settings. Older camera lines take the base's defaults.
+
+*Found while building.*
+- The zoom when slow still fits small screens as Zoom base did (Behind the screen over 30 m, CLOSE over 12 m), now fixed per camera. The old zoom out depended on the screen size (on a phone Behind showed 2.4× more at 300 km/h); now it is the same ratio on every screen, so phones zoom out less than before.
+- The zoom is today's within 3 % at 0–300 km/h at 1470 × 830 for Behind, CLOSE and Top-down (unit test); at 320 km/h Behind 13.7 px/m (was 13.9), CLOSE 27.3 (was 26.8).
+- In Behind the tilted perspective takes a little off the ratio on screen: ×3 makes the bike 2.86× shorter at 300 km/h, the default ×1.40 1.33× (`tests/speed_zoom.test.js`).
 
 *Implementation sketch.* `speedZoom(v, s, from)` gives the divisor. `CAM_SET` replaces `zBase`, `zK` with `zs` (×1–4, step 0.05) and `zFrom` (km/h, step 5); `updateCamera` uses `zoom · min(zMax, S/30) / speedZoom(...)` for tilted cameras and `24-or-screen-fit / speedZoom(...)` for Top-down. `LOW_SET` gets the same two; `lowEye` passes `Zoom / speedZoom` to `lowZoomFov`. Top-down values in `sgp_cam_top`. `CAMED_KEYS` U/J; `camEdLines` shows the setting; the 300 km/h preview reuses `CAM.v`.
 

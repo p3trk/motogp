@@ -22,7 +22,7 @@ const all = () => true, none = () => false;
 
 // --- camera tuning (GDD 11a) -----------------------------------------------
 test('camGet: TILT value in display units', () => {
-  const { G } = load(); assert.equal(G.camGet(def(G, 'a')), 40); assert.equal(G.camGet(def(G, 'bike')), 20); assert.equal(G.camGet(def(G, 'zK')), 0.5);
+  const { G } = load(); assert.equal(G.camGet(def(G, 'a')), 40); assert.equal(G.camGet(def(G, 'bike')), 20); assert.equal(G.camGet(def(G, 'zs')), 1.4);
 });
 test('camSet: clamps, applies, keeps blur speeds 10 km/h apart, saves on request', () => {
   const { G, env } = load();
@@ -46,8 +46,8 @@ test('camReset: defaults for the camera in use only', () => {
 });
 test('camera storage on load: saved values kept, old defaults moved, the 1.13 Close profile dropped', () => {
   const a = load({ storage: { sgp_cam: { zMax: 25, zK: 1, hk: 2.6 }, sgp_cam_close: { zK: 0.4, a: 60 } } }).G;
-  assert.equal(a.CAM_VAL.behind.zMax, 25); assert.equal(a.CAM_VAL.behind.zK, 0.5); assert.equal(a.CAM_VAL.behind.hk, 2.9);
-  assert.equal(a.CAM_VAL.close.zK, 0.3); assert.equal(a.CAM_VAL.close.a, 60);
+  assert.equal(a.CAM_VAL.behind.zMax, 25); assert.equal(a.CAM_VAL.behind.zs, 1.4, 'the old default zK: the new default'); assert.equal(a.CAM_VAL.behind.hk, 2.9);
+  assert.equal(a.CAM_VAL.close.zs, 1.07); assert.equal(a.CAM_VAL.close.zK, undefined); assert.equal(a.CAM_VAL.close.a, 60);
   const old = { profile: 'close', a: 55, p: 1.8, bike: 8, zMax: 30, zBase: 12, zK: 0.4, wk: 3.5, hk: 6, nearQ: 1.5, farQ: 0.7, fade: 30, minLen: 40 };
   const b = load({ storage: { sgp_cam: old } }); assert.equal(b.G.CAM_VAL.behind.a, 40, 'Behind starts from its defaults');
   assert.equal(JSON.parse(b.env.ls.getItem('sgp_cam')).profile, undefined, 'profile field no longer written');

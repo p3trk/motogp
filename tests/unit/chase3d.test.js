@@ -39,9 +39,9 @@ test('setCamMode: Chase falls back to Behind where it cannot be used; it is not 
   stubRenderer(G); G.setCamMode('low'); assert.equal(G.CAM.mode, 'low'); assert.equal(G.camTilted(), false);
   assert.deepEqual(G.CAM_ORDER, ['behind', 'close', 'low', 'chase']); assert.equal(G.CAM_NAME.low, 'Chase');
 });
-test('camTuned: Behind, CLOSE and Chase have a tuning panel, Top-down not', () => {
+test('camTuned, camMoves: every camera has a tuning panel (Top-down since GDD 11q-f); Camera edit moves all but Top-down', () => {
   const { G } = load(); stubRenderer(G);
-  for (const [m, on] of [['behind', true], ['close', true], ['low', true], ['chase', false]]) { G.setCamMode(m); assert.equal(G.camTuned(), on, m); }
+  for (const [m, on] of [['behind', true], ['close', true], ['low', true], ['chase', false]]) { G.setCamMode(m); assert.equal(G.camTuned(), true, m); assert.equal(G.camMoves(), on, m); }
 });
 test('lowSet: clamped, kept and saved in the browser', () => {
   const { G, env } = load();
@@ -52,7 +52,7 @@ test('lowSet: clamped, kept and saved in the browser', () => {
 test('lowReset: back to the defaults, saved', () => {
   const { G, env } = load(); G.lowSet(G.LOW_SET[0], 7, true); G.lowReset();
   assert.deepEqual({ ...G.LOW_VAL }, { ...G.LOW_DEF }); assert.equal(JSON.parse(env.ls.getItem('sgp_cam_low')).dist, G.LOW_DEF.dist);
-  assert.deepEqual({ ...G.LOW_DEF }, { dist: 4.5, height: 1.6, down: 6, fov: 60, lag: 0.25, wd: 100, side: 0, range: 600, haze: 40, zoom: 1 }, 'Petr: as recommended; Side offset 0 (GDD 11q); 600 m, haze from 40 % (GDD 11q-b); Zoom 1x (GDD 11q-d)');
+  assert.deepEqual({ ...G.LOW_DEF }, { dist: 4.5, height: 1.6, down: 6, fov: 60, lag: 0.25, wd: 100, side: 0, range: 600, haze: 40, zoom: 1, zs: 1, zFrom: 100 }, 'Petr: as recommended; Side offset 0 (GDD 11q); 600 m, haze from 40 % (GDD 11q-b); Zoom 1x (GDD 11q-d); no zoom out at speed (GDD 11q-f)');
 });
 test('lowMap: the game\'s y turned round, height up', () => {
   const { G } = load(); assert.deepEqual(G.lowMap(3, 4, 5), [3, -4, 5]);
@@ -204,7 +204,7 @@ test('drawWorld: Chase draws its 3D view and no tilted ground layers', () => {
 test('UI.camRows: the tilted camera\'s sliders or Chase\'s; Chase\'s set its values', () => {
   const { G, env } = chase(); const $ = id => env.doc.getElementById(id); G.W.paused = true;
   G.UI.camIn(true); assert.equal($('camTitle').textContent, 'Camera tuning (Chase)');
-  assert.equal(G.UI.camRows(true).length, G.LOW_SET.length); assert.equal(G.UI.camRows(false).length, G.CAM_SET.length);
+  assert.equal(G.UI.camRows('low').length, G.LOW_SET.length); assert.equal(G.UI.camRows('top').length, 3); assert.equal(G.UI.camRows('tilt').length, G.CAM_SET.length);
   const rg = $('camlow_height'); rg.value = '2.2'; rg.fire('input'); assert.equal(G.LOW_VAL.height, 2.2);
   $('pauseCam').querySelectorAll('button').at(-1).click(); assert.equal(G.LOW_VAL.height, 1.6, 'Reset to defaults');
   G.setCamMode('close'); G.UI.camIn(true); assert.equal($('camTitle').textContent, 'Camera tuning (CLOSE)'); assert.equal($('camlow_height'), null);

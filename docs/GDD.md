@@ -1465,6 +1465,42 @@ Asked by Petr (2026-12-01): "allow to adjust zooming out when speeding up for ea
 2. Top-down gets a small tuning panel (zoom out at speed, start speed, Zoom)? **Recommended: yes**, it is the only way to adjust it there.
 3. Chase zooms out by widening the view (not by moving back)? **Recommended: yes**; moving back is already Widen at speed.
 
+## 11r. The bike sits on the road: its own shadow and tyre contact (proposed, version set at Release)
+
+Asked by Petr (2026-12-02): "it looks like it's floating on track". Petr suggested spinning wheels with a pattern; the assessment found that the shadow and the tyre contact matter more, and Petr chose this first (wheels that read as wheels may follow later as their own section).
+
+*Why spinning wheels come later.* The player's bike is about 40 × 80 px at 2000 px wide in Behind, so a wheel is about 10 px; Behind, CLOSE and Chase look at the tyre from behind, where a turning tyre looks the same as a still one; and at 300 km/h the wheel turns about 45 times a second against 60 frames, so a sharp pattern would seem to stand or run backwards. Only the front wheel is its own mesh (`wheel`); the rear one is part of `dark`.
+
+*Today* (3D bikes, Bike graphics not Classic):
+- **Behind, CLOSE (tilted cameras):** the 2D drawing's shadow lies under the 3D bike (`drawBikeShadow`): a soft oval 2.4 × 0.9 m at 0.7 × a 55 % centre, so about 38 % black at its middle, fading out; moved 0.25 m / 0.35 m towards +x, +y and to the inside by 0.55 m × sin(lean). On the dark asphalt it can hardly be seen. The two darker tyre patches (35 % black, 0.56 × 0.2 m) lie under the 3D bike and are mostly hidden by it. It is drawn in the 2D world layer, so the road warp and the speed blur move it, but not the bike.
+- **Chase:** one soft oval 2.2 × 0.9 m, centred under the bike along its heading (`lowShadows`). It does not move with the lean: at 50° the bike and rider hang 0.5 m inside while the shadow stays on the centre line. No tyre patches.
+- The scenery's shadows (§11o phase 5) fall away from one sun fixed in the world (north-west, 40° high, 1.19 × the height). The bike's oval does not follow its shape or that sun.
+
+*Proposal* (3D bikes in Behind, CLOSE, own and added cameras, and Chase):
+1. **The bike's own shadow.** The bike's meshes are drawn a second time, flattened onto the road along the sun (the same direction and 1.19 × height as the scenery, `sunShadowDir`; heights as drawn, so the 1.35 × drawing scale and the camera boost make the shadow as long as the bike drawn).
+   - It is the bike's real outline: it leans with the bike, pitches with the suspension, turns with the front wheel, and carries the rider (only the player's bike has one, §11l, so the other bikes' shadows are bike only).
+   - Points on the road stay where they are, so the shadow always starts at the tyres and the bike stands on it.
+   - Colour: black at 30 % (the scenery's shadows are about 28 %), each pixel darkened once, so the overlapping parts of the model do not make darker patches. Hard-edged, as the scenery's shadows at this size.
+   - The sun is fixed in the world, so the shadow swings round the bike as the track turns, as the stands' and trees' shadows do.
+   - Drawn on the bikes' 3D canvas just before the bikes, so it moves exactly with the bike (no speed blur or road warp offset).
+2. **Tyre contact.** Under each tyre a small soft dark spot: 0.30 m long, 0.16 m wide (wider than the 0.11 m tyre, so it shows on both sides), 60 % black at the middle, fading out. It stays at the contact point while the bike leans (the bike rolls about that line, §11l-b). Under braking the front spot grows by up to 30 %, under acceleration the rear one (as the 2D patches, §11j).
+3. **A faint soft patch under the bike** stays, as ambient darkening of the road (light from the whole sky): the current oval, made smaller (1.8 × 0.6 m), 15 % black, centred between the tyres, moving to the inside with the lean like the bike's centre of mass. It keeps the shadow side of the bike from looking cut out.
+4. **What goes:** for bikes drawn in 3D, the 2D shadow and tyre patches (`drawBikeShadow`) and Chase's oval (`lowShadows`) are replaced by 1–3.
+5. **Unchanged:** Classic bike graphics, Top-down, crashed and retired bikes (2D, with today's 2D shadow), ghosts, and the bikes' own light (§11o question 1: the bikes keep their light from the viewer's side; only the shadow follows the world sun).
+6. **Far bikes:** bikes further than 60 m from the camera keep only 2 and 3, to keep the frame cost down; at that distance the shadow is a few pixels.
+
+*Performance limit.* The shadow draws the bike's meshes once more (fewer: the screen, visor, trim, stripes and tail light are inside the outline and left out). Target: at most 5 % frame time in Behind and in Chase on a full race grid at Club (headless Chromium, against `dev`), and the speed blur check holds.
+
+*Implementation sketch.* `gl3DShadowFrame(b, map, VS)`: the bike's axes after lean and pitch (as `gl3DBikeFrame`) in game metres, each axis's height moved onto the road along `sunShadowDir` (x += z · dx, y += z · dy, z = 0), then through `map` like `gl3DBikeFrame`; the front wheel's shadow uses `gl3DWheelFrame` on it. One shadow mesh per role per bike, sharing the geometry, `MeshBasicMaterial` black, opacity 0.3, drawn first (`renderOrder`). "Each pixel once" without a stencil buffer (the renderer is created without one, and r187 does not expose the stencil constants in our bundle): the flattened meshes all lie on the road at the same depth, with depth test "less" and depth write on, so only the first fragment per pixel draws; the bikes drawn after them stand in front. `gl3DContactSpots(b)` places two small textured planes at the tyre contact points (front x ≈ +0.70 m, rear ≈ −0.72 m, moved by `fork` and `squat`) and the soft patch. `drawBikeShadow` returns early when `gl3DOn(b)`; `lowShadows` is removed.
+
+*Tests (§13b).* Unit tests: `gl3DShadowFrame` puts every point on the road (height 0), leaves points on the road where they are, moves a point 1 m high by 1.19 × the drawn scale away from the sun; at lean the rider's shadow moves to the inside; pitch and steer move the shadow like the bike; `gl3DContactSpots` puts the spots under the axles and grows them with `fork` and `squat`; `drawBikeShadow` draws nothing for a 3D bike and as today for a Classic one. Browser test (`tests/bike_shadow.test.js`): in Chase and Behind the road next to the bike on the shadow side is darker than the road on the other side; at 45° lean the dark area's centre moves to the inside; frame cost limit above. Before/after screenshots in `shots/bike-grounding/` (standing, at 250 km/h, at full lean in Chase and Behind), checked by Petr in the browser.
+
+*Questions*
+1. Shadow along the world sun (it swings round the bike as the track turns, agreeing with the stands and trees), rather than always straight under the bike? **Recommended: yes**; a shadow that agrees with the scenery is what makes the bike belong there.
+2. Hard-edged shadow (one extra draw), rather than soft edges (needs shadow maps or blur, several times the cost)? **Recommended: hard**; at 40–80 px the edge reads as soft anyway, and the soft patch (3) softens it.
+3. Keep the faint soft patch (3) under the bike as well? **Recommended: yes**; without it the side of the bike away from the sun looks cut out on the road.
+4. Other riders' bikes get the full shadow too (within 60 m), not only the player's? **Recommended: yes**; bikes running close ahead are where floating shows most after your own.
+
 ## 12. Track and graphics
 
 - Centreline from the TUMFTM racetrack-database (LGPL-3.0), resampled every ~2 m (5 888 m, 2 944 points); start line at the real finish line.

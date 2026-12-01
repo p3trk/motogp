@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.30.0 (2026-12-02)
+- Zoom out at speed for each camera (GDD 11q-f): two settings in every camera's tuning panel, Zoom out at speed (how many times more the camera shows at 300 km/h, x1 to x4) and Zoom out from (the speed where it starts, 0 to 250 km/h).
+- Behind and CLOSE: they replace Zoom base and Zoom speed factor; the defaults keep the zoom within 3 % of before (Behind x1.40 from 160 km/h, CLOSE x1.07 from 250 km/h). Saved own values are converted once. The zoom out is now the same ratio on every screen, so phones zoom out less at speed than before.
+- Chase: the view widens with speed (default x1, no change). Top-down: a small tuning panel with these two settings and Zoom (defaults as before, x2.6 from 35 km/h).
+- Camera edit: U / J set less / more zoom out at speed, showing the view as at 300 km/h for a second.
+- Tests: new browser test speed_zoom; camera_tuning and speed_feel updated for the new settings.
+
 ## v1.29.0 (2026-12-01)
 - Camera edit (GDD 11q): press V (or Adjust camera in the pause menu) to move the camera with the keys while the game is frozen; Space plays on autopilot to judge it at speed, Esc leaves. W/S distance, R/F tilt or height, A/D bike height or side offset, T/G zoom, Z/X ground width or field of view, Q/E view distance, I/K haze; Shift for fine steps.
 - Own cameras (GDD 11q): save the camera in use under a name (up to 6), pick them with C, on the start screen and in the replay; rename, delete, reset to saved.

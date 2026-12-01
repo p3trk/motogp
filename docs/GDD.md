@@ -1,6 +1,6 @@
 # Silverstone GP — Game Design Document
 
-**Version:** 1.29.0 · **Last updated:** 2026-12-01 · **Owner:** Petr
+**Version:** 1.30.0 · **Last updated:** 2026-12-02 · **Owner:** Petr
 
 This document is the source of truth for how the game should work. Every
 change starts here: update the GDD on a feature branch first, then change the

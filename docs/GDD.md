@@ -1797,7 +1797,7 @@ Asked by Petr (2026-12-02): "Use video 'Screen Recording 2026-12-02 at 11.42.07'
 3. Tuck on the straights now (the video shows it clearly), changing your answer to §11u question 4? **Recommended: yes**, with the Tuck slider to switch it off.
 4. Leave out the head turns (looking down and aside)? **Recommended: leave out.**
 
-## 11v. Compact top HUD: lap time and the gap to the rider ahead (approved 2026-12-02, questions as recommended; built on `feature/compact-hud`, waiting for Petr before merging; version set at Release)
+## 11v. Compact top HUD: lap time and the gap to the rider ahead (approved 2026-12-02, questions as recommended; merged into dev 2026-12-02; version set at Release)
 
 Asked by Petr (2026-12-02): "redesign top HUD showing times... in rider mode when braking it blocks sight - please make them as compact as possible showing only lap time and indicator of how much you're losing to reach next opponent in front of you - time and meters".
 

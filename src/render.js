@@ -977,7 +977,7 @@ function getTile(L, tx, ty, allowRender) {
   t.used = tileFrame; return t.c;
 }
 // --- frame-time overlay (GDD 11n): P toggles it; times each part of the frame, averaged over PERF_N frames
-const PERF = { on: false, cur: {}, sum: {}, n: 0, last: 0, show: null, gl3d: 0, no3d: false, noWalls: false }; // no3d, noWalls: test switches (GDD 11n, 11o)
+const PERF = { on: false, cur: {}, sum: {}, n: 0, last: 0, show: null, gl3d: 0, no3d: false, noWalls: false, noShade: false }; // no3d, noWalls, noShade: test switches (GDD 11n, 11o, 11r)
 const PERF_N = 30;
 const PERF_PARTS = [['sim', 'physics'], ['camera', 'camera'], ['world', '2D world'], ['project', 'projection + blur'],
   ['lowg', '3D ground (tiles)'], ['walls', '3D scenery (CPU)'], ['gl3d', '3D bikes (CPU)'], ['hud', 'HUD']];
@@ -1351,6 +1351,7 @@ function drawTrees(vis) {
   }
 }
 function drawBikeShadow(b, vis) {
+  if (gl3DOn(b)) { return; } // a 3D bike draws its own shadow (GDD 11r)
   const VS = PHYS.VS * CAM.boost;
   if (b.crashed && b.crash) { for (const o of [b.crash.bk, b.crash.rd]) { if (!vis(o.x, o.y, 4)) { continue; } ctx.save(); stretchAt(o.x, o.y); ctx.translate(o.x + 0.35, o.y + 0.45); ctx.rotate(o.rot); ctx.globalAlpha = 0.6; ctx.drawImage(TEX.shadow, -1.2 * VS, -0.55 * VS, 2.4 * VS, 1.1 * VS); ctx.restore(); } ctx.globalAlpha = 1; return; }
   if (b.dnf || !vis(b.x, b.y, 4)) return;

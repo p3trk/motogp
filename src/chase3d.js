@@ -5,7 +5,7 @@
 // come from the Onboard branch (GDD 11p, not used; Petr 2026-11-20: "feel free to use the code"). Frame: X = game x,
 // Y = -game y, Z = up: right-handed, so the three.js perspective camera draws the world the right way round (the game's
 // y runs down the top-down screen). Inside the code the camera is 'low': 'chase' is the Top-down camera's id.
-const LOW = { ready: false, scene: null, cam: null, fog: null, base: null, pool: [], tex: new Map(), shadows: [], shadowTex: null, eye: null, yaw: 0, yawL: null, at: null, hz: [0, 0], tiles: 0, aniso: 1, near: { m: 20, map: new Map(), cap: 64 }, far: [{ m: 320, map: new Map(), cap: 60 }, { m: 640, map: new Map(), cap: 30 }], on3d: null, keep: null };
+const LOW = { ready: false, scene: null, cam: null, fog: null, base: null, pool: [], tex: new Map(), eye: null, yaw: 0, yawL: null, at: null, hz: [0, 0], tiles: 0, aniso: 1, near: { m: 20, map: new Map(), cap: 64 }, far: [{ m: 320, map: new Map(), cap: 60 }, { m: 640, map: new Map(), cap: 30 }], on3d: null, keep: null };
 // fixed settings (the draw distance and the haze are the View distance and Haze start sliders, GDD 11q-b): scenery: the
 // 3D scenery is drawn out to this distance at most (GDD 11q-c); split: tiles nearer than these distances (m) are drawn
 // as four finer tiles (640 -> 320 -> 160 -> 80 -> 40 -> 20 m); near: the camera's near plane
@@ -185,27 +185,6 @@ function lowQuad(n, t) {
   }
   return LOW.pool[n];
 }
-// the soft dark patch under a bike (the tilted cameras draw a 2D shadow under each bike), drawn once
-function lowShadowTexture() {
-  if (LOW.shadowTex) { return LOW.shadowTex; }
-  const c = mkCanvas(64, 64), g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  gr.addColorStop(0, 'rgba(0,0,0,0.45)'); gr.addColorStop(0.6, 'rgba(0,0,0,0.25)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
-  LOW.shadowTex = new THREE.CanvasTexture(c);
-  return LOW.shadowTex;
-}
-// the shadow patches under the bikes in list: 2.2 m long, 0.9 m wide, along each bike's heading, over the tiles
-function lowShadows(list) {
-  while (LOW.shadows.length < list.length) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: lowShadowTexture(), transparent: true, depthTest: false, depthWrite: false }));
-    m.frustumCulled = false; m.renderOrder = 2; LOW.scene.add(m); LOW.shadows.push(m);
-  }
-  LOW.shadows.forEach((m, i) => {
-    const b = list[i]; m.visible = !!b; if (!b) { return; }
-    m.position.set(b.x, -b.y, 0); m.rotation.set(0, 0, -b.h); m.scale.set(2.2, 0.9, 1);
-  });
-  return list.length;
-}
 // the haze from Haze start (% of the View distance) to the View distance (GDD 11q-b); returns the fog
 function lowHaze() { LOW.fog.near = LOW_VAL.range * LOW_VAL.haze / 100; LOW.fog.far = LOW_VAL.range; return LOW.fog; }
 // the ground scene: a grass plane under everything and the haze (fog), built once
@@ -301,7 +280,7 @@ function lowScenery(r, ex, ey) {
   WALLS3D.drawn = n;
   return n;
 }
-// draws the Chase view: the sky on the game canvas, then the ground with the bikes' shadows, the scenery and the bikes
+// draws the Chase view: the sky on the game canvas, then the ground, the scenery and the bikes with their shadows
 // in list on the 3D canvas, the camera shaken like the tilted cameras' ground (HUD.shake, speedVib). The tiles leave out
 // the flat walls, which are drawn in 3D.
 function lowDraw(list) {
@@ -312,10 +291,10 @@ function lowDraw(list) {
   const A = speedVib(); if (A > 0) { sx += (Math.random() - 0.5) * 2 * A; sy += (Math.random() - 0.5) * 2 * A; }
   const cam = lowCamera(b, sx * 0.004, sy * 0.004); // px of the tilted cameras' shake as a few millimetres
   let t = performance.now();
-  for (const k of list) { gl3DPlaceBike(k, lowMap, 1); }
+  gl3DShadeBegin(); for (const k of list) { gl3DPlaceBike(k, lowMap, 1, gl3DShadeNear(k, LOW.eye[0], -LOW.eye[1])); } gl3DShadeEnd(); // the bikes with their shadows (GDD 11r)
   const r = GL3D.renderer; r.clear();
   lowSky(mainCtx);
-  LOW.tiles = lowGround(LOW.eye[0], -LOW.eye[1], cam.fov); lowShadows(list);
+  LOW.tiles = lowGround(LOW.eye[0], -LOW.eye[1], cam.fov);
   r.render(LOW.scene, cam);
   perfAdd('lowg', t); t = performance.now();
   lowLights(cam);

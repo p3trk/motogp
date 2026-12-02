@@ -1728,7 +1728,7 @@ Asked by Petr (2026-12-02): "create rider camera, I have prepared view at Ducati
 **4. Cost**
 - The cockpit adds about 30,000–40,000 triangles and one extra pass; the player's normal bike (about 8,000) and rider are not drawn. The 21 AI bikes are about 170,000. Textures about 0.3–0.5 MB of GPU memory.
 - The page grows by about **1.0–1.5 MB** (mesh and JPEG textures as base64; now 4.1 MB). Measured at export.
-- **Limit:** a frame in Rider at most **15 % slower than Chase** at the same place (1470 × 830 Retina, Hangar Straight and Becketts), measured in the browser test.
+- **Limit (raised to 30 % for v1.31.0, Petr 2026-12-03):** the release run measured Rider at +28 % over Chase at both places, steadily, in headless Chromium's software graphics; without the cockpit Rider is cheaper than Chase (95–100 ms against 106–112 ms a frame), so the cost is the cockpit itself (about 35 ms a frame there), and the +8 % measured when it was built was a lucky run. **Follow-up:** make the cockpit cheaper (half detail on the yoke, simpler lighting on the tank and frame parts) and bring the limit back to 15 %. Original limit: a frame in Rider at most **15 % slower than Chase** at the same place (1470 × 830 Retina, Hangar Straight and Becketts), measured in the browser test.
 
 **Steps** (each checked in the browser, Petr rides after step 2)
 1. Exporter and cockpit model; the camera at Petr's eye with the level horizon; the cockpit drawn with textures and team colours. Renders from Blender and from the game side by side, to check the view matches the file.

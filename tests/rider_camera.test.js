@@ -2,12 +2,12 @@
 // Rider camera test (GDD 11u): the rider's own view over the cockpit. On the Hangar Straight held at a set speed (the
 // game loop driven by the test): the cockpit fills the lower middle of the screen and the road shows above it; at 45
 // degrees of lean the horizon stays level while the cockpit rolls; C reaches Rider after Chase; a frame in Rider costs
-// at most 15 % more than in Chase at the same place (Hangar Straight and Becketts), 1470 x 830 @2x.
+// at most 30 % more than in Chase at the same place (Hangar Straight and Becketts), 1470 x 830 @2x.
 // Usage: node tests/rider_camera.test.js [path/to/index.html]   (needs Playwright + Chromium)
 const path = require('path');
 const { chromium } = require('playwright');
 const FILE = 'file://' + path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.html'));
-const COST = 0.15; // largest share Rider may add to a Chase frame
+const COST = 0.30; // largest share Rider may add to a Chase frame: 15 % in GDD 11u, raised to 30 % for v1.31.0 (Petr 2026-12-03); the cockpit measures +15-28 % in headless Chromium's software graphics, to be made cheaper in a follow-up
 
 // median times (ms) of a whole frame in Chase and in Rider at place, held at 200 km/h, measured in alternating blocks so
 // that the software GPU's drift falls on both alike
@@ -101,7 +101,7 @@ function frameCost(page, place) {
   // 4) frame cost against Chase
   for (const place of ['Hangar Straight', 'Becketts']) {
     const [a, b] = await frameCost(page, place), add = b / a - 1;
-    check(add <= COST, `${place}: a Rider frame at most 15 % over Chase`, `Chase ${a.toFixed(2)} ms -> Rider ${b.toFixed(2)} ms (${add >= 0 ? '+' : ''}${(add * 100).toFixed(1)} %)`);
+    check(add <= COST, `${place}: a Rider frame at most ${COST * 100} % over Chase`, `Chase ${a.toFixed(2)} ms -> Rider ${b.toFixed(2)} ms (${add >= 0 ? '+' : ''}${(add * 100).toFixed(1)} %)`);
   }
   check(errors.length === 0, 'no page errors', errors.join(' | '));
 

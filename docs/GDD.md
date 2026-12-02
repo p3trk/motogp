@@ -209,7 +209,7 @@ Asked by Petr (2026-11-20), riding the Onboard camera (§11p): "When acceleratin
 3. Old saved laps and ghosts: keep them as they are? **Yes**; a note in the CHANGELOG at release.
 4. The lap is 3.9 s slower (ideal 2:12.0). Keep the shape, or soften it (for example the fall starting at 30° instead of 25°, or the floor at 0.3 g instead of 0.2 g)? **Keep it** (Petr rode it, 2026-11-20: "5b is okay").
 
-## 5c. Set-lean steering: A/D change the lean, Space stands the bike up (approved 2026-12-02, questions as recommended; built on `feature/set-lean`, waiting for Petr to ride it before merging; version set at Release)
+## 5c. Set-lean steering: A/D change the lean, Space stands the bike up (approved 2026-12-02, questions as recommended; built, ridden by Petr and merged into dev 2026-12-02; version set at Release)
 
 Asked by Petr (2026-12-02), after lean hold and roll inertia were tried and reverted ("really hard to control bike at all"): "define key to reset lean into upright position... steering control will move increase/decrease lean".
 
@@ -247,7 +247,7 @@ Asked by Petr (2026-12-02), after lean hold and roll inertia were tried and reve
 3. No automatic stand-up at all (only Space, the other key, or stopping)? **Recommended: yes**, so the bike does only what you ask.
 4. Keep today's steering as the option **Hold**, default Set lean on this branch? **Recommended: yes.**
 
-**5c-b. Smoother lean changes when tapping (approved 2026-12-02, as recommended; built on `feature/set-lean`, waiting for Petr to ride it)**
+**5c-b. Smoother lean changes when tapping (approved 2026-12-02, as recommended; built, merged into dev 2026-12-02)**
 
 Petr, riding Set lean: "motion of leaning should be more smoothing when tapping".
 

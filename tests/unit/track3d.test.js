@@ -71,30 +71,6 @@ test('ground3DInit: five ground quads drawn in order, the two fades see-through,
   assert.ok(qs.every(q => !q.material.depthWrite), 'the bikes are drawn over the ground');
   G.ground3DInit(); assert.equal(G.GROUND.scene, scene); assert.equal(G.GROUND.quads.length, 5);
 });
-test('glslType: float, vec2 or sampler2D from the uniform value', () => {
-  const { G } = load();
-  assert.deepEqual([G.glslType(1), G.glslType([0, 0]), G.glslType(null)], ['float', 'vec2', 'sampler2D']);
-});
-test('ground3DPass: a full-screen quad with the uniforms declared in its shader', () => {
-  const { G } = load();
-  const { mesh, scene } = G.ground3DPass({ src: { value: null }, s: { value: 0 }, hz: { value: [0, 0] } }, 'gl_FragColor = vec4(s);', true);
-  assert.ok(scene.children.includes(mesh)); assert.equal(mesh.frustumCulled, false); assert.equal(mesh.material.transparent, true);
-  const f = mesh.material.fragmentShader;
-  assert.ok(f.includes('uniform sampler2D src;') && f.includes('uniform float s;') && f.includes('uniform vec2 hz;'), f);
-});
-test('ground3DBlurMesh: a zoom pass in 8 steps (into an image) and a show pass laid over the screen', () => {
-  const { G } = load();
-  const { zoom, show } = G.ground3DBlurMesh();
-  assert.deepEqual(Object.keys(zoom.mesh.material.uniforms).sort(), ['hz', 'k', 'mask', 'src']);
-  assert.ok(zoom.mesh.material.fragmentShader.includes('i < 8'), '8 steps of zoom'); assert.equal(zoom.mesh.material.transparent, false);
-  assert.deepEqual(Object.keys(show.mesh.material.uniforms).sort(), ['s', 'src']); assert.equal(show.mesh.material.transparent, true);
-});
-test('ground3DTarget: kept while the size is the same, made again when it changes', () => {
-  const { G } = load();
-  const a = G.ground3DTarget(null, 100, 50); assert.equal(a.width, 100);
-  assert.equal(G.ground3DTarget(a, 100, 50), a);
-  const b = G.ground3DTarget(a, 120, 50); assert.notEqual(b, a); assert.equal(b.width, 120);
-});
 test('ground3DPlace: near band at the bottom, far band above, cross-faded where they overlap (as projectTilted)', () => {
   const { G } = tilted();
   G.ground3DInit(); G.ground3DPlace();
@@ -106,29 +82,9 @@ test('ground3DPlace: near band at the bottom, far band above, cross-faded where 
   near(yOf(qFade)[1], rowOf(G.RH - nearL.h + far.hB), 0.01, 'fade ends hB into the near band');
   assert.equal(qN.material.map.image, nearL.c); assert.equal(qFar.material.map.image, far.c); assert.equal(qFade.material.map, qFar.material.map);
 });
-test('ground3DMask: the road and the bikes in white on a clear 1/4 canvas, as a texture', () => {
+test('ground3DRender: the ground is drawn, then the walls (GDD 11o phase 2); no blur pass any more (GDD 11s)', () => {
   const { G } = tilted();
-  const t = G.ground3DMask(0.25, 256, 200);
-  assert.equal(G.GROUND.mask.width, 256); assert.equal(t.image, G.GROUND.mask);
-  const calls = G.GROUND.maskCtx.calls.map(c => c[0]);
-  assert.ok(calls.includes('clearRect')); assert.ok(calls.includes('fill')); assert.ok(calls.includes('ellipse'), 'bike spots');
-  assert.equal(G.ground3DMask(0.25, 256, 200), t, 'same size: same texture');
-});
-test('ground3DBlur: nothing at low speed; at top speed the ground goes to a 1/2 image, zoomed into a 1/4 one, then shown', () => {
-  const { G } = tilted();
-  const log = stubRenderer(G); G.ground3DInit(); G.ground3DPlace();
-  G.CAM.v = 100 / 3.6; assert.equal(G.ground3DBlur(G.GL3D.renderer), false); assert.equal(log.length, 0);
-  G.CAM.v = 330 / 3.6; assert.equal(G.ground3DBlur(G.GL3D.renderer), true);
-  assert.equal(G.GROUND.rt.width, 2 * Math.ceil(G.VW * 0.25)); assert.equal(G.GROUND.rtZ.width, Math.ceil(G.VW * 0.25));
-  const renders = log.filter(e => e[0] === 'render').map(e => e[1]);
-  assert.deepEqual(renders, [G.GROUND.scene, G.GROUND.blur.zoom.scene, G.GROUND.blur.show.scene]);
-  assert.deepEqual(log.filter(e => e[0] === 'target').map(e => e[1]), [G.GROUND.rt, G.GROUND.rtZ, null], 'back to the screen');
-  const u = G.GROUND.blur.zoom.mesh.material.uniforms; assert.ok(u.k.value > 0); assert.ok(u.hz.value[1] > 0.5, 'horizon in the upper half');
-  assert.ok(G.GROUND.blur.show.mesh.material.uniforms.s.value > 0.9);
-});
-test('ground3DRender: the ground is drawn, then the walls (GDD 11o phase 2), then the blur when fast', () => {
-  const { G } = tilted();
-  const log = stubRenderer(G); G.CAM.v = 50 / 3.6;
+  const log = stubRenderer(G); G.CAM.v = 340 / 3.6;
   G.ground3DRender();
   assert.deepEqual(log.map(e => e[1]), [G.GROUND.scene, G.WALLS3D.scene]);
   log.length = 0; G.PERF.noWalls = true; G.ground3DRender();

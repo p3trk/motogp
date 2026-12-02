@@ -16,8 +16,20 @@ let DPR_CAP = 1.5;
 // virtual ground canvas RW x RH (css px): the screen in top-down, larger when tilted, split into LAYERS
 let RW = 800, RH = 600, ODPR = 1;
 let LAYERS = [];
-const TILT = { a: 40 * DEG, p: 1.3, wk: 2.3, hk: 2.9, bike: 0.2, zMax: 20, zs: 1.4, zFrom: 160, nearQ: 0.75, farQ: 0.45, fade: 0.3, minLen: 40, bv0: 260, bv1: 330, bs: 20, wd: 0.15, vib: 1.5, haze: 0.22, zoom: 1, q: 1, rows: 1 }; // zK 1.0 and hk 2.6 before 1.24.0 (GDD 11h) // q: resolution scale, lowered on slow machines; rows: device rows per road strip in projectTilted, 2 on slow machines (GDD 11n)
+const TILT = { a: 40 * DEG, p: 1.3, wk: 2.3, hk: 2.9, bike: 0.2, zMax: 20, zs: 1.4, zFrom: 160, nearQ: 0.75, farQ: 0.45, fade: 0.3, minLen: 40, vv0: 150, vv1: 330, vs: 100, wd: 0.15, vib: 1.5, haze: 0.22, zoom: 1, q: 1, rows: 1 }; // zK 1.0 and hk 2.6 before 1.24.0 (GDD 11h) // q: resolution scale, lowered on slow machines; rows: device rows per road strip in projectTilted, 2 on slow machines (GDD 11n)
 // tilted camera tuning (GDD 11a): the pause-menu panel edits these in display units (deg, %), per camera (below)
+// speed vision's sliders (GDD 11s), the same in the tilted cameras and Chase: start and full speed (km/h), strength (%)
+const VIS_SET = [
+  { k: 'vv0', lbl: 'Vision start speed', unit: 'km/h', min: 100, max: 300, step: 5 },
+  { k: 'vv1', lbl: 'Vision full speed', unit: 'km/h', min: 160, max: 345, step: 5 }, // always at least 10 above the start speed
+  { k: 'vs', lbl: 'Vision strength', unit: '%', min: 0, max: 100, step: 5 }, // 0 turns it off for this camera
+];
+// keeps the full speed at least 10 km/h above the start speed after setting k to v; V: the camera's values, more: other
+// objects holding the same values (TILT)
+function visPair(k, v, V, ...more) {
+  if (k === 'vv0' && V.vv1 < v + 10) { for (const o of [V, ...more]) { o.vv1 = v + 10; } }
+  if (k === 'vv1' && V.vv0 > v - 10) { for (const o of [V, ...more]) { o.vv0 = v - 10; } }
+}
 const CAM_SET = [ // k: TILT field, f: display unit -> TILT value, rs: needs resize()
   { k: 'a', lbl: 'Tilt', unit: '°', min: 20, max: 70, step: 1, f: DEG, rs: 1 },
   { k: 'p', lbl: 'Camera distance', unit: '× screen h', min: 0.5, max: 2.5, step: 0.05, rs: 1 },
@@ -31,9 +43,7 @@ const CAM_SET = [ // k: TILT field, f: display unit -> TILT value, rs: needs res
   { k: 'farQ', lbl: 'Far band quality', unit: '', min: 0.25, max: 0.8, step: 0.05, rs: 1 },
   { k: 'fade', lbl: 'Fade zone', unit: '%', min: 0, max: 60, step: 1, f: 0.01, rs: 1 },
   { k: 'minLen', lbl: 'Minimum bike length', unit: 'px', min: 20, max: 80, step: 1 },
-  { k: 'bv0', lbl: 'Blur start speed', unit: 'km/h', min: 150, max: 340, step: 5 }, // speed blur (GDD 11f)
-  { k: 'bv1', lbl: 'Blur full speed', unit: 'km/h', min: 160, max: 345, step: 5 }, // always at least 10 above the start speed
-  { k: 'bs', lbl: 'Blur strength', unit: 'px', min: 0, max: 40, step: 1 }, // 0 turns the blur off for this camera
+  ...VIS_SET, // speed vision (GDD 11s; the speed blur's sliders before)
   { k: 'wd', lbl: 'Widen at speed', unit: '%', min: 0, max: 30, step: 1, f: 0.01, rs: 1 }, // sense of speed (GDD 11h); the ground layers are sized for the widest view
   { k: 'vib', lbl: 'Vibration', unit: 'px', min: 0, max: 4, step: 0.5 },
   { k: 'haze', lbl: 'Haze depth', unit: '%', min: 5, max: 40, step: 1, f: 0.01 }, // the far share of the ground in the haze (GDD 11q-b)
@@ -45,7 +55,7 @@ const camGet = d => +(TILT[d.k] / (d.f || 1)).toFixed(4); // display value
 // localStorage 'sgp_cam' (Behind) and 'sgp_cam_close' (CLOSE); TILT holds the values of the tilted camera in use
 const CAM_DEF = {
   behind: Object.fromEntries(CAM_SET.map(d => [d.k, camGet(d)])),
-  close: { a: 55, p: 1.8, bike: 8, zMax: 30, zs: 1.07, zFrom: 250, wk: 3.5, hk: 6, nearQ: 1.5, farQ: 0.7, fade: 30, minLen: 40, bv0: 260, bv1: 330, bs: 24, wd: 15, vib: 1.5, haze: 22, zoom: 1 }, // 1.13.1: less sky, sees further; 1.24.0: zK 0.4 -> 0.3; 1.30: zs, zFrom (GDD 11q-f)
+  close: { a: 55, p: 1.8, bike: 8, zMax: 30, zs: 1.07, zFrom: 250, wk: 3.5, hk: 6, nearQ: 1.5, farQ: 0.7, fade: 30, minLen: 40, vv0: 150, vv1: 330, vs: 100, wd: 15, vib: 1.5, haze: 22, zoom: 1 }, // 1.13.1: less sky, sees further; 1.24.0: zK 0.4 -> 0.3; 1.30: zs, zFrom (GDD 11q-f)
 };
 const CAM_KEY = { behind: 'sgp_cam', close: 'sgp_cam_close' };
 // the zoom when slow is cut down to fit the screen: the screen's size over this many metres (Zoom base before GDD 11q-f)
@@ -60,8 +70,7 @@ function camSave(name) { // Behind and CLOSE in their own keys, an own or added 
 function camSet(d, v, save) { // clamps, applies to the tilted camera in use, saves; returns the display value
   v = +v; if (!isFinite(v)) v = CAM_DEF[TILT_CAM][d.k];
   v = clamp(v, d.min, d.max); const V = CAM_VAL[TILT_CAM]; V[d.k] = v; TILT[d.k] = v * (d.f || 1);
-  if (d.k === 'bv0' && V.bv1 < v + 10) TILT.bv1 = V.bv1 = v + 10; // blur full speed stays at least 10 km/h above the start
-  if (d.k === 'bv1' && V.bv0 > v - 10) TILT.bv0 = V.bv0 = v - 10;
+  visPair(d.k, v, V, TILT);
   if (save) camSave(TILT_CAM);
   return v;
 }
@@ -87,7 +96,7 @@ for (const name in CAM_KEY) try {
   // 1.13.x kept the Close profile in 'sgp_cam': unchanged Close values there mean the player picked Close, which is
   // now the CLOSE camera, so Behind starts from its defaults; any other saved values (also Custom) stay with Behind
   const close13 = Object.assign({}, CAM_DEF.close, CAM_OLD.close);
-  const wasClose = name === 'behind' && s.profile === 'close' && CAM_SET.every(d => !(d.k in s) && /^(b[vs]|wd$|vib$|haze$|zoom$|zs$|zFrom$)/.test(d.k) || Math.abs(+s[d.k] - close13[d.k]) < 1e-6); // 1.13.x had no blur, speed effect or haze fields
+  const wasClose = name === 'behind' && s.profile === 'close' && CAM_SET.every(d => !(d.k in s) && /^(b[vs]|v[vs]|wd$|vib$|haze$|zoom$|zs$|zFrom$)/.test(d.k) || Math.abs(+s[d.k] - close13[d.k]) < 1e-6); // 1.13.x had no blur, speed effect or haze fields
   for (const k in CAM_OLD[name]) if (Math.abs(+s[k] - CAM_OLD[name][k]) < 1e-6) delete s[k];
   if (!wasClose) { camZsOld(s, name); }
   if (!wasClose) for (const d of CAM_SET) { const v = +s[d.k]; if (d.k in s && isFinite(v)) CAM_VAL[name][d.k] = clamp(v, d.min, d.max); }
@@ -979,7 +988,7 @@ function getTile(L, tx, ty, allowRender) {
 // --- frame-time overlay (GDD 11n): P toggles it; times each part of the frame, averaged over PERF_N frames
 const PERF = { on: false, cur: {}, sum: {}, n: 0, last: 0, show: null, gl3d: 0, no3d: false, noWalls: false, noShade: false }; // no3d, noWalls, noShade: test switches (GDD 11n, 11o, 11r)
 const PERF_N = 30;
-const PERF_PARTS = [['sim', 'physics'], ['camera', 'camera'], ['world', '2D world'], ['project', 'projection + blur'],
+const PERF_PARTS = [['sim', 'physics'], ['camera', 'camera'], ['world', '2D world'], ['project', 'projection'], ['vision', 'speed vision'],
   ['lowg', '3D ground (tiles)'], ['walls', '3D scenery (CPU)'], ['gl3d', '3D bikes (CPU)'], ['hud', 'HUD']];
 function perfToggle() { PERF.on = !PERF.on; PERF.cur = {}; PERF.sum = {}; PERF.n = 0; PERF.show = null; PERF.last = 0; }
 // adds the time since t0 to a part of this frame (nothing when the overlay is off)
@@ -1033,72 +1042,125 @@ function drawWorld() {
   t = performance.now();
   if (ground3DOn()) { // the GPU draws the ground (GDD 11o); only the haze behind it is left for the 2D canvas
     drawSky(mainCtx);
-  } else { projectTilted(); speedBlur(); }
+  } else { projectTilted(); }
   perfAdd('project', t);
   gl3DDraw(PERF.no3d ? [] : W.bikes.filter(gl3DOn));
 }
-// --- speed blur (GDD 11f): at top speed the surroundings smear into zoom streaks from the horizon point straight
-// ahead, on a 1/4 resolution copy of the screen; the road with its kerbs (+0.3 m) and the bikes are cut out of it
-const BLUR = { a: mkCanvas(1, 1), b: mkCanvas(1, 1), s: 0 };
-BLUR.ga = BLUR.a.getContext('2d', { alpha: false }); BLUR.gb = BLUR.b.getContext('2d');
-function blurStrength() {
-  if (!camTilted() || TILT.q < 1 || TILT.bs <= 0 || UI.opts.blur === 'off') return 0; // TILT.q < 1: slow machine, off for the session
-  const t = clamp((CAM.v * 3.6 - TILT.bv0) / (TILT.bv1 - TILT.bv0), 0, 1); return t * t * (3 - 2 * t);
+// --- speed vision (GDD 11s): at speed the rider's eyes lock onto a point far ahead on the track; the view narrows to
+// an oval around it and outside the picture goes soft, greyer and darker, with short streaks at the edges. Drawn on the
+// HUD canvas under the HUD, from a 1/4 copy of the finished frame (2D canvas and 3D canvas), so it covers every camera
+// but Top-down. The bikes stay sharp.
+const VIS_FIX = { look: 2.5, min: 40, ease: 0.3, w: 0.25, ry: 0.6, edge: 0.5, sat: 0.35, con: 0.15, dark: 0.2, streak: 12, apex: 10, grey: '#5a5a5a' };
+const VIS = { a: mkCanvas(1, 1), b: mkCanvas(1, 1), c: mkCanvas(1, 1), s: 0, at: null, scr: null };
+VIS.ga = VIS.a.getContext('2d', { alpha: false }); VIS.gb = VIS.b.getContext('2d'); VIS.gc = VIS.c.getContext('2d', { alpha: false });
+// the strength 0..1: smoothstep from the camera's start to its full speed, times its Vision strength; 0 with the option
+// Off, on a slow machine (TILT.q below 1, for the session) and in Top-down
+function visionStrength() {
+  if (UI.opts.blur === 'off' || TILT.q < 1) { return 0; }
+  let V = null; if (camTilted()) { V = TILT; } else if (lowOn()) { V = LOW_VAL; }
+  if (!V || V.vs <= 0) { return 0; }
+  return sstep((CAM.v * 3.6 - V.vv0) / (V.vv1 - V.vv0)) * V.vs / 100;
 }
-function speedBlur() {
-  const s = BLUR.s = blurStrength(); if (s <= 0.01) return;
-  const Q = 0.25, w = Math.max(1, Math.ceil(VW * Q)), h = Math.max(1, Math.ceil(VH * Q)), A = BLUR.a, B = BLUR.b, ga = BLUR.ga, gb = BLUR.gb;
-  if (A.width !== w || A.height !== h) { A.width = B.width = w; A.height = B.height = h; }
-  ga.setTransform(1, 0, 0, 1, 0, 0); ga.imageSmoothingEnabled = true; ga.drawImage(cv, 0, 0, cv.width, cv.height, 0, 0, w, h);
-  // zoom about the horizon point: every pixel moves by k times its distance from it, so streaks grow to the edges
-  const P = tiltP(), uTop = RH * Math.cos(tiltA()) * P / (P + RH * Math.sin(tiltA())), hx = VW / 2, hy = Math.max(0, VH - uTop);
-  const far = Math.hypot(VW / 2, Math.max(hy, VH - hy)), k = TILT.bs * s / far;
-  gb.globalCompositeOperation = 'source-over'; gb.imageSmoothingEnabled = true;
-  for (const [z, al] of [[1 + k, 1], [1 + k / 2, 1 / 2], [1, 1 / 3]]) { // equal thirds
-    gb.globalAlpha = al; gb.setTransform(z, 0, 0, z, hx * Q * (1 - z), hy * Q * (1 - z)); gb.drawImage(A, 0, 0);
+// where the rider looks (game metres): the track centre 2.5 s ahead at speed v (m/s, at least 40 m) from track
+// distance s, or the apex of the next corner when that comes first (more than 10 m ahead)
+function visionTarget(s, v) {
+  const look = Math.max(VIS_FIX.min, v * VIS_FIX.look); let ahead = look;
+  for (const c of T.corners) {
+    if (/Straight/.test(c.name)) { continue; }
+    let d = c.s - s; if (d < 0) { d += T.L; }
+    if (d > VIS_FIX.apex && d < ahead) { ahead = d; }
   }
-  gb.globalAlpha = 1; gb.setTransform(Q, 0, 0, Q, 0, 0); gb.globalCompositeOperation = 'destination-out';
-  gb.fillStyle = gb.strokeStyle = '#000'; gb.lineWidth = 6; gb.lineJoin = 'round'; // the stroke keeps the soft mask edge outside the margin
-  for (const run of blurRoadRuns()) { gb.beginPath(); gb.moveTo(run[0], run[1]); for (let j = 2; j < run.length; j += 2) { gb.lineTo(run[j], run[j + 1]); } gb.closePath(); gb.fill(); gb.stroke(); }
-  gb.beginPath(); for (const [x, y, rx, ry] of blurBikeSpots()) { gb.moveTo(x + rx, y); gb.ellipse(x, y, rx, ry, 0, 0, TAU); } gb.fill();
-  gb.globalCompositeOperation = 'source-over';
-  const g = mainCtx; g.setTransform(ODPR, 0, 0, ODPR, 0, 0); g.imageSmoothingEnabled = true; g.globalAlpha = s; g.drawImage(B, 0, 0, VW, VH); g.globalAlpha = 1;
+  const i = Math.round((((s + ahead) % T.L) + T.L) % T.L / T.DS) % T.N;
+  return T.pt(i, 0);
 }
-// the road (both edges plus kerb plus 0.3 m) on screen, as polygons of contiguous runs of track points in the ground area
-function blurRoadRuns() {
-  const N = T.N, P = tiltP(), yMax = RH + 0.5 * P / Math.sin(tiltA()), runs = [];
-  const inside = i => { const [cx, cy] = worldToCanvas(T.X[i], T.Y[i]); return cx > -0.3 * RW && cx < 1.3 * RW && cy > -0.05 * RH && cy < yMax; };
-  const flags = new Uint8Array(N); let start = -1;
-  for (let i = 0; i < N; i++) { flags[i] = inside(i) ? 1 : 0; if (!flags[i] && start < 0) start = i; }
-  if (start < 0) start = 0; // the whole track in view
-  for (let n = 0; n < N; n++) {
-    if (!flags[(start + n) % N]) continue;
-    const idx = []; while (n < N && flags[(start + n) % N]) { idx.push((start + n) % N); n++; }
-    if (idx.length === N) idx.push(idx[0]);
-    idx.unshift((idx[0] - 1 + N) % N); idx.push((idx[idx.length - 1] + 1) % N); // one point beyond each end
-    const L = [], R = [];
-    for (const i of idx) {
-      const [lx, ly] = worldToScreen(...T.pt(i, -(T.WL[i] + T.KERB[1][i] + 0.3))), [rx, ry] = worldToScreen(...T.pt(i, T.WR[i] + T.KERB[0][i] + 0.3));
-      L.push(lx, ly); R.push(rx, ry);
-    }
-    for (let j = R.length - 2; j >= 0; j -= 2) L.push(R[j], R[j + 1]);
-    runs.push(L);
+// the focus point on screen (css px) for bike b: the target eased over 0.3 s like the eye (snapped after a jump of
+// more than 300 m), projected, kept 10 % inside the screen; straight ahead when the point is not in front of the camera
+function visionFocus(b, dt) {
+  const [tx, ty] = visionTarget(b.s, CAM.v);
+  if (!VIS.at || Math.hypot(tx - VIS.at[0], ty - VIS.at[1]) > 300) { VIS.at = [tx, ty]; }
+  else { const k = 1 - Math.exp(-dt / VIS_FIX.ease); VIS.at[0] += (tx - VIS.at[0]) * k; VIS.at[1] += (ty - VIS.at[1]) * k; }
+  let p = visionProject(VIS.at[0], VIS.at[1]);
+  if (!p) { p = [VW / 2, VH * 0.35]; }
+  VIS.scr = [clamp(p[0], 0.1 * VW, 0.9 * VW), clamp(p[1], 0.1 * VH, 0.9 * VH)];
+  return VIS.scr;
+}
+// a ground point on screen, or null when it is behind the camera or beyond the tilted picture's horizon
+function visionProject(x, y) {
+  if (camTilted()) { const cy = worldToCanvas(x, y)[1]; if (tiltP() + (RH - cy) * Math.sin(tiltA()) <= 1) { return null; } } // at or past the horizon
+  const p = worldToScreen(x, y);
+  return isFinite(p[0]) && isFinite(p[1]) && p[0] > -5000 ? p : null;
+}
+// the half width (css px) of the sharp oval at strength e: from covering the whole screen at 0 to 25 % of the width at 1
+function visionRadius(fx, fy, e) {
+  let r0 = 0;
+  for (const [x, y] of [[0, 0], [VW, 0], [0, VH], [VW, VH]]) { r0 = Math.max(r0, Math.hypot(x - fx, (y - fy) / VIS_FIX.ry)); }
+  return { r: r0 + (VIS_FIX.w * VW - r0) * e, r0 };
+}
+// the canvases at this size (w x h for the 1/4 copies, half that for the soft one)
+function visionSize(w, h) {
+  if (VIS.a.width === w && VIS.a.height === h) { return; }
+  VIS.a.width = VIS.b.width = w; VIS.a.height = VIS.b.height = h;
+  VIS.c.width = Math.max(1, Math.ceil(w / 2)); VIS.c.height = Math.max(1, Math.ceil(h / 2));
+}
+// draws speed vision on the HUD canvas g (under the HUD); dt eases the focus point. Returns the strength drawn, 0 for none
+function speedVision(g, dt) {
+  const b = W.player; VIS.s = 0; if (!b) { return 0; }
+  const e = visionStrength(); if (camTilted() || lowOn()) { visionFocus(b, dt); }
+  if (e <= 0.01) { return 0; }
+  const Q = 0.25, w = Math.max(1, Math.ceil(VW * Q)), h = Math.max(1, Math.ceil(VH * Q)), { ga, gb, gc } = VIS;
+  visionSize(w, h);
+  ga.setTransform(1, 0, 0, 1, 0, 0); ga.imageSmoothingEnabled = true; ga.globalAlpha = 1; ga.globalCompositeOperation = 'source-over';
+  ga.drawImage(cv, 0, 0, cv.width, cv.height, 0, 0, w, h);
+  if (GL3D.canvas && GL3D.shown) { ga.drawImage(GL3D.canvas, 0, 0, GL3D.canvas.width, GL3D.canvas.height, 0, 0, w, h); }
+  gc.setTransform(1, 0, 0, 1, 0, 0); gc.imageSmoothingEnabled = true; gc.drawImage(VIS.a, 0, 0, VIS.c.width, VIS.c.height); // soft focus: down to 1/8
+  const [fx, fy] = VIS.scr, { r, r0 } = visionRadius(fx, fy, e), far = Math.hypot(Math.max(fx, VW - fx), Math.max(fy, VH - fy)), k = VIS_FIX.streak * e / far;
+  gb.setTransform(1, 0, 0, 1, 0, 0); gb.globalCompositeOperation = 'source-over'; gb.clearRect(0, 0, w, h); gb.imageSmoothingEnabled = true;
+  for (const [z, al] of [[1 + k, 1], [1 + k / 2, 1 / 2], [1, 1 / 3]]) { // equal thirds, zoomed about the focus point: streaks grow to the edges
+    gb.globalAlpha = al; gb.setTransform(z, 0, 0, z, fx * Q * (1 - z), fy * Q * (1 - z)); gb.drawImage(VIS.c, 0, 0, w, h);
   }
-  return runs;
+  gb.setTransform(1, 0, 0, 1, 0, 0);
+  gb.globalCompositeOperation = 'saturation'; gb.globalAlpha = VIS_FIX.sat * e; gb.fillStyle = '#808080'; gb.fillRect(0, 0, w, h); // less colour
+  gb.globalCompositeOperation = 'source-over'; gb.globalAlpha = VIS_FIX.con * e; gb.fillStyle = VIS_FIX.grey; gb.fillRect(0, 0, w, h); // less contrast: towards a grey about as bright as the scene, so it does not lighten it
+  gb.globalAlpha = 1;
+  // the oval frame: x as is, y squeezed to 0.6 about the focus point, so circles there are the oval on screen
+  const oval = () => gb.setTransform(Q, 0, 0, Q * VIS_FIX.ry, 0, fy * Q * (1 - VIS_FIX.ry)), big = [-2 * VW, -4 * VH, 5 * VW, 10 * VH];
+  oval(); const R1 = r * (1 + VIS_FIX.edge), dk = gb.createRadialGradient(fx, fy, R1, fx, fy, Math.max(R1 + 1, r0));
+  dk.addColorStop(0, 'rgba(0,0,0,0)'); dk.addColorStop(1, `rgba(0,0,0,${VIS_FIX.dark * e})`); gb.fillStyle = dk; gb.fillRect(...big); // darker corners
+  gb.globalCompositeOperation = 'destination-out'; // the sharp oval, with a soft edge half as wide as it
+  const m = gb.createRadialGradient(fx, fy, 0, fx, fy, R1); m.addColorStop(0, '#000'); m.addColorStop(1 / (1 + VIS_FIX.edge), '#000'); m.addColorStop(1, 'rgba(0,0,0,0)');
+  gb.fillStyle = m; gb.fillRect(...big);
+  gb.setTransform(Q, 0, 0, Q, 0, 0); gb.fillStyle = '#000'; gb.beginPath(); // the bikes stay sharp
+  for (const [x, y, rx, ry] of visionBikeSpots()) { gb.moveTo(x + rx, y); gb.ellipse(x, y, rx, ry, 0, 0, TAU); }
+  gb.fill(); gb.globalCompositeOperation = 'source-over';
+  g.setTransform(DPR, 0, 0, DPR, 0, 0); g.imageSmoothingEnabled = true; g.globalAlpha = Math.min(1, 3 * e); g.drawImage(VIS.b, 0, 0, VW, VH); g.globalAlpha = 1;
+  VIS.s = e;
+  return e;
 }
-// an ellipse around each bike and ghost on screen, 1.3 x its drawn length across (also off the road and crashed)
-function blurBikeSpots() {
-  const out = [], r = 0.65 * 2.5 * PHYS.VS * CAM.boost * CAM.ppm, P = tiltP(), sa = Math.sin(tiltA()), ca = Math.cos(tiltA());
+// an ellipse around each bike and ghost on screen, 1.3 x its drawn length across (also off the road and crashed): from
+// the sprite size in the tilted cameras, from the bike's projected size in Chase
+function visionBikeSpots() {
+  const out = [];
+  const each = add => { for (const b of W.bikes.concat(W.ghosts.filter(g => g.show))) { if (b.crashed && b.crash) { add(b.crash.bk.x, b.crash.bk.y, 0); add(b.crash.rd.x, b.crash.rd.y, 0); } else if (!b.dnf) { add(b.x, b.y, b.h); } } };
+  if (lowOn()) { each((x, y, h) => { const s = visionChaseSpot(x, y, h); if (s) { out.push(s); } }); return out; }
+  const r = 0.65 * 2.5 * PHYS.VS * CAM.boost * CAM.ppm, P = tiltP(), sa = Math.sin(tiltA()), ca = Math.cos(tiltA());
   const add = (x, y) => {
     const [cx, cy] = worldToCanvas(x, y), yy = cy - RH; if (P - (yy + r) * sa <= 0) return;
     const scr = q => P / (P - q * sa), y0 = VH + (yy - r) * ca * scr(yy - r), y1 = VH + (yy + r) * ca * scr(yy + r);
     out.push([VW / 2 + (cx - RW / 2) * scr(yy), (y0 + y1) / 2, r * scr(yy + r), Math.max(1, (y1 - y0) / 2)]);
   };
-  for (const b of W.bikes.concat(W.ghosts.filter(g => g.show))) {
-    if (b.crashed && b.crash) { add(b.crash.bk.x, b.crash.bk.y); add(b.crash.rd.x, b.crash.rd.y); } else if (!b.dnf) add(b.x, b.y);
-  }
+  each(add);
   return out;
 }
+// the ellipse around a bike in Chase: the box of its nose, tail, sides (on the ground) and the rider's head (1.7 m up)
+// on screen, widened to an ellipse with 1.3 x margin; null when part of it is behind the camera
+function visionChaseSpot(x, y, h) {
+  const c = Math.cos(h), s = Math.sin(h), pts = [[1.3 * c, 1.3 * s, 0], [-1.3 * c, -1.3 * s, 0], [-0.6 * s, 0.6 * c, 0], [0.6 * s, -0.6 * c, 0], [0, 0, 1.7]];
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const [dx, dy, z] of pts) { const p = lowProjectPt(x + dx, -(y + dy), z); if (!p) { return null; } x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+  const k = 0.5 * 1.3 * Math.SQRT2;
+  return [(x0 + x1) / 2, (y0 + y1) / 2, Math.max(4, (x1 - x0) * k), Math.max(4, (y1 - y0) * k)];
+}
+
 // --- sense of speed (GDD 11h): camera vibration and speed lines, only while the session or the replay runs
 const fxLive = () => UI.opts.fx !== 'off' && ((UI.state === 'play' && !W.paused) || (UI.state === 'replay' && RP.playing));
 const VIBP = { i: 0, s: 0, d: 0 };

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Camera tuning test (GDD 11a): the pause menu shows a Camera tuning panel with the Behind or CLOSE camera only.
-// It has 19 sliders (since 1.17.0 with Blur start speed, Blur full speed and Blur strength; since 1.24.0 with Widen at speed and Vibration; since GDD 11q-b with Haze depth; since GDD 11q-d with Zoom), each with a number box; changed values apply to the camera at once, are kept after a
+// It has 19 sliders (since 1.17.0 with Blur start speed, Blur full speed and Blur strength, since GDD 11s Vision start speed, Vision full speed and Vision strength; since 1.24.0 with Widen at speed and Vibration; since GDD 11q-b with Haze depth; since GDD 11q-d with Zoom), each with a number box; changed values apply to the camera at once, are kept after a
 // reload (localStorage 'sgp_cam'), and Reset to defaults brings back the built-in values.
 // Since 1.14.0 CLOSE is its own camera (the 1.13.x profile list is gone): chosen on the start screen and kept after
 // a reload, C cycles Behind -> CLOSE -> Top-down in a session and in replay, CLOSE starts with the Close values,
@@ -13,8 +13,8 @@ const { chromium } = require('playwright');
 const FILE = 'file://' + path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.html'));
 const DEG = Math.PI / 180;
 // defaults in display units (tilt in degrees, bike height and fade zone in %)
-const DEF = { a: 40, p: 1.3, bike: 20, zMax: 20, zs: 1.4, zFrom: 160, wk: 2.3, hk: 2.9, nearQ: 0.75, farQ: 0.45, fade: 30, minLen: 40, bv0: 260, bv1: 330, bs: 20, wd: 15, vib: 1.5 };
-const CLOSE = { a: 55, p: 1.8, bike: 8, zMax: 30, zs: 1.07, zFrom: 250, wk: 3.5, hk: 6, nearQ: 1.5, farQ: 0.7, fade: 30, minLen: 40, bv0: 260, bv1: 330, bs: 24, wd: 15, vib: 1.5 };
+const DEF = { a: 40, p: 1.3, bike: 20, zMax: 20, zs: 1.4, zFrom: 160, wk: 2.3, hk: 2.9, nearQ: 0.75, farQ: 0.45, fade: 30, minLen: 40, vv0: 150, vv1: 330, vs: 100, wd: 15, vib: 1.5 };
+const CLOSE = { a: 55, p: 1.8, bike: 8, zMax: 30, zs: 1.07, zFrom: 250, wk: 3.5, hk: 6, nearQ: 1.5, farQ: 0.7, fade: 30, minLen: 40, vv0: 150, vv1: 330, vs: 100, wd: 15, vib: 1.5 };
 const OLD = { behind: { zK: 1.0, hk: 2.6 }, close: { zK: 0.4 } }; // defaults before 1.24.0 (GDD 11h)
 // values as saved before GDD 11q-f: Zoom base and Zoom speed factor instead of Zoom out at speed and its start speed
 const pre = (P, zBase, zK) => Object.assign(Object.fromEntries(Object.entries(P).filter(([k]) => k !== 'zs' && k !== 'zFrom')), { zBase, zK });
@@ -122,19 +122,19 @@ const UNIT = { a: DEG, bike: 0.01, fade: 0.01, wd: 0.01 }; // display unit -> TI
   await pauseCam('behind'); const Tb = await tilt();
   check(near(Tc.zs, 2) && isDef(Tb), 'CLOSE value kept after reload, Behind unchanged', `CLOSE zs ${Tc.zs}  Behind ${isDef(Tb) ? 'defaults' : fmt(Tb)}`);
 
-  // h2) blur sliders (since 1.17.0): saved per camera, full speed kept at least 10 km/h above the start speed
-  await pauseCam('close'); await slide('bs', 30); await slide('bv0', 300); await slide('bv1', 280);
+  // h2) speed vision sliders (GDD 11s; the speed blur's before): saved per camera, full speed kept at least 10 km/h above the start speed
+  await pauseCam('close'); await slide('vs', 30); await slide('vv0', 250); await slide('vv1', 200);
   T = await tilt();
-  const sc2 = await stored('sgp_cam_close'), sb2 = await stored('sgp_cam'), shown2 = await page.evaluate(() => [+document.getElementById('cam_bv0').value, +document.getElementById('cam_bv1').value]);
-  check(T.bs === 30 && T.bv1 === 280 && T.bv0 === 270 && shown2.join() === '270,280' && sc2.bs === 30 && sc2.bv0 === 270 && (!sb2 || sb2.bs === DEF.bs), 'blur sliders saved for CLOSE, speeds kept 10 apart', `strength ${T.bs}  start ${T.bv0}  full ${T.bv1}  sliders ${shown2.join('/')}  sgp_cam strength ${sb2 ? sb2.bs : 'none'}`);
-  await slide('bv0', 300);
+  const sc2 = await stored('sgp_cam_close'), sb2 = await stored('sgp_cam'), shown2 = await page.evaluate(() => [+document.getElementById('cam_vv0').value, +document.getElementById('cam_vv1').value]);
+  check(T.vs === 30 && T.vv1 === 200 && T.vv0 === 190 && shown2.join() === '190,200' && sc2.vs === 30 && sc2.vv0 === 190 && (!sb2 || sb2.vs === DEF.vs), 'vision sliders saved for CLOSE, speeds kept 10 apart', `strength ${T.vs}  start ${T.vv0}  full ${T.vv1}  sliders ${shown2.join('/')}  sgp_cam strength ${sb2 ? sb2.vs : 'none'}`);
+  await slide('vv0', 250);
   T = await tilt();
-  check(T.bv0 === 300 && T.bv1 === 310, 'raising the start speed pushes the full speed up', `start ${T.bv0}  full ${T.bv1}`);
+  check(T.vv0 === 250 && T.vv1 === 260, 'raising the start speed pushes the full speed up', `start ${T.vv0}  full ${T.vv1}`);
   await page.locator('#pauseCam button', { hasText: 'Reset to defaults' }).click();
   T = await tilt();
-  check(T.bs === 24 && T.bv0 === 260 && T.bv1 === 330, 'Reset gives the CLOSE blur defaults', `strength ${T.bs}  start ${T.bv0}  full ${T.bv1}`);
+  check(T.vs === 100 && T.vv0 === 150 && T.vv1 === 330, 'Reset gives the CLOSE vision defaults', `strength ${T.vs}  start ${T.vv0}  full ${T.vv1}`);
   await pauseCam('behind'); T = await tilt();
-  check(T.bs === 20 && T.bv0 === 260 && T.bv1 === 330, 'Behind keeps its own blur values', `strength ${T.bs}  start ${T.bv0}  full ${T.bv1}`);
+  check(T.vs === 100 && T.vv0 === 150 && T.vv1 === 330, 'Behind keeps its own vision values', `strength ${T.vs}  start ${T.vv0}  full ${T.vv1}`);
 
   // i) C cycles Behind -> CLOSE -> Chase -> Top-down -> Behind in a session (Chase: GDD 11o phase 6); in the pause menu C
   //    switches the panel
@@ -171,7 +171,7 @@ const UNIT = { a: DEG, bike: 0.01, fade: 0.01, wd: 0.01 }; // display unit -> TI
 
   // l) old data: sgp_cam saved by 1.13.x with the Close profile unchanged gives Behind its defaults; other values stay
   const old = async v => { await page.evaluate(v => { localStorage.setItem('sgp_cam', JSON.stringify(v)); localStorage.removeItem('sgp_cam_close'); }, v); await page.reload(); await ready(); await pauseCam('behind'); return [await tilt(), await stored('sgp_cam')]; };
-  const CLOSE13 = Object.assign(Object.fromEntries(Object.entries(CLOSE_OLD).filter(([k]) => !/^(b[vs]|wd$|vib$|haze$|zoom$)/.test(k))), OLD.close); // 1.13.x had no blur, speed effect, haze or zoom fields
+  const CLOSE13 = Object.assign(Object.fromEntries(Object.entries(CLOSE_OLD).filter(([k]) => !/^(b[vs]|v[vs]|wd$|vib$|haze$|zoom$)/.test(k))), OLD.close); // 1.13.x had no blur, speed effect, haze or zoom fields
   const [o1, s1] = await old(Object.assign({ profile: 'close' }, CLOSE13)), [o2] = await old(Object.assign({ profile: 'custom' }, CLOSE_OLD, { zK: 0.8 })), [o3] = await old(Object.assign({}, DEF_OLD, { a: 50 }));
   check(isDef(o1) && !('profile' in (s1 || {})), 'old Close profile: Behind starts from defaults', `Behind ${isDef(o1) ? 'defaults' : fmt(o1)}  profile field ${s1 && 'profile' in s1 ? 'kept' : 'gone'}`);
   check(o2.zs > 2 && near(o2.a, 55 * DEG) && near(o3.a, 50 * DEG), 'other old saved values stay with Behind', `custom -> ${fmt(o2)}  1.12 tilt 50 -> ${(o3.a / DEG).toFixed(1)}°`);

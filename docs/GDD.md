@@ -110,7 +110,7 @@ Stored in `localStorage` key `sgp_opts`. The camera choice is remembered for all
 | Curve training (practice only) | Off / On toggle, plus spot on track and start speed 0–300 km/h | **On** (since 1.10.0), spot 350 m before Abbey, guide speed |
 | Starting fuel (races) | 25–100 % of tank, step 5. Since 1.22.0 the race has no refuelling (§7), so this must cover the whole race | 100 % |
 | Starting position (10 lap race and, since 1.16.0, Practice with Curve training Off) | Pole / Front row / Mid-pack / Back. One setting shared by both modes | Mid-pack |
-| Speed blur (since 1.17.0) | On / Off. Blurs the surroundings at top speed in the Behind and CLOSE cameras (§11f) | On |
+| Speed vision (Speed blur 1.17.0 to 1.30) | On / Off. At speed the view narrows to where the rider looks; the edges go soft, greyer and darker, in Behind, CLOSE and Chase (§11s; the speed blur of §11f before) | On |
 | Speed effects (since 1.24.0) | On / Off. Wider view, speed lines and camera vibration at speed (§11h). Off keeps the 1.24.0 zoom and the trackside details, which are part of the world | On |
 | Sync ghosts to (since 1.16.0) | One of the selected ghosts (§11c) | The first selected ghost |
 | Rider name, number, team | up to 14 chars / 1–99 / 11 teams | Petr, 25, Arancia Tech |
@@ -382,7 +382,7 @@ Three cameras (since 1.14.0): **Behind**, **CLOSE** and **Top-down**. Chosen on 
   - Ground area: width 2.3 / 3.5 × screen (1.5–3.5), depth 2.6 / 6 × screen (1.5–6).
   - Image quality: near band 0.75 / 1.5 (0.4–2.0), far band 0.45 / 0.7 (0.25–0.8), fade zone 30 / 30 % (0–60).
   - Minimum bike length: 40 / 40 px, 20–80.
-  - Speed blur (since 1.17.0, §11f): start speed 260 / 260 km/h (150–340, step 5), full speed 330 / 330 km/h (160–345, step 5, always at least 10 above the start speed), strength 20 / 24 px (0–40; 0 turns it off for that camera).
+  - Speed vision (§11s; the speed blur's sliders of §11f before): Vision start speed 150 km/h (100–300, step 5), Vision full speed 330 km/h (160–345, step 5, always at least 10 above the start speed), Vision strength 100 % (0–100, step 5; 0 turns it off for that camera). The same three in Chase.
 - **Reset to defaults** button: returns the current camera (only) to its own defaults above.
 - Saved in the browser and kept after a reload: Behind in `localStorage` key `sgp_cam` (as before), CLOSE in `sgp_cam_close`.
 - The **Profile** list of 1.13.0 (Standard / Close / Custom) is removed: Close is now its own camera, and Standard is what Reset to defaults gives on Behind, so the list had nothing left to choose.
@@ -573,7 +573,9 @@ Watch one recording, or several together for comparison. Any recording in the li
 - Keys: **Space** play/pause, **←/→** jump 5 s, **↓/↑** slower/faster (through the list above, through 0 into rewind), **[ / ]** previous/next lap (Session start alignment), **Tab** followed bike, **C** camera, **Esc** exit to the menu (or back to the results screen).
 - At the end of the recording playback pauses; rewinding to the start pauses there too.
 
-## 11f. Speed blur (since 1.17.0)
+## 11f. Speed blur (since 1.17.0; replaced by speed vision, §11s)
+
+*Replaced by §11s (speed vision) after 1.30.0. Kept here as the record of what was built.*
 
 Asked by Petr (2026-10-28): "Create blur effect in high speeds. High speed - blur just perspective view in Top speed only road with borders should be sharp."
 
@@ -1508,6 +1510,65 @@ Asked by Petr (2026-12-02): "it looks like it's floating on track". Petr suggest
 2. Hard-edged shadow (one extra draw), rather than soft edges (needs shadow maps or blur, several times the cost)? **Recommended: hard**; at 40–80 px the edge reads as soft anyway, and the soft patch (3) softens it.
 3. Keep the faint soft patch (3) under the bike as well? **Recommended: yes**; without it the side of the bike away from the sun looks cut out on the road.
 4. Other riders' bikes get the full shadow too (within 60 m), not only the player's? **Recommended: yes**; bikes running close ahead are where floating shows most after your own.
+
+## 11s. Speed vision: what a rider sees at speed (approved 2026-12-02, questions as recommended; version set at Release)
+
+Asked by Petr (2026-12-02): "improve blur effect, it should simulate that rider high speed can't see everything sharp and I think that blur effect is not really right thing for that? What would be better?"
+
+*Today (§11f)* the speed blur is a camera effect: from 260 km/h everything beside the road smears into streaks from the horizon point, as if the camera zoomed forward; the whole road stays sharp. A rider sees something else:
+- **Tunnel vision.** At speed the eyes lock onto a point far ahead (the braking marker, the turn-in point, the apex). That spot is sharp and the field of clear vision narrows with speed; outside it detail, contrast and some colour are lost. The edges look soft and dull, not streaked.
+- **Near things blur, far things do not.** What passes close (the kerb beside the bike, the asphalt just ahead, the near grass) crosses the eye fast and blurs; the far road and the next corner stay sharp. Today the near road stays sharp and only the sides smear.
+- **It builds up.** The view narrows steadily with speed, not in one step near top speed.
+
+*Proposal: replace the speed blur with **speed vision**, in every camera except Top-down.*
+
+**1. The focus point: where the rider looks**
+- A point on the track ahead of the bike, **2.5 s ahead at the current speed** (at least 40 m), on the track centre line, pulled towards the **apex of the next corner** when that comes first. At 300 km/h that is about 210 m: the end of the straight or the braking point.
+- On screen it is the projection of that point (`worldToScreen`, or `lowProject` in Chase), kept at least 10 % inside the screen edges (a point above the top of the screen in Behind is moved down to it). It moves smoothly (eased over 0.3 s), like the eye: when the straight ends it swings towards the corner.
+
+**2. The sharp area**
+- An oval around the focus point, wider than tall (height 0.6 × width). Its half width shrinks with the strength `s`: from beyond the screen corners at `s` = 0 (nothing changes) to **25 % of the screen width at `s` = 1**. Between sharp and soft there is a smooth edge half as wide as the oval.
+- **The player's bike is always sharp** (cut out as today, an oval 1.3 × its drawn length), so are the other bikes, ghosts, name tags and the HUD.
+
+**3. Outside the sharp area**
+- **Soft focus:** the picture loses detail, like an eye that is not looking there: a copy of the screen at ¼ size, softened again at ⅛ size, laid over it and faded in towards the edges. No streaks.
+- **Less colour and contrast:** up to 35 % less colour and 15 % less contrast at the screen edges at full strength.
+- **Slight darkening at the screen corners:** up to 20 % at full strength.
+- **Short streaks very near the edges only** (the outer 20 % of the distance from the focus point to the corners): the same zoom streaks as today, but radiating from the focus point, at most **12 px**, and over the road too, since the near asphalt and kerbs are what flashes past.
+
+**4. Strength with speed**
+- `s = smoothstep((v − start) / (full − start))`, defaults **start 150 km/h, full 330 km/h** (today 260 and 330). It is light through fast corners (about 0.07 at 180 km/h), clear on the straights (about 0.5 at 240 km/h) and full at top speed. `v` is the speed the camera follows, as today (also in replays).
+
+**5. Cameras and settings**
+- **Behind, CLOSE, Chase** and own and added cameras (§11q). Chase has no blur today; it gets the same effect. Top-down: none.
+- The start-screen option **Speed blur** becomes **Speed vision** (On / Off, same saved option, default On).
+- Each camera's tuning panel keeps three sliders, renamed: **Vision start speed** (100–300 km/h, step 5), **Vision full speed** (160–345, step 5, at least 10 above the start), **Vision strength** (0–100 %, default 100 %; it scales the narrowing, colour loss, darkening and streaks together; 0 turns it off for that camera). Chase gets these three sliders too.
+- Saved blur values from before (start, full, strength in px) are dropped once and replaced by the new defaults, because their meaning changes. Copy camera lines (§11q-e) carry the new values.
+
+**6. How it is built (cheap, as today)**
+- Drawn as one layer on the HUD canvas, under the HUD, so it covers both the 2D ground and the 3D canvas (walls, bikes, Chase):
+  1. Copy the finished frame (2D canvas plus 3D canvas, in the same frame) into a ¼-size canvas, and that into a ⅛-size one; draw the ⅛ copy back up over the ¼ one (soft focus).
+  2. Colour and contrast: canvas `saturate` / `contrast` filters where the browser has them (Chrome, Brave, Firefox), else a grey layer at low opacity (Safari).
+  3. Short streaks: the existing three-copy zoom about the focus point, with a smaller factor, kept only in the outer ring by a radial mask.
+  4. Mask: a radial gradient (`destination-out`) for the sharp oval, plus the bike ovals; no road polygon any more (cheaper than today).
+  5. Darkening: a radial gradient fill at the corners.
+- **Performance limit:** the same as today, at most **20 % of the frame time** at full strength (Behind and Chase, 1470 × 830 Retina). On a slow machine (`TILT.q` below 1) it is switched off for the session, as today.
+
+*Found while building.*
+- **Colour and contrast without canvas filters:** less colour is a grey layer drawn in the `saturation` blend mode (every browser has it, Safari too), so there is no filter branch. Less contrast is a grey layer at 15 %, but a mid grey (128) lit up this mostly dark green picture (edges 4–6 % brighter instead of darker); it blends towards a grey about as bright as the scene (90).
+- **Soft focus** goes down to ⅛ size (from the ¼ copy) and back; the streaks are the three zoomed copies of that soft picture about the focus point. Their length grows with the distance from the focus point, so they show only near the screen edges, as planned, without a separate ring mask.
+- **The old blur is gone:** the 2D zoom blur with its road outline and the GPU blur pass of the 3D ground (§11f, §11o) were removed; the 3D ground no longer draws its picture twice at speed.
+- **Behind:** 2.5 s ahead at top speed lies above the top of the screen, so the focus point sits at the top limit (10 % from the top) on the straights: the rider looks to the far end of the road. In Chase it sits on the horizon.
+- **Measured** (`tests/speed_vision.test.js`, headless Chromium, 1470 × 830 @2x, Hangar Straight at 330 km/h): the focus spot and the bike are unchanged (0.0 % pixel difference); at the side edges detail falls by 80–90 % in Behind and about 60 % in Chase, colour by about 48 %, brightness by 1–3 %. Frame cost +7.5 % (Behind) and +2.7 % (Chase), within the 20 % limit.
+
+*Tests (§13b).* Unit tests: the focus point is 2.5 s ahead (40 m minimum) and moves to the apex when a corner comes first; it stays inside the screen; `s` is 0 below the start speed and 1 at the full speed; the sharp oval is 25 % of the width at `s` = 1 and covers the screen at `s` = 0; old blur values are replaced once; Strength 0 and the option Off draw nothing; the slider ranges. Browser tests (replacing `speed_blur.test.js`): at 330 km/h in Behind and Chase the focus spot and the bike are sharp (pixel difference against the frame without the effect under 2 %) while the screen corners are soft and greyer; below 150 km/h the frame is unchanged; the frame cost stays within 20 %.
+
+*Questions*
+1. Replace the speed blur completely with speed vision (no choice between the old and the new)? **Recommended: yes**; one effect, the On/Off option stays.
+2. Start at 150 km/h, so it builds up through fast corners, rather than 260 km/h? **Recommended: yes.**
+3. Less colour and slight darkening at the edges, not only softness? **Recommended: yes, mild** (35 % colour, 20 % darkening at most); say if you want softness only.
+4. Chase gets it too? **Recommended: yes.**
+5. Saved blur slider values reset to the new defaults? **Recommended: yes**; the sliders mean something different now.
 
 ## 12. Track and graphics
 

@@ -297,3 +297,150 @@ test('gl3DMaterial: every bike material takes the haze from the bikes\' own unif
     assert.equal(sh.uniforms.fogCa, G.GL3D.fogU.fogCa, role); assert.notEqual(sh.uniforms.fogCa, G.WALLS3D.fogU.fogCa, role);
   }
 });
+
+// --- the bike sits on the road (GDD 11r): its own shadow, the tyre spots and the soft patch
+// a point's game coordinates (x, y, height) from a drawing-frame point, through the ground basis at the bike
+function toGame(G, b, map, P) {
+  const { O, E } = G.gl3DGroundBasis(b.x, b.y, map), v = P.map((k, i) => k - O[i]), D = G.gl3DDet(E[0], E[1], E[2]);
+  return [b.x + G.gl3DDet(v, E[1], E[2]) / D, b.y + G.gl3DDet(E[0], v, E[2]) / D, G.gl3DDet(E[0], E[1], v) / D];
+}
+const at = (f, u) => f.O.map((k, i) => k + f.X[i] * u[0] + f.Y[i] * u[1] + f.Z[i] * u[2]); // a model point in a frame
+const SUN_K = 1 / Math.tan(40 * Math.PI / 180) / Math.SQRT2; // the sun's ground offset per metre of height, along x and along y
+test('gl3DDet: the determinant of three columns', () => {
+  const { G } = load();
+  assert.equal(G.gl3DDet([1, 0, 0], [0, 1, 0], [0, 0, 1]), 1);
+  assert.equal(G.gl3DDet([0, 1, 0], [1, 0, 0], [0, 0, 1]), -1, 'two columns swapped');
+  assert.equal(G.gl3DDet([2, 0, 0], [0, 3, 0], [0, 0, 1]), 6);
+});
+test('gl3DGroundBasis: the road point and the game axes in the drawing frame (Chase: y turned round)', () => {
+  const { G } = load(); const { O, E } = G.gl3DGroundBasis(10, 20, G.lowMap);
+  assert.deepEqual(O, [10, -20, 0]); assert.deepEqual(E, [[1, 0, 0], [0, -1, 0], [0, 0, 1]]);
+});
+test('gl3DFlatten: every point goes onto the road, points on the road stay, a point 1 m up moves 1.19 m away from the sun', () => {
+  const { G } = load(); const b = { x: 10, y: 20, h: 0.3, lean: 0, aLong: 0 };
+  const f = G.gl3DBikeFrame(b, G.lowMap, 1), flat = G.gl3DFlatten(f, b, G.lowMap);
+  for (const u of [[0, 0, 0], [0.7, 0.1, 0.3], [-0.5, -0.2, 1.2]]) { near(at(flat, u)[2], 0, 1e-9, 'on the road'); }
+  const foot = toGame(G, b, G.lowMap, at(flat, [0.3, 0, 0])), want = toGame(G, b, G.lowMap, at(f, [0.3, 0, 0]));
+  near(foot[0], want[0], 1e-9); near(foot[1], want[1], 1e-9);
+  const top = toGame(G, b, G.lowMap, at(flat, [0, 0, 1]));
+  near(top[0] - b.x, SUN_K, 1e-9, 'towards +x'); near(top[1] - b.y, SUN_K, 1e-9, 'towards +y (the sun is to the north-west)');
+  assert.ok(Math.abs(top[2]) < 1e-9, 'the top\'s shadow is on the road');
+});
+test('gl3DFlatten: in the tilted camera the shadow is as long as the bike drawn (the drawing scale)', () => {
+  const { G, b } = tiltedRider(); b.lean = 0; b.aLong = 0;
+  const VS = G.PHYS.VS * G.CAM.boost, f = G.gl3DBikeFrame(b), flat = G.gl3DFlatten(f, b, G.gl3DPlanePoint);
+  const top = toGame(G, b, G.gl3DPlanePoint, at(flat, [0, 0, 1]));
+  near(top[2], 0, 1e-6, 'on the road'); near(top[0] - b.x, SUN_K * VS, 1e-6); near(top[1] - b.y, SUN_K * VS, 1e-6);
+  assert.ok(VS > 1, 'the bikes are drawn larger than life in the tilted cameras, and so is the shadow');
+});
+test('gl3DFlatten: the lean moves the rider\'s shadow to the inside of the turn; the steered wheel\'s shadow turns', () => {
+  const { G } = load(); const b = { x: 0, y: 0, h: 0, lean: 0, aLong: 0, ctl: { steer: 0.5 } };
+  const head = () => toGame(G, b, G.lowMap, at(G.gl3DFlatten(G.gl3DBikeFrame(b, G.lowMap, 1), b, G.lowMap), [0, 0, 1.3]));
+  const up = head(); b.lean = 0.7; const right = head(); b.lean = -0.7; const left = head();
+  assert.ok(right[1] > up[1] + 0.5, 'a right turn (heading +x on the y-down map) has its inside at +y');
+  assert.ok(left[1] < up[1] - 0.5, 'a left turn: -y');
+  b.lean = 0; const f = G.gl3DBikeFrame(b, G.lowMap, 1);
+  const body = G.gl3DFlatten(f, b, G.lowMap), wheel = G.gl3DFlatten(G.gl3DWheelFrame(f, b.ctl.steer), b, G.lowMap);
+  assert.ok(Math.abs(wheel.X[1] - body.X[1]) > 0.1, 'the front wheel\'s shadow turns with the steering');
+  b.aLong = 9.81; const nose = G.gl3DFlatten(G.gl3DBikeFrame(b, G.lowMap, 1), b, G.lowMap);
+  assert.ok(Math.abs(nose.X[0] - body.X[0]) > 1e-3, 'the pitch moves the shadow');
+});
+test('gl3DContactSpots: a spot under each axle, moved and grown by the fork and the squat; the patch moves inside with the lean', () => {
+  const { G } = load(); const b = { x: 10, y: 20, h: 0, lean: 0, fork: 0, squat: 0 }, S = G.GL3D_SHADE;
+  let s = G.gl3DContactSpots(b, G.lowMap, 1);
+  near(s.front.O[0], 10 + G.BIKE3DMODEL.pivot[0], 1e-9, 'front axle'); near(s.rear.O[0], 10 + S.spot.rear, 1e-9, 'rear axle');
+  near(s.front.O[2], 0, 1e-9, 'on the road'); near(s.front.X[0], S.spot.len, 1e-9); near(Math.abs(s.front.Y[1]), S.spot.wide, 1e-9);
+  near(s.patch.O[0], 10, 1e-9); near(s.patch.O[1], -20, 1e-9, 'upright: the patch under the bike');
+  b.fork = G.FORK_TRAVEL; b.squat = G.SQUAT_TRAVEL; b.lean = 0.6; s = G.gl3DContactSpots(b, G.lowMap, 1);
+  near(s.front.O[0], 10 + G.BIKE3DMODEL.pivot[0] - G.FORK_TRAVEL, 1e-9, 'braking moves the front spot back');
+  near(s.front.X[0], S.spot.len * 1.3, 1e-9, 'and grows it by 30 %');
+  near(s.rear.O[0], 10 + S.spot.rear + G.SQUAT_TRAVEL, 1e-9); near(s.rear.X[0], S.spot.len * 1.3, 1e-9);
+  near(toGame(G, b, G.lowMap, s.patch.O)[1], 20 + S.patch.side * Math.sin(0.6), 1e-9, 'a right turn: the patch moves to +y');
+  near(s.front.Z[2], 1, 1e-9, 'not leaned: flat on the road');
+  assert.ok(s.rear.O[0] < s.patch.O[0] && s.patch.O[0] < s.front.O[0], 'the patch lies between the tyres');
+});
+test('gl3DShadeJoin: vertices merged by their 4 cm cell, collapsed and repeated triangles dropped, poses kept', () => {
+  const { G } = load();
+  const geo = new G.THREE.BufferGeometry(); // two triangles: one with two corners in the same cell, one twice
+  geo.setAttribute('position', new G.THREE.BufferAttribute(new Float32Array([0, 0, 0, 0.005, 0, 0, 0.1, 0, 0, 0, 0.1, 0]), 3));
+  geo.setIndex(new G.THREE.BufferAttribute(new Uint32Array([0, 1, 2, 0, 2, 3, 2, 3, 0]), 1));
+  geo.morphAttributes.position = [new G.THREE.BufferAttribute(new Float32Array([1, 0, 0, 2, 0, 0, 3, 0, 0, 4, 0, 0]), 3)];
+  const acc = { cells: new Map(), pos: [], morph: [], tris: [], seen: new Set() };
+  G.gl3DShadeJoin(acc, geo);
+  assert.equal(acc.pos.length / 3, 3, 'vertices 0 and 1 share a cell'); assert.deepEqual(acc.tris, [0, 1, 2], 'one triangle left');
+  assert.deepEqual(acc.morph[0], [1, 0, 0, 3, 0, 0, 4, 0, 0], 'the kept vertices\' pose offsets');
+  G.gl3DShadeJoin(acc, geo); assert.equal(acc.pos.length / 3, 3, 'a second mesh in the same cells adds nothing');
+});
+test('gl3DSoftTexture: a soft round patch, drawn once', () => {
+  const { G } = load(); const t = G.gl3DSoftTexture(); assert.equal(G.gl3DSoftTexture(), t);
+  assert.ok(t.image.getContext('2d').calls.some(k => k[0] === 'createRadialGradient'));
+});
+test('gl3DShadeMaterial: the shadow is 30 % black through the stencil (each pixel once); spot and patch soft; none writes depth', () => {
+  const { G } = load();
+  const sh = G.gl3DShadeMaterial('shadow');
+  assert.equal(sh.opacity, 0.3); assert.equal(sh.color.getHex(), 0); assert.equal(sh.stencilWrite, true);
+  assert.equal(sh.stencilFunc, 514, 'equal to 0'); assert.equal(sh.stencilZPass, 7682, 'then counted up'); assert.equal(sh.depthWrite, false);
+  const sp = G.gl3DShadeMaterial('spot'), pa = G.gl3DShadeMaterial('patch');
+  assert.equal(sp.opacity, 0.6); assert.equal(pa.opacity, 0.15); assert.equal(sp.map, G.gl3DSoftTexture()); assert.equal(sp.stencilWrite, false);
+});
+test('gl3DShadeGeometry: the roles joined and coarsened (a sixth of the triangles for the whole outline); the rider keeps its poses; built once', () => {
+  const { G } = load(); const tri = g => g.index.count / 3;
+  const bike = G.gl3DShadeGeometry(['body', 'dark']), full = tri(G.gl3DGeometry('body')) + tri(G.gl3DGeometry('dark'));
+  assert.ok(tri(bike) > 500 && tri(bike) < full * 0.6, `${tri(bike)} of ${full} triangles`);
+  const all = ['body', 'dark', 'wheel', 'rider', 'suit', 'helmet'].reduce((n, r) => n + tri(G.gl3DGeometry(r)), 0);
+  const coarse = tri(bike) + tri(G.gl3DShadeGeometry(['wheel'])) + tri(G.gl3DShadeGeometry(['rider', 'suit', 'helmet']));
+  assert.ok(coarse < all / 5, `the whole outline: ${coarse} of ${all} triangles`);
+  assert.equal(G.gl3DShadeGeometry(['body', 'dark']), bike, 'built once');
+  const rider = G.gl3DShadeGeometry(['rider', 'suit', 'helmet']);
+  assert.equal(rider.morphAttributes.position.length, 6, 'the six lean poses');
+  assert.equal(rider.morphAttributes.position[0].count, rider.attributes.position.count);
+  assert.equal(bike.morphAttributes.position, undefined, 'the bike has no poses');
+  const p = bike.attributes.position.array, box = [0, 1, 2].map(j => { let lo = 1e9, hi = -1e9; for (let i = j; i < p.length; i += 3) { lo = Math.min(lo, p[i]); hi = Math.max(hi, p[i]); } return hi - lo; });
+  assert.ok(box[0] > 1.7 && box[2] > 0.9, 'the whole bike is there: ' + box.map(v => v.toFixed(2)));
+});
+test('gl3DShade: the shades of all bikes, five meshes in drawing order, built once per scene', () => {
+  const { G } = load(); G.GL3D.scene = new G.THREE.Scene();
+  const sh = G.gl3DShade(); assert.equal(G.gl3DShade(), sh);
+  assert.deepEqual(['patch', 'bike', 'wheel', 'rider', 'spot'].map(k => sh[k].renderOrder), [-3, -2, -2, -2, -1]);
+  assert.ok(['patch', 'bike', 'wheel', 'spot'].every(k => sh[k].isInstancedMesh && sh[k].instanceMatrix.count === G.GL3D_SHADE.cap));
+  assert.ok(['patch', 'bike', 'wheel', 'rider', 'spot'].every(k => G.GL3D.scene.children.includes(sh[k])));
+  G.GL3D.scene = new G.THREE.Scene(); assert.notEqual(G.gl3DShade(), sh, 'a new scene: built again in it');
+});
+test('gl3DShadeAdd: one instance more, its matrix column by column, no more than the cap', () => {
+  const { G } = load(); G.GL3D.scene = new G.THREE.Scene(); const sh = G.gl3DShadeBegin();
+  G.gl3DShadeAdd(sh.spot, { O: [7, 8, 9], X: [1, 2, 3], Y: [4, 5, 6], Z: [0, 0, 1] });
+  assert.equal(sh.spot.count, 1); assert.deepEqual([...sh.spot.instanceMatrix.array.slice(0, 16)], [1, 2, 3, 0, 4, 5, 6, 0, 0, 0, 1, 0, 7, 8, 9, 1]);
+  for (let k = 0; k < 50; k++) { G.gl3DShadeAdd(sh.spot, { O: [0, 0, 0], X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] }); }
+  assert.equal(sh.spot.count, G.GL3D_SHADE.cap);
+});
+test('gl3DShadeBegin: a new frame starts with no instances and no rider', () => {
+  const { G } = load(); G.GL3D.scene = new G.THREE.Scene(); const sh = G.gl3DShade();
+  sh.bike.count = 5; sh.rider.visible = true; G.gl3DShadeBegin();
+  assert.equal(sh.bike.count, 0); assert.equal(sh.rider.visible, false);
+});
+test('gl3DShadeEnd: sends the instances, shows what has some; the test switch hides all', () => {
+  const { G } = load(); G.GL3D.scene = new G.THREE.Scene(); const sh = G.gl3DShadeBegin();
+  G.gl3DShadeAdd(sh.spot, { O: [0, 0, 0], X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] }); const v0 = sh.spot.instanceMatrix.version;
+  G.gl3DShadeEnd(); assert.equal(sh.spot.visible, true); assert.equal(sh.bike.visible, false, 'no instances: hidden');
+  assert.ok(sh.spot.instanceMatrix.version > v0, 'sent');
+  sh.rider.visible = true; G.PERF.noShade = true; G.gl3DShadeEnd(); G.PERF.noShade = false;
+  assert.equal(sh.spot.visible, false); assert.equal(sh.rider.visible, false);
+});
+test('gl3DShadeNear: the full shadow within 60 m of the camera', () => {
+  const { G } = load(); const b = { x: 100, y: 0 };
+  assert.equal(G.gl3DShadeNear(b, 41, 0), true); assert.equal(G.gl3DShadeNear(b, 39, 0), false);
+});
+test('gl3DPlaceShade: the shadow flat on the road and the spots under the tyres; the rider\'s only on the player\'s bike; a far bike keeps the spots and the patch', () => {
+  const { G, b } = tiltedRider(); G.GL3D.scene = new G.THREE.Scene(); b.lean = 0.4;
+  const sh = G.gl3DShadeBegin(); G.gl3DPlaceBike(b, undefined, undefined, true);
+  assert.deepEqual(['patch', 'bike', 'wheel', 'spot'].map(k => sh[k].count), [1, 1, 1, 2]);
+  assert.equal(sh.rider.visible, true); near(sh.rider.morphTargetInfluences.reduce((u, v) => u + v, 0), 1, 1e-9, 'posed for the lean');
+  const e = sh.bike.instanceMatrix.array; // column-major: the model z axis is e[8..10], the origin e[12..14]
+  const z = toGame(G, b, G.gl3DPlanePoint, [e[12] + e[8], e[13] + e[9], e[14] + e[10]]);
+  near(z[2], 0, 1e-6, 'the shadow\'s up axis lies on the road');
+  const other = Object.assign({}, b, { isPlayer: false, team: 1 }); G.gl3DShadeBegin(); G.gl3DPlaceBike(other, undefined, undefined, true);
+  assert.equal(sh.rider.visible, false, 'other bikes have no rider'); assert.equal(sh.bike.count, 1);
+  G.gl3DShadeBegin(); G.gl3DPlaceBike(b, undefined, undefined, false);
+  assert.deepEqual(['patch', 'bike', 'wheel', 'spot'].map(k => sh[k].count), [1, 0, 0, 2], 'far: only the patch and the spots');
+  assert.equal(sh.rider.visible, false);
+});

@@ -454,6 +454,8 @@ test('drawBikeShadow: one shadow with tyre contact patches, two after a crash, n
   let c = rec(G); G.drawBikeShadow(b, all); assert.equal(n(c), 1); assert.equal(ops(c, 'ellipse').length, 2, 'tyre contact patches');
   G.crashBike(b, G.W, 'lowside'); c = rec(G); G.drawBikeShadow(b, all); assert.equal(n(c), 2);
   b.crashed = false; b.dnf = true; c = rec(G); G.drawBikeShadow(b, all); assert.equal(n(c), 0);
+  b.dnf = false; const on = G.gl3DOn; G.gl3DOn = () => true; c = rec(G); G.drawBikeShadow(b, all); G.gl3DOn = on;
+  assert.equal(c.calls.length, 0, 'a 3D bike draws its own shadow (GDD 11r)');
 });
 test('drawBike: the drawing of the camera in use, stretched, brake light, the rider posed live, knee out, crashed bike and rider apart', () => {
   const { G, b } = riding(100); const spr = G.bikeSprite(b.team, b.num, 'behind');

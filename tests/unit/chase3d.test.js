@@ -134,16 +134,6 @@ test('lowQuad: the tile pool grows as needed and keeps its meshes', () => {
   const { G } = chase(); G.lowInit(); const m = G.lowQuad(3, null);
   assert.equal(G.LOW.pool.length, 4); assert.equal(G.lowQuad(3, null), m); assert.ok(G.LOW.scene.children.includes(m));
 });
-test('lowShadowTexture: a soft round patch, drawn once', () => {
-  const { G } = load(); const t = G.lowShadowTexture(); assert.equal(G.lowShadowTexture(), t);
-  assert.ok(t.image.getContext('2d').calls.some(k => k[0] === 'createRadialGradient'));
-});
-test('lowShadows: one patch under each bike, along its heading; spare ones hidden', () => {
-  const { G } = chase(); G.lowInit(); const bk = [10, 20, 30].map(x => ({ x, y: x / 2, h: x / 40 }));
-  assert.equal(G.lowShadows(bk), 3); const m = G.LOW.shadows[1];
-  near(m.position.x, bk[1].x, 1e-9); near(m.position.y, -bk[1].y, 1e-9); near(m.rotation.z, -bk[1].h, 1e-9); assert.deepEqual([m.scale.x, m.scale.y], [2.2, 0.9]);
-  G.lowShadows(bk.slice(0, 1)); assert.equal(G.LOW.shadows[2].visible, false);
-});
 test('lowInit: the ground scene with grass under everything and the haze, built once', () => {
   const { G } = chase(); G.lowInit(); const sc = G.LOW.scene;
   assert.ok(sc.fog); near(sc.fog.far, G.LOW_VAL.range, 1e-9); assert.ok(sc.children.includes(G.LOW.base)); G.lowInit(); assert.equal(G.LOW.scene, sc);

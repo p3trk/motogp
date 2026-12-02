@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.31.0 (2026-12-02)
+- Rider camera (GDD 11u): the rider's own view over the cockpit (top yoke, fork caps, bars, switches, a working dash with gear, speed and rpm lights, clear screen), from a cockpit view set up in Blender; the tank in the team's colours. After Chase in the C order; its own tuning panel and Camera edit keys. The page grows to about 5.6 MB.
+- Rider camera motion (GDD 11u-b), measured from a real onboard video: the eye moves into corners and nearer the dash, tucks behind the screen on full-throttle straights above 200 km/h, sways and vibrates with speed; the horizon tilts a little (15 %). Sliders Body motion and Tuck.
+- Steering (GDD 5c): new Set lean steering, A and D lean the bike more and the lean stays, Space stands it up, with smooth lean changes when tapping (Steering speed and Steering smoothing sliders). Steering Auto (default): Set lean in the Rider camera, Hold (as before) in the others.
+- Compact top HUD (GDD 11v): one line at the top with the lap time and the gap in seconds and metres to the rider ahead (red while you lose ground, green while you gain). Top HUD Auto (default): Compact in the Rider camera, Full in the others.
+- Speed vision (GDD 11s) replaces the speed blur: at speed the view narrows to where the rider looks, far ahead on the track; the edges go soft, greyer and darker. Behind, CLOSE, Chase and Rider. The option is now called Speed vision; saved blur slider values reset to the new defaults.
+- The bike sits on the road (GDD 11r): its own shadow along the sun, tyre contact spots and a soft patch under it.
+- Wheels (GDD 11t): the rims turn, blur at speed, and the tyres have a sheen.
+- Workflow: changes stop on their branch for Petr to try before they are merged into dev.
+- Tests: new browser tests speed_vision (replaces speed_blur), rider_camera; unit tests for every new function.
+
 ## v1.30.0 (2026-12-02)
 - Zoom out at speed for each camera (GDD 11q-f): two settings in every camera's tuning panel, Zoom out at speed (how many times more the camera shows at 300 km/h, x1 to x4) and Zoom out from (the speed where it starts, 0 to 250 km/h).
 - Behind and CLOSE: they replace Zoom base and Zoom speed factor; the defaults keep the zoom within 3 % of before (Behind x1.40 from 160 km/h, CLOSE x1.07 from 250 km/h). Saved own values are converted once. The zoom out is now the same ratio on every screen, so phones zoom out less at speed than before.

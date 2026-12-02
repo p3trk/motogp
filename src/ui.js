@@ -537,11 +537,13 @@ window.addEventListener('keydown', e => {
   if (PERF.on && e.code === 'Digit8') perfRows();
   if (PERF.on && e.code === 'Digit9') perfNo3D();
 });
+// the camera base is drawn in Chase's 3D world: Chase or Rider (GDD 11o phase 6, 11u)
+function cam3D(base) { return base === 'low' || base === 'rider'; }
 // C and the replay Camera button: Behind -> CLOSE -> Chase -> own cameras -> Top-down -> Behind; also sets the
 // start-screen option (GDD 11a, 11q)
 function camCycle() {
   const order = camOrder(); let m = order.includes(CAM.id) ? CAM.id : CAM.mode;
-  do { m = order[(order.indexOf(m) + 1) % order.length]; } while (camBase(m) === 'low' && !lowAvail()); // Chase and own cameras made from it are skipped where Chase cannot be used (GDD 11o phase 6)
+  do { m = order[(order.indexOf(m) + 1) % order.length]; } while (cam3D(camBase(m)) && !lowAvail()); // Chase, Rider and own cameras made from them are skipped where Chase cannot be used (GDD 11o phase 6, 11u)
   setCamMode(m);
   UI.opts.cam = CAM.id; UI.sync();
   if (UI.state === 'play' && W.paused && !CAMED.on) UI.camIn(camTuned());
@@ -677,8 +679,7 @@ const UI = {
     document.querySelectorAll('.mode').forEach(m => m.setAttribute('aria-pressed', String(m.dataset.mode === o.mode)));
     this.camOpts();
     for (const [id, key] of [['optTrans', 'trans'], ['optAids', 'aids'], ['optAI', 'ai'], ['optCam', 'cam'], ['optGuide', 'guide'], ['optBlur', 'blur'], ['optFx', 'fx'], ['optGfx', 'gfx'], ['optTrain', 'train'], ['optCtl', 'controls'], ['optSide', 'side'], ['optTilt', 'tilt']]) $(id).querySelectorAll('button').forEach(bt => bt.setAttribute('aria-pressed', String(bt.dataset.v === o[key])));
-    const lowBtn = document.querySelector('#optCam [data-v="low"]'); if (lowBtn) lowBtn.hidden = !lowAvail(); // Chase only where it can be used (GDD 11o phase 6)
-    for (const bt of $('optCam').querySelectorAll('button')) if (bt.dataset.own) bt.hidden = camBase(bt.dataset.v) === 'low' && !lowAvail(); // and own cameras made from it (GDD 11q)
+    for (const bt of $('optCam').querySelectorAll('button')) bt.hidden = cam3D(camBase(bt.dataset.v)) && !lowAvail(); // Chase, Rider and own cameras made from them only where they can be used (GDD 11o phase 6, 11q, 11u)
     $('optFuel').value = o.fuel; $('optGrid').value = o.grid; $('optTeam').value = o.team; $('optName').value = o.name; $('optNum').value = o.num;
     const laps = o.mode === 'gp' ? 20 : 10; const L = PHYS.tank * o.fuel / 100; const range = L / PHYS.lapFuel;
     $('optFuelV').textContent = L.toFixed(1) + ' L';
@@ -852,12 +853,12 @@ const UI = {
         const o = ownDelete(CAM.id); if (o) { setCamMode(o.base); this.opts.cam = CAM.id; this.sync(); HUD.msg('CAMERA DELETED', o.name, '#4cc3ff', 1.5); }
         this.camSync();
       });
-      chip('camReset', 'Reset to defaults', () => { ({ low: lowReset, chase: topReset }[CAM.mode] || (() => { camReset(); resize(); }))(); if (W.paused) { CAM.init = false; } this.camSync(); }); // this camera only; an own camera: back to its saved values
+      chip('camReset', 'Reset to defaults', () => { ({ low: lowReset, rider: riderReset, chase: topReset }[CAM.mode] || (() => { camReset(); resize(); }))(); if (W.paused) { CAM.init = false; } this.camSync(); }); // this camera only; an own camera: back to its saved values
       P.appendChild(act);
       let kind = null, rows = [];
       this.camSync = () => {
         const own = !!ownGet(CAM.id), top = CAM.mode === 'chase'; // added cameras (GDD 11q-e) cannot be renamed or deleted
-        const now = { low: 'low', chase: 'top' }[CAM.mode] || 'tilt'; // Top-down: zoom out at speed and Zoom only (GDD 11q-f)
+        const now = { low: 'low', rider: 'rider', chase: 'top' }[CAM.mode] || 'tilt'; // Top-down: zoom out at speed and Zoom only (GDD 11q-f); Rider its own (GDD 11u)
         if (kind !== now) { for (const r of rows) { r.el.remove(); } rows = this.camRows(now); for (const r of rows) { act.before(r.el); } kind = now; }
         $('camTitle').textContent = 'Camera tuning (' + camName(CAM.id) + ')'; rows.forEach(r => r.refresh());
         $('camAdjust').hidden = TouchCtl.on || top; $('camSaveNew').hidden = top; $('camCopy').hidden = top; $('camRename').hidden = !own; $('camDelete').hidden = !own;
@@ -944,10 +945,11 @@ const UI = {
     if (CAMED.on) { CAMED.start = Object.assign({}, camValues(CAM.id)); this.camEdShow(true); } else if (this.camSync) { this.camSync(); }
     return res;
   },
-  camRows(kind) { // the sliders of the tuning panel: 'tilt' the tilted camera's (CAM_SET into TILT), 'low' Chase's (LOW_SET, GDD 11o phase 6), 'top' Top-down's (TOP_SET, GDD 11q-f)
+  camRows(kind) { // the sliders of the tuning panel: 'tilt' the tilted camera's (CAM_SET into TILT), 'low' Chase's (LOW_SET, GDD 11o phase 6), 'rider' Rider's (RIDER_SET, GDD 11u), 'top' Top-down's (TOP_SET, GDD 11q-f)
     const refresh = {}, IO = {
       top: { set: TOP_SET, id: 'camtop_', get: d => TOP_VAL[d.k], put: topSet, after: (d, save) => { if (save && W.paused) { CAM.init = false; } } },
       low: { set: LOW_SET, id: 'camlow_', get: d => LOW_VAL[d.k], put: lowSet, after: (d, save) => { const pk = { vv0: 'vv1', vv1: 'vv0' }[d.k]; if (save && pk) { refresh[pk](); } } }, // Chase is placed each frame; vision speeds keep 10 km/h apart
+      rider: { set: RIDER_SET, id: 'camrider_', get: d => RIDER_VAL[d.k], put: riderSet, after: (d, save) => { const pk = { vv0: 'vv1', vv1: 'vv0' }[d.k]; if (save && pk) { refresh[pk](); } } },
     };
     const io = IO[kind] || { set: CAM_SET, id: 'cam_', get: camGet, put: camSet, after: (d, save) => { if (d.rs && save) { resize(); } if (save && W.paused) CAM.init = false; // paused: the camera barely moves, so snap it to the new zoom/framing
         const pk = { vv0: 'vv1', vv1: 'vv0' }[d.k]; if (save && pk) refresh[pk](); } }; // vision start and full speed keep 10 km/h apart
@@ -1116,5 +1118,5 @@ function boot() {
   requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
   setInterval(() => { if (UI.state === 'menu') { for (let k = 0; k < 4; k++) simStep(SUB); } }, 1000 / 30);
 }
-window.__sgp = { CAMED, OWN, ADDED, TOP_VAL, speedZoom, addLoad, camCode, CAM_VAL, camValues, camEdAhead, tiltAuto, camSetX: (k, v) => camSet(CAM_SET.find(d => d.k === k), v, false), RHX: () => RH, layersX: () => LAYERS.length, LOW, LOW_VAL, LOW_DEF, LOW_FIX, lowEye, lowAvail, lowOn, lowProjectPt, GL3D, gl3DDraw, gl3DOn, gl3DMesh, gl3DBikeFrame, gl3DPoseWeights, GL3D_WHEEL, worldToScreen, gl3DPlanePoint, gl3DProjection, tiltP, Touch: TouchCtl, bikeStyleNames: () => BIKE_STYLES.map(st => st && st.name), setBikeStyleX: n => { BIKE_STYLE = n; for (const k in SPRITES) { delete SPRITES[k]; } }, bikeStyleCount: () => BIKE_STYLES.length - 1, bikeSpriteX: (t, n, v) => bikeSprite(t, n, v), tiltProjectX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } projectTilted(); return { VW, VH, RW, RH }; }, tiltProject3DX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } drawSky(mainCtx); const on = gl3DDraw([]); mainCtx.setTransform(1, 0, 0, 1, 0, 0); if (on) { mainCtx.drawImage(GL3D.canvas, 0, 0); } return { VW, VH, RW, RH, on }; }, ground3DOn, walls3DOn, wallKinds, WALLS3D, WALL_KIND, PERF, TILE_WALLS, SCN, TEAMS, EST, GROUND, SKY, SUN, SIDE3D, sunShadows, walls3DFog, horizonYX: () => { const P = tiltP(), a = tiltA(); return VH - RH * Math.cos(a) * P / (P + RH * Math.sin(a)); }, screenX: () => { const o = document.createElement('canvas'); o.width = cv.width; o.height = cv.height; const g = o.getContext('2d'); g.drawImage(cv, 0, 0); if (GL3D.canvas && GL3D.shown) { g.drawImage(GL3D.canvas, 0, 0, o.width, o.height); } return o; }, worldToScreenX: (x, y) => worldToScreen(x, y), worldToCanvasX: (x, y) => worldToCanvas(x, y), frameX: t => frame(t), setCamModeX: m => setCamMode(m), CAM, RP, Rec, Lib, Ghost, W, T, PHYS, Input, FX, Records, completeLapX: b => completeLap(b), trackLimitsX: b => trackLimits(b), longLapX: b => longLap(b), applyDropX: b => applyDrop(b), limitRefX: (s0, s1) => limitRef(s0, s1), stepBikeX: (b, dt) => stepBike(b, dt, W), SURF, drawWorldX: () => drawWorld(), speedVisionX: dt => speedVision(hudCtx, dt || 0), VIS, speedVibX: () => speedVib(), SPL, GEO, resizeX: () => resize(), drawSpeedLinesX: dt => { ctx = hudCtx; try { drawSpeedLines(dt); } finally { ctx = mainCtx; } }, camNameX: () => TILT_CAM, setupSession, simStep, standings, UI, SUB, TILT, setAIReal: v => { AI_REAL = v; } };
+window.__sgp = { CAMED, OWN, ADDED, RIDER, RIDER_VAL, COCKPIT, riderEye, riderOn, THREE, TOP_VAL, speedZoom, addLoad, camCode, CAM_VAL, camValues, camEdAhead, tiltAuto, camSetX: (k, v) => camSet(CAM_SET.find(d => d.k === k), v, false), RHX: () => RH, layersX: () => LAYERS.length, LOW, LOW_VAL, LOW_DEF, LOW_FIX, lowEye, lowAvail, lowOn, lowProjectPt, GL3D, gl3DDraw, gl3DOn, gl3DMesh, gl3DBikeFrame, gl3DPoseWeights, GL3D_WHEEL, worldToScreen, gl3DPlanePoint, gl3DProjection, tiltP, Touch: TouchCtl, bikeStyleNames: () => BIKE_STYLES.map(st => st && st.name), setBikeStyleX: n => { BIKE_STYLE = n; for (const k in SPRITES) { delete SPRITES[k]; } }, bikeStyleCount: () => BIKE_STYLES.length - 1, bikeSpriteX: (t, n, v) => bikeSprite(t, n, v), tiltProjectX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } projectTilted(); return { VW, VH, RW, RH }; }, tiltProject3DX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } drawSky(mainCtx); const on = gl3DDraw([]); mainCtx.setTransform(1, 0, 0, 1, 0, 0); if (on) { mainCtx.drawImage(GL3D.canvas, 0, 0); } return { VW, VH, RW, RH, on }; }, ground3DOn, walls3DOn, wallKinds, WALLS3D, WALL_KIND, PERF, TILE_WALLS, SCN, TEAMS, EST, GROUND, SKY, SUN, SIDE3D, sunShadows, walls3DFog, horizonYX: () => { const P = tiltP(), a = tiltA(); return VH - RH * Math.cos(a) * P / (P + RH * Math.sin(a)); }, screenX: () => { const o = document.createElement('canvas'); o.width = cv.width; o.height = cv.height; const g = o.getContext('2d'); g.drawImage(cv, 0, 0); if (GL3D.canvas && GL3D.shown) { g.drawImage(GL3D.canvas, 0, 0, o.width, o.height); } return o; }, worldToScreenX: (x, y) => worldToScreen(x, y), worldToCanvasX: (x, y) => worldToCanvas(x, y), frameX: t => frame(t), setCamModeX: m => setCamMode(m), CAM, RP, Rec, Lib, Ghost, W, T, PHYS, Input, FX, Records, completeLapX: b => completeLap(b), trackLimitsX: b => trackLimits(b), longLapX: b => longLap(b), applyDropX: b => applyDrop(b), limitRefX: (s0, s1) => limitRef(s0, s1), stepBikeX: (b, dt) => stepBike(b, dt, W), SURF, drawWorldX: () => drawWorld(), speedVisionX: dt => speedVision(hudCtx, dt || 0), VIS, speedVibX: () => speedVib(), SPL, GEO, resizeX: () => resize(), drawSpeedLinesX: dt => { ctx = hudCtx; try { drawSpeedLines(dt); } finally { ctx = mainCtx; } }, camNameX: () => TILT_CAM, setupSession, simStep, standings, UI, SUB, TILT, setAIReal: v => { AI_REAL = v; } };
 if (document.fonts && document.fonts.ready) { Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1500))]).then(boot).catch(e => { console.error("boot failed", e && e.stack); }); } else boot();

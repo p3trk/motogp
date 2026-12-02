@@ -1626,7 +1626,7 @@ Screenshots in `shots/wheels/`: `side_0`, `side_0_half_gap`, `side_30`, `side_25
 3. A light ring or lettering on the tyre sidewall (as real tyres have)? **Recommended: not now**; it needs texture coordinates the model does not export, and at this size it would read as a white-wall. The sheen comes first.
 4. Blur from 20 to 45 km/h, held turn of 25° a frame above? **Recommended: yes**; these are tuning values, easy to change by eye after building.
 
-## 11u. Rider camera: the rider's own view over the cockpit (proposed 2026-12-02, waiting for approval; version set at Release)
+## 11u. Rider camera: the rider's own view over the cockpit (approved 2026-12-02, questions as recommended; steps 1 to 3 built; version set at Release)
 
 Asked by Petr (2026-12-02): "create rider camera, I have prepared view at Ducati rider debranded without stand - cockpit view.blend".
 
@@ -1669,6 +1669,14 @@ Asked by Petr (2026-12-02): "create rider camera, I have prepared view at Ducati
 1. Exporter and cockpit model; the camera at Petr's eye with the level horizon; the cockpit drawn with textures and team colours. Renders from Blender and from the game side by side, to check the view matches the file.
 2. Glass screen, dash, the player's bike hidden, crash view, tuning panel, Camera edit, own cameras.
 3. Tests and the frame cost check.
+
+*Built (2026-12-02).* Side by side, Blender's view and the game's: `shots/rider_cam/compare.png`; riding: `shots/rider_cam/game_straight.png`, `game_lean.png` (46° of lean, horizon level, cockpit rolled).
+- **Exporter** `tools/export_cockpit.py` (run on the cockpit-view file, writes `src/cockpit3d.js`): reads the Layout viewport (eye, look, 50 mm viewport lens = 71.5° across), puts the scene in the bike export's frame (forward +X, scaled to the game's 1.96 m bike, so the eye is 1.15 m up and 0.20 m behind the centre in game metres), keeps the triangles with a corner within 62° of the view and 3 m of the eye, decimates the tank and shell (6,000) and the frame and engine parts (5,000) and keeps the yoke, bars and switches at full detail (24,115). **35,457 triangles; `src/cockpit3d.js` 1.51 MB; the page 4.1 → 5.6 MB.** Positions int16, normals int8, UVs uint16, textures 1024 px JPEG.
+- **Textures:** only texels the kept triangles use are kept (the rest dark grey: smaller files, and no marks left in parts that are never drawn). The debranded tank texture still had a small "brembo" mark in a used corner; the exporter paints it over (`MARKS`).
+- **Colours (question 2):** Part1 (tank, fairing shell) is the only painted part: its red becomes team colour 1 and every light, not-red texel (the stripes and the light blobs of the tank's pattern) team colour 2, in the shader, keeping the texture's shading. Part4 turned out to be the frame, engine and mechanical parts in greys, so it keeps its own texture (the proposal had both as paint). No paint mask is exported; the shader finds the paint from the colour.
+- **Drawing order, found while measuring:** drawn after the world, the cockpit cost **+37 % to +165 %** over Chase in the headless browser (software GPU), the same with unlit materials: the world was drawn under half the screen, then covered. The cockpit is now drawn **first**, at a thousandth of its depth (`riderNearDepth`, `gl_FragDepth`), so the GPU skips the world behind it; the ground quads test depth in Rider (they never write it); the screen glass is drawn last, over the road. Measured (`tests/rider_camera.test.js`, 1470 × 830 @2x, 200 km/h): **+8.0 %** on the Hangar Straight, **−1.7 %** at Becketts, within the 15 % limit.
+- **Checked:** the cockpit covers 85 % of the lower middle of the screen and nothing above 45 % of the height; at 45° of lean the horizon tilts 0.00° and the cockpit 45.0°; C goes Chase → Rider; no page errors. 581 unit tests.
+- The eye in the file is 1.5 cm left of the centre line (kept as Petr set it); the Eye side slider moves it.
 
 *Tests (§13b).* Unit tests for every new function: the eye at the file's position on a bike at rest, and its path with lean (level horizon at ±50° with roll 0, tilted by the lean with roll 1); the cockpit's own pass and near plane; the paint mask turning red to team colour 1; the dash's gear, speed and lit lights; the C order with Rider after Chase and skipped without 3D; the sliders. Browser test (`tests/rider_camera.test.js`): the cockpit in the lower middle of the screen and the road above it; the horizon level at lean; the frame cost limit.
 

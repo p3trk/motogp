@@ -519,7 +519,7 @@ function crashBike(b, W, why) {
   b.dmg.a = Math.min(1, b.dmg.a + sev * (0.2 + r() * 0.2));
   b.dmg.c = Math.min(1, b.dmg.c + sev * (0.08 + r() * 0.14));
   b.dmg.e = Math.min(1, b.dmg.e + sev * (0.04 + r() * 0.14));
-  b.lean = 0; b.slip = 0; b.ctl.thr = 0; b.ctl.leanT = 0;
+  b.lean = 0; b.slip = 0; b.ctl.thr = 0; b.ctl.leanT = b.ctl.leanSet = b.ctl.leanV = 0;
   W.event(b, 'crash', why);
 }
 function stepCrash(b, dt, W) {
@@ -552,7 +552,7 @@ function respawn(b, W) {
   let d = side * (side > 0 ? T.WR[i] : T.WL[i]) * 0.72;
   if (T.PIT.inZone(sr) && side > 0) d = T.WR[i] * 0.6;
   const [x, y] = T.pt(i, d);
-  b.x = x; b.y = y; b.h = T.H[i]; b.v = 0; b.vs = 0; b.lean = 0; b.ctl.leanT = 0; b.gear = 1; b.crashed = false; b.crash = null; b.slip = 0; b.i = i;
+  b.x = x; b.y = y; b.h = T.H[i]; b.v = 0; b.vs = 0; b.lean = 0; b.ctl.leanT = b.ctl.leanSet = b.ctl.leanV = 0; b.gear = 1; b.crashed = false; b.crash = null; b.slip = 0; b.i = i;
   b.s = i * T.DS; b.d = d; b.prevS = b.s;
   if (b.isPlayer) b.respawnGrace = 2;
   W.event(b, 'rejoin');

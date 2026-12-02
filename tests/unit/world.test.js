@@ -468,17 +468,17 @@ test('crashText: crash message by cause', () => {
 test('setLeanStep, playerControl: A/D move the lean at 90 deg/s and it stays; the other key goes through upright; Space stands up', () => {
   const { G, b } = session('practice'); const K = G.Input.k, c = b.ctl, dt = 1 / 120, D = Math.PI / 180;
   assert.equal(G.UI.opts.steer, 'set', 'the default on this branch'); assert.equal(G.UI.opts.steerRate, 90);
-  b.v = 150 / 3.6; b.leanMax = 50 * D; b.lean = 0; c.leanT = 0;
-  K.KeyD = true; for (let k = 0; k < 12; k++) { G.playerControl(b, dt); } near(c.leanT / D, 9, 1e-6, '100 ms of D: 9 deg');
-  K.KeyD = false; for (let k = 0; k < 600; k++) { G.playerControl(b, dt); } near(c.leanT / D, 9, 1e-6, 'let go: stays for 5 s');
-  K.KeyA = true; for (let k = 0; k < 24; k++) { G.playerControl(b, dt); } near(c.leanT / D, -9, 1e-6, 'A: back through upright to the left');
-  K.KeyA = false; K.KeyD = true; for (let k = 0; k < 240; k++) { G.playerControl(b, dt); } near(c.leanT / D, 50, 1e-6, 'held: no further than the bike can lean');
-  K.KeyD = false; K.KeyA = true; G.playerControl(b, dt); near(c.leanT / D, 50 - 0.75, 1e-6, 'so A takes lean off at once');
-  K.KeyA = false; K.Space = true; G.playerControl(b, dt); assert.equal(c.leanT, 0, 'Space: upright');
-  K.KeyD = true; G.playerControl(b, dt); near(c.leanT / D, 0.75, 1e-6, 'a press with Space still down moves on from upright');
-  K.KeyD = false; K.Space = false; b.lean = 30 * D; b.leanMax = 10 * D; c.leanT = 30 * D; G.playerControl(b, dt); near(c.leanT / D, 30, 1e-6, 'no key: kept even where the cap fell (the bike limits itself)');
-  b.v = 4 / 3.6; G.playerControl(b, dt); assert.equal(c.leanT, 0, 'upright when stopped');
-  b.v = 150 / 3.6; G.UI.opts.steerRate = 180; b.leanMax = 64 * D; K.KeyD = true; G.setLeanStep(b, 1, false, 0.1); near(c.leanT / D, 18, 1e-6, 'Steering speed');
+  b.v = 150 / 3.6; b.leanMax = 50 * D; b.lean = 0; c.leanT = 0; c.leanSet = 0; c.leanV = 0;
+  K.KeyD = true; for (let k = 0; k < 12; k++) { G.playerControl(b, dt); } near(c.leanSet / D, 9, 1e-6, '100 ms of D: 9 deg');
+  K.KeyD = false; for (let k = 0; k < 600; k++) { G.playerControl(b, dt); } near(c.leanSet / D, 9, 1e-6, 'let go: stays for 5 s');
+  K.KeyA = true; for (let k = 0; k < 24; k++) { G.playerControl(b, dt); } near(c.leanSet / D, -9, 1e-6, 'A: back through upright to the left');
+  K.KeyA = false; K.KeyD = true; for (let k = 0; k < 240; k++) { G.playerControl(b, dt); } near(c.leanSet / D, 50, 1e-6, 'held: no further than the bike can lean');
+  K.KeyD = false; K.KeyA = true; G.playerControl(b, dt); near(c.leanSet / D, 50 - 0.75, 1e-6, 'so A takes lean off at once');
+  K.KeyA = false; K.Space = true; G.playerControl(b, dt); assert.equal(c.leanSet, 0, 'Space: upright');
+  K.KeyD = true; G.playerControl(b, dt); near(c.leanSet / D, 0.75, 1e-6, 'a press with Space still down moves on from upright');
+  K.KeyD = false; K.Space = false; b.lean = 30 * D; b.leanMax = 10 * D; c.leanSet = 30 * D; G.playerControl(b, dt); near(c.leanSet / D, 30, 1e-6, 'no key: kept even where the cap fell (the bike limits itself)');
+  b.v = 4 / 3.6; G.playerControl(b, dt); assert.equal(c.leanSet, 0, 'upright when stopped');
+  b.v = 150 / 3.6; G.UI.opts.steerRate = 180; b.leanMax = 64 * D; K.KeyD = true; G.setLeanStep(b, 1, false, 0.1); near(c.leanSet / D, 18, 1e-6, 'Steering speed');
   K.KeyD = false; G.UI.opts.steerRate = 90;
 });
 test('setLeanStep, respawn: the bike follows the set lean at its roll rate; crashes and respawns set it upright', () => {
@@ -489,4 +489,15 @@ test('setLeanStep, respawn: the bike follows the set lean at its roll rate; cras
   near(b.lean / D, c.leanT / D, 0.01, 'the bike holds the set lean'); assert.ok(b.lean / D > 15 && b.lean / D < 20);
   K.KeyW = false; G.crashBike(b, G.W, 'lowside'); assert.equal(c.leanT, 0, 'crash');
   c.leanT = 0.5; G.respawn(b, G.W); assert.equal(c.leanT, 0, 'back on the track');
+});
+
+// --- smoother lean changes (GDD 5c-b) -----------------------------------------------------------------------------
+test('setLeanSmooth: the target eases to the set lean with no bounce: 50 % in 0.12 s, 95 % in 0.33 s; 0 is at once', () => {
+  const { G, b } = session('practice'); const c = b.ctl, D = Math.PI / 180, dt = 1 / 120;
+  assert.equal(G.UI.opts.steerSmooth, 0.07, 'the default');
+  c.leanT = 0; c.leanV = 0; c.leanSet = 9 * D; let t = 0, t50 = 0, t95 = 0, over = 0;
+  while (t < 1) { G.setLeanSmooth(c, dt); t += dt; if (!t50 && c.leanT >= 4.5 * D) { t50 = t; } if (!t95 && c.leanT >= 0.95 * 9 * D) { t95 = t; } over = Math.max(over, c.leanT - 9 * D); }
+  near(t50, 0.117, 0.01); near(t95, 0.33, 0.02); assert.ok(over < 1e-6, 'no overshoot'); near(c.leanT, 9 * D, 1e-4, 'settled after 1 s');
+  c.leanT = 0; c.leanV = 0; G.setLeanSmooth(c, 0.5); assert.ok(c.leanT > 8 * D && c.leanT <= 9 * D + 1e-9, 'a long step stays stable');
+  G.UI.opts.steerSmooth = 0; c.leanT = 0; G.setLeanSmooth(c, dt); assert.equal(c.leanT, 9 * D, 'smoothing 0: at once'); G.UI.opts.steerSmooth = 0.07;
 });

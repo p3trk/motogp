@@ -232,14 +232,26 @@ const STEER_RAMP_S = 0.35; // seconds for the keyboard steer to reach the full l
 // Set lean steering (GDD 5c): A and D move the lean target at the Steering speed (deg/s, UI.opts.steerRate) while held;
 // let go, it stays; Space sets it upright; it is kept within the lean the bike can reach, and upright below stop (m/s)
 const SET_LEAN = { stop: 5 / 3.6 };
+// c.leanSet is the set lean (the yellow dot on the gauge); c.leanT, the target the physics follows, eases towards it
+// (setLeanSmooth, GDD 5c-b)
 function setLeanStep(b, st, up, dt) {
   const c = b.ctl, reach = b.leanMax ?? PHYS.maxLean;
-  if (up && !c.upPrev) { c.leanT = 0; } // Space: stand up (on the press, not while held)
+  let L = c.leanSet ?? c.leanT;
+  if (up && !c.upPrev) { L = 0; } // Space: stand up (on the press, not while held)
   c.upPrev = up;
-  c.leanT += st * (UI.opts.steerRate || 90) * DEG * dt;
-  if (st !== 0) { c.leanT = clamp(c.leanT, -Math.max(reach, Math.abs(b.lean)), Math.max(reach, Math.abs(b.lean))); } // never far ahead of the bike
-  if (b.v < SET_LEAN.stop) { c.leanT = 0; }
-  c.leanT = clamp(c.leanT, -PHYS.maxLean, PHYS.maxLean);
+  L += st * (UI.opts.steerRate || 90) * DEG * dt;
+  if (st !== 0) { L = clamp(L, -Math.max(reach, Math.abs(b.lean)), Math.max(reach, Math.abs(b.lean))); } // never far ahead of the bike
+  if (b.v < SET_LEAN.stop) { L = 0; }
+  c.leanSet = clamp(L, -PHYS.maxLean, PHYS.maxLean);
+  return setLeanSmooth(c, dt);
+}
+// the target the physics follows eases towards the set lean like a spring with no bounce (critically damped) with the
+// response time UI.opts.steerSmooth (s, 0: at once): a tap becomes an S-curve instead of a snap (GDD 5c-b)
+function setLeanSmooth(c, dt) {
+  const tau = UI.opts.steerSmooth ?? 0.07;
+  if (tau <= 0) { c.leanT = c.leanSet; c.leanV = 0; return c.leanT; }
+  const w = 1 / tau, n = Math.max(1, Math.ceil(dt * w / 0.15)), h = dt / n; // small sub-steps keep it stable for any dt
+  for (let k = 0; k < n; k++) { c.leanV = (c.leanV || 0) + (w * w * (c.leanSet - c.leanT) - 2 * w * (c.leanV || 0)) * h; c.leanT += c.leanV * h; }
   return c.leanT;
 }
 function playerControl(b, dt) {

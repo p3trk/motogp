@@ -247,7 +247,7 @@ Asked by Petr (2026-12-02), after lean hold and roll inertia were tried and reve
 3. No automatic stand-up at all (only Space, the other key, or stopping)? **Recommended: yes**, so the bike does only what you ask.
 4. Keep today's steering as the option **Hold**, default Set lean on this branch? **Recommended: yes.**
 
-**5c-b. Smoother lean changes when tapping (proposed 2026-12-02, waiting for approval)**
+**5c-b. Smoother lean changes when tapping (approved 2026-12-02, as recommended; built on `feature/set-lean`, waiting for Petr to ride it)**
 
 Petr, riding Set lean: "motion of leaning should be more smoothing when tapping".
 
@@ -259,6 +259,8 @@ Petr, riding Set lean: "motion of leaning should be more smoothing when tapping"
 - **Cost:** a held key follows about 0.13 s behind, so 50° comes at about **0.68 s** (0.55 s now). Space stands the bike up just as smoothly.
 - **Slider:** **Steering smoothing** in the options, 0–0.2 s (0 = today's snap), so you can tune it while riding.
 - The bike's roll rate limit, the physics, Hold steering, phone tilt and the AI are unchanged (no roll inertia for the whole bike, which was the part of the reverted lean hold that made the turn-in heavy).
+
+*Built (2026-12-02), measured at 150 km/h:* one 100 ms tap → 9.7°, half of it at 0.16 s, 95 % at 0.39 s, peak roll **47°/s** (92°/s before, in a snap); taps of 100 ms every 250 ms: 15.5° at 0.5 s, 33° at 1 s, 57° at 2 s, no swing back; D held → 50° at **0.69 s**; Space → upright as before (from 45° to 26° in 0.2 s, upright by 1 s). The set lean is `c.leanSet` (the gauge's dot), the physics follows `c.leanT` (`setLeanSmooth`). Option **Steering smoothing** 0–0.2 s, default 0.07.
 
 *Tests:* a 9° step reaches 50 % in about 0.12 s and 95 % in about 0.3 s with no overshoot; smoothing 0 gives today's behaviour; held D to 50° in about 0.68 s; the tap table measured again.
 

@@ -1797,7 +1797,7 @@ Asked by Petr (2026-12-02): "Use video 'Screen Recording 2026-12-02 at 11.42.07'
 3. Tuck on the straights now (the video shows it clearly), changing your answer to §11u question 4? **Recommended: yes**, with the Tuck slider to switch it off.
 4. Leave out the head turns (looking down and aside)? **Recommended: leave out.**
 
-## 11v. Compact top HUD: lap time and the gap to the rider ahead (proposed 2026-12-02, waiting for approval; version set at Release)
+## 11v. Compact top HUD: lap time and the gap to the rider ahead (approved 2026-12-02, questions as recommended; built on `feature/compact-hud`, waiting for Petr before merging; version set at Release)
 
 Asked by Petr (2026-12-02): "redesign top HUD showing times... in rider mode when braking it blocks sight - please make them as compact as possible showing only lap time and indicator of how much you're losing to reach next opponent in front of you - time and meters".
 
@@ -1814,6 +1814,8 @@ Asked by Petr (2026-12-02): "redesign top HUD showing times... in rider mode whe
 - **Hidden in the compact HUD:** position and lap counter panel, LAST / BEST / PB, the sector strip, the RECOMMENDED speed panel, the corner countdown, the corner name, the gaps behind, the large lap flash. The timing tower (left), track map (right), dashboard and status panels stay as they are (they are at the sides and the bottom).
 - **Option** on the start screen: **Top HUD: Auto / Full / Compact**, default **Auto = Compact in the Rider camera, Full in the others** (as Steering Auto, §5c-c). Saved in `sgp_opts`.
 - Phones keep their own top HUD (§11g).
+
+*Built (2026-12-02).* `hudMode`, `gapTarget`, `gapTrend`, `drawCompactTop` in `src/ui.js`. In a race in the Rider camera, braking at 188 km/h in 12th: the strip `1:22.233   ▲ 0.73 s · 41 m` (green, closing) at the top edge, the road ahead clear (`shots/compact_hud_rider.png`). Everything drawn in the middle of the screen is within the top 40 px (unit test). The HUD messages (CAMERA, CURVE TRAINING...) still show in the middle of the screen as before.
 
 *Tests (§13b).* Unit tests: the strip shows the running lap time and, for 3 s after the line, the lap just finished; the race gap in seconds and metres to the rider one place ahead, ▼ in the lead; practice: the nearest bike or ghost ahead within 1 km, else the delta to best; the colour red when the gap grows, green when it shrinks; Auto gives Compact in Rider and Full elsewhere; nothing of the full stack is drawn in Compact. Browser test: in Rider at 250 km/h braking the HUD covers no more than the top 40 px of the screen.
 

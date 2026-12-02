@@ -560,3 +560,52 @@ test('adaptQuality: a slow machine first gets 2-row road strips, then 1x pixels,
   G.perfAvg = 0.033; G.perfN = 181; G.adaptQuality(); assert.equal(G.DPR_CAP, 1, 'then 1x pixels');
   G.UI.state = 'menu'; G.TILT.rows = 1; G.perfAvg = 0.05; G.perfN = 999; G.adaptQuality(); assert.equal(G.TILT.rows, 1, 'only while playing');
 });
+
+// --- compact top HUD (GDD 11v) ------------------------------------------------------------------------------------
+// the race spread out along the road: 10 m apart, the player in the middle of the field
+const spread = W => { W.bikes.forEach((k, i) => { k.held = false; k.progress = 400 - i * 10; }); W.player.progress = 255; };
+test('hudMode: Auto is Compact in the Rider camera and Full in the others; a fixed choice wins', () => {
+  const { G } = play('practice'); assert.equal(G.UI.opts.hud, 'auto');
+  for (const [m, want] of [['behind', 'full'], ['close', 'full'], ['low', 'full'], ['rider', 'compact'], ['chase', 'full']]) { G.CAM.mode = m; assert.equal(G.hudMode(), want, m); }
+  G.UI.opts.hud = 'compact'; G.CAM.mode = 'behind'; assert.equal(G.hudMode(), 'compact'); G.UI.opts.hud = 'full'; G.CAM.mode = 'rider'; assert.equal(G.hudMode(), 'full');
+});
+test('gapTarget, gapRace, gapRoad: race, the rider a place ahead in seconds and metres, in the lead the one behind; practice, the nearest bike or ghost ahead within 1 km', () => {
+  const { G, W } = play('sprint'); const b = W.player; W.phase = 'run'; spread(W);
+  const st = G.standings(), pos = st.indexOf(b) + 1, ahead = st[pos - 2];
+  const g = G.gapTarget(b, st, pos); assert.equal(g.o, ahead); assert.equal(g.dir, 1); near(g.m, Math.max(0, ahead.progress - b.progress), 1e-9); assert.ok(g.s >= 0);
+  const g1 = G.gapTarget(st[0], st, 1); assert.equal(g1.dir, -1, 'in the lead: the rider behind'); assert.equal(g1.o, st[1]);
+  W.phase = 'lights'; assert.equal(G.gapTarget(b, st, pos), null, 'not before the start');
+  const p = play('practice'); const P = p.G, q = P.W.player; q.s = 100; q.v = 50;
+  assert.equal(P.gapTarget(q, [], 1), null, 'nobody near');
+  const o = { s: 160, dnf: false, crashed: false }; P.W.bikes.push(o);
+  const h = P.gapTarget(q, [], 1); assert.equal(h.o, o); near(h.m, 60, 1e-9); near(h.s, 1.2, 1e-9);
+  o.s = 100 + 1500; assert.equal(P.gapTarget(q, [], 1), null, 'more than 1 km away');
+  o.s = 50; assert.equal(P.gapTarget(q, [], 1), null, 'behind'); o.s = (100 - 30 + P.T.L) % P.T.L; assert.equal(P.gapTarget(q, [], 1), null);
+  q.s = P.T.L - 20; o.s = 30; near(P.gapTarget(q, [], 1).m, 50, 1e-6, 'across the line');
+});
+test('gapTrend: red (+1) while the gap grows over 2 s, green (-1) while it shrinks, steady within 0.02 s; a new rider starts afresh', () => {
+  const { G, W } = play('practice'); const o = {}, g = s => ({ o, dir: 1, s });
+  W.time = 0; assert.equal(G.gapTrend(g(1)), 0);
+  for (let k = 1; k <= 120; k++) { W.time = k / 60; G.gapTrend(g(1 + k / 600)); } assert.equal(G.gapTrend(g(1.2)), 1, 'growing: losing');
+  for (let k = 121; k <= 360; k++) { W.time = k / 60; G.gapTrend(g(1.2 - (k - 120) / 600)); } assert.equal(G.gapTrend(g(0.8)), -1, 'shrinking: gaining');
+  for (let k = 361; k <= 600; k++) { W.time = k / 60; G.gapTrend(g(0.8)); } assert.equal(G.gapTrend(g(0.8)), 0, 'steady');
+  assert.equal(G.gapTrend({ o: {}, dir: 1, s: 5 }), 0, 'another rider: afresh'); assert.equal(G.gapTrend(null), 0);
+  const b = { o, dir: -1, s: 1 }; W.time = 20; G.gapTrend(b); W.time = 22; assert.equal(G.gapTrend({ o, dir: -1, s: 0.5 }), 1, 'the rider behind closing in: red');
+});
+test('drawCompactTop, compactLap, compactGap, drawHUD: Compact draws one line at the top: lap time and the gap; none of the full stack', () => {
+  const { G, W } = play('sprint'); const b = W.player; W.phase = 'run'; spread(W); G.CAM.mode = 'rider';
+  b.outLap = false; b.lapStartT = W.time - 63.5; const c = rec(G); G.drawHUD(1 / 60); const t = texts(c);
+  assert.ok(t.includes('1:03.500'), 'the running lap time'); assert.ok(t.some(x => /^▲ \d+\.\d\d s · \d+ m$/.test(x)), 'the gap: ▲ s · m');
+  for (const s of ['LAP', 'RECOMMENDED']) { assert.ok(!t.includes(s), s); } assert.ok(!t.some(x => x.startsWith('LAST ')), 'no LAST / BEST');
+  assert.ok(t.includes('KM/H') && t.includes('FUEL'), 'dashboard and status stay');
+  const tops = c.calls.filter(o => o[0] === 'fillText' && o[2] > 300 && o[2] < G.VW - 300).map(o => o[3]); assert.ok(Math.max(...tops) < 40, 'within the top 40 px in the middle');
+  const P = G.standings().indexOf(b) + 1; G.HUD.lap(61.234, true, false, false); const c2 = rec(G); G.drawCompactTop(b, G.standings(), P); assert.ok(texts(c2).includes('1:01.234'), 'the lap just finished');
+  G.HUD.lapFlash.age = 3.5; const c3 = rec(G); G.drawCompactTop(b, G.standings(), P); assert.ok(texts(c3).includes('1:03.500'), 'after 3 s: the running lap again');
+  G.CAM.mode = 'behind'; const c4 = rec(G); G.drawHUD(1 / 60); assert.ok(texts(c4).includes('LAP'), 'Full in Behind');
+});
+test('compactDelta: the delta to the best lap with nobody near, green when ahead of it; none on an out lap', () => {
+  const { G, W } = play('practice'); const b = W.player; b.outLap = false; b.s = 55;
+  W.bestTrace = []; W.curTrace = []; W.bestTrace[5] = 30; W.curTrace[5] = 30.31;
+  assert.deepEqual(G.compactDelta(b), ['+0.31 BEST', '#e3312a']); W.curTrace[5] = 29.8; assert.equal(G.compactDelta(b)[1], '#3ad17a');
+  b.outLap = true; assert.equal(G.compactDelta(b), null); b.outLap = false; W.curTrace[5] = 0; assert.equal(G.compactDelta(b), null);
+});

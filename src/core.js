@@ -353,7 +353,7 @@ const RIDERS = [
 function makeBike(o) {
   return Object.assign({
     id: 0, name: '', short: '', num: 0, team: 0, isPlayer: false,
-    x: 0, y: 0, h: 0, v: 0, vs: 0, lean: 0, roll: 0, leanTc: 0, gear: 1, rpm: PHYS.idle, rpmVis: PHYS.idle, shiftCut: 0,
+    x: 0, y: 0, h: 0, v: 0, vs: 0, lean: 0, gear: 1, rpm: PHYS.idle, rpmVis: PHYS.idle, shiftCut: 0,
     ctl: { thr: 0, brk: 0, leanT: 0, steer: 0 }, assist: true, auto: true,
     fuel: PHYS.tank, dmg: { e: 0, a: 0, c: 0 }, slip: 0, aLongPrev: 0, draft: 0, wheelie: 0, dist: 0,
     i: 0, s: 0, d: 0, surf: 0, prevS: 0,
@@ -398,19 +398,6 @@ function driveCapAt(lean, gripMax) {
   const L0 = 25 * DEG, leanGrip = Math.atan(gripMax / G), floor = 0.2 * G;
   return floor + (PHYS.wheelie - floor) * (1 - sstep((Math.abs(lean) - L0) / Math.max(leanGrip - L0, DEG)));
 }
-// roll inertia (GDD 5c): the roll rate builds up and dies down at most ROLL_ACC (770 deg/s2: the full 92 deg/s in 0.12 s)
-const ROLL_ACC = 770 * DEG;
-// one step of the lean towards its target tgt at most rate (rad/s), with the roll rate roll carried over and changed by
-// at most ROLL_ACC*dt; near the target it slows in time (the rate that can still stop in the lean left, in whole steps
-// of dt), so it arrives with the roll run out; if it would pass the target it stops on it and the roll runs out at
-// ROLL_ACC (no jump). Returns [lean, roll]
-function rollStep(lean, roll, tgt, rate, dt) {
-  const err = tgt - lean, a = ROLL_ACC * dt, n = (Math.sqrt(1 + 8 * Math.abs(err) / (a * dt)) - 1) / 2; // n steps of braking at ROLL_ACC cover the lean left
-  const want = Math.sign(err) * Math.min(rate, a * n);
-  const r1 = roll + clamp(want - roll, -ROLL_ACC * dt, ROLL_ACC * dt), next = lean + r1 * dt;
-  if (err !== 0 && Math.sign(tgt - next) !== Math.sign(err)) { return [tgt, roll - clamp(roll, -ROLL_ACC * dt, ROLL_ACC * dt)]; } // arrived
-  return [next, r1];
-}
 function leanRate(v) { return Math.min(leanRiderRate(), LEAN_DAMP / Math.max(v, 1)); }
 // the most a bike leans at speed v (m/s), to either side (GDD 11m). Zero when stopped: a bike cannot hold a lean at
 // standstill. It rises to the grip maximum PHYS.maxLean by about 50 km/h, stays there to 150 km/h, and falls to
@@ -445,7 +432,7 @@ function stepBike(b, dt, W) {
     const maxL = Math.min(leanCap, Math.atan(latCap / G) * 0.985); tgt = clamp(tgt, -maxL, maxL);
   }
   const rate = leanRate(v) * (1 - 0.2 * b.dmg.c);
-  [b.lean, b.roll] = rollStep(b.lean, b.roll || 0, tgt, rate, dt); b.leanTc = tgt; // roll inertia (GDD 5c); leanTc: the target the bike can reach
+  b.lean += clamp(tgt - b.lean, -rate * dt, rate * dt);
   // --- path curvature from lean angle: tan(lean) = v^2 * k / g
   let kap = G * Math.tan(b.lean) / Math.max(v * v, 30);
   if (v < 7) kap = lerp(c.steer * 0.3, kap, v / 7);
@@ -531,7 +518,7 @@ function crashBike(b, W, why) {
   b.dmg.a = Math.min(1, b.dmg.a + sev * (0.2 + r() * 0.2));
   b.dmg.c = Math.min(1, b.dmg.c + sev * (0.08 + r() * 0.14));
   b.dmg.e = Math.min(1, b.dmg.e + sev * (0.04 + r() * 0.14));
-  b.lean = 0; b.roll = 0; b.slip = 0; b.ctl.thr = 0;
+  b.lean = 0; b.slip = 0; b.ctl.thr = 0;
   W.event(b, 'crash', why);
 }
 function stepCrash(b, dt, W) {
@@ -564,7 +551,7 @@ function respawn(b, W) {
   let d = side * (side > 0 ? T.WR[i] : T.WL[i]) * 0.72;
   if (T.PIT.inZone(sr) && side > 0) d = T.WR[i] * 0.6;
   const [x, y] = T.pt(i, d);
-  b.x = x; b.y = y; b.h = T.H[i]; b.v = 0; b.vs = 0; b.lean = 0; b.roll = 0; b.ctl.leanT = 0; b.gear = 1; b.crashed = false; b.crash = null; b.slip = 0; b.i = i;
+  b.x = x; b.y = y; b.h = T.H[i]; b.v = 0; b.vs = 0; b.lean = 0; b.gear = 1; b.crashed = false; b.crash = null; b.slip = 0; b.i = i;
   b.s = i * T.DS; b.d = d; b.prevS = b.s;
   if (b.isPlayer) b.respawnGrace = 2;
   W.event(b, 'rejoin');

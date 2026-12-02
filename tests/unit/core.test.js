@@ -214,7 +214,7 @@ test('stepBike: no fuel, no drive', () => {
   const { G, b } = soloBike({ v: 20, gear: 2, fuel: 0 }); b.ctl.thr = 1;
   run(G, b, 0.5); assert.ok(b.v < 20);
 });
-test('stepBike, rollStep: lean follows the target at a limited roll rate, with roll inertia', () => {
+test('stepBike: lean follows the target at a limited roll rate', () => {
   const { G, b } = soloBike({ v: 40, gear: 3 }); b.ctl.leanT = PHYS.maxLean; b.ctl.thr = 0.3;
   G.stepBike(b, 0.05, G.W); assert.ok(b.lean > 0 && b.lean < 0.2);
   run(G, b, 1); assert.ok(b.lean > 0.5); assert.ok(Math.abs(G.angWrap(b.h - T.H[b.i])) > 0.05, 'the bike turned');
@@ -381,14 +381,4 @@ test('stepBike: without aids, full throttle at big lean spins the rear and a hel
 });
 test('T.speedProfile: the traction pass uses the drive cap at the racing line lean, so the ideal lap is slower (GDD 5b)', () => {
   const p = T.speedProfile(PHYS.mu * 0.97); assert.ok(p.lapTime > 130 && p.lapTime < 134, 'ideal lap ' + p.lapTime);
-});
-
-test('rollStep: the roll rate builds up at 770 deg/s2 to the top rate and stops on the target without a jump', () => {
-  const { G } = load(); const D = Math.PI / 180, dt = 1 / 120, rate = 92 * D, A = 770 * D;
-  let lean = 0, roll = 0, prev = 0, t = 0, maxJump = 0, over = 0, full = 0;
-  while (t < 1.5) { [lean, roll] = G.rollStep(lean, roll, 40 * D, rate, dt); maxJump = Math.max(maxJump, Math.abs(roll - prev)); prev = roll; over = Math.max(over, lean - 40 * D); t += dt; if (roll >= rate - 1e-9 && !full) { full = t; } }
-  near(full, 0.12, 0.01, 'full roll rate after 0.12 s'); assert.ok(maxJump <= A * dt + 1e-9, 'never more than the roll acceleration a step');
-  near(lean, 40 * D, 1e-9, 'on the target'); near(roll, 0, 1e-9, 'stopped'); assert.ok(over < 0.002 * D, 'no overshoot');
-  [lean, roll] = G.rollStep(10 * D, 0, 10 * D, rate, dt); assert.deepEqual([lean, roll], [10 * D, 0], 'at rest on the target');
-  const [l2, r2] = G.rollStep(0, 0, -5 * D, rate, dt); assert.ok(r2 < 0 && r2 >= -A * dt - 1e-12 && l2 < 0, 'either way');
 });

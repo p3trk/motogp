@@ -147,7 +147,7 @@ function placeGrid(b, k) {
 function placeTraining(b, tr) {
   const s = T.wrapS(tr.s), i = T.idx(s), [x, y] = T.pt(i, 0);
   let gear = 6; for (let g = 1; g <= 6; g++) if (rpmFor(tr.v, g) <= 15000) { gear = g; break; }
-  Object.assign(b, { x, y, h: T.H[i], i, s, d: 0, prevS: s, v: tr.v, vs: 0, lean: 0, roll: 0, gear, outLap: true, lap: 0, dist: 3000, trainHold: true });
+  Object.assign(b, { x, y, h: T.H[i], i, s, d: 0, prevS: s, v: tr.v, vs: 0, lean: 0, gear, outLap: true, lap: 0, dist: 3000, trainHold: true });
   b.rpm = b.rpmVis = Math.max(PHYS.idle, rpmFor(tr.v, gear));
 }
 // fuel use in litres per lap for the HUD (GDD 11): litres burned since the start over the distance ridden, so the
@@ -228,43 +228,7 @@ function startMoment(b) {
   if (Rec.cur) Rec.cur.start.t = r2(W.time, 1000);
 }
 
-const STEER_RAMP_S = 0.35; // seconds for the keyboard steer to reach the full lean target (GDD 1.26.0); Lean hold Off
-// lean hold (GDD 5c): a press moves the target slowly for its first slowT seconds, then fast (rad/s); with no key for
-// idle seconds the target drifts back to upright at drift (rad/s)
-// let go, the target is kept no further than where the roll can stop smoothly plus over (rad), so a long press stops
-// near the lean the bike has, while a tap keeps its few degrees
-const LEAN_HOLD = { slow: 30 * DEG, fast: 180 * DEG, slowT: 0.12, idle: 0.25, drift: 25 * DEG, over: 4 * DEG };
-// the keyboard's lean target with lean hold (GDD 5c): st the key steer (-1 left, 1 right, 0 none), both: both keys down
-function leanHoldStep(b, st, both, dt) {
-  const c = b.ctl, H = LEAN_HOLD;
-  if (st !== 0) {
-    if (c.dir !== st) { leanHoldPress(b, st); }
-    c.leanT += st * (c.press < H.slowT ? H.slow : H.fast) * dt; c.press += dt; c.idle = 0;
-  } else {
-    if (c.dir && !both) { leanHoldRelease(b); }
-    c.dir = 0; c.press = 0;
-    c.idle = both ? 0 : (c.idle || 0) + dt;
-    if (c.idle > H.idle) { c.leanT -= clamp(c.leanT, -H.drift * dt, H.drift * dt); }
-  }
-  c.leanT = clamp(c.leanT, -PHYS.maxLean, PHYS.maxLean);
-  return c.leanT;
-}
-// a new press of the steer key st (GDD 5c): the target starts from the lean the bike has now, unless it is already
-// further that way; returns the target
-function leanHoldPress(b, st) {
-  const c = b.ctl;
-  c.press = 0; c.dir = st;
-  if ((c.leanT - b.lean) * st < 0) { c.leanT = b.lean; }
-  return c.leanT;
-}
-// a steer key let go (GDD 5c): the target is kept no further than the bike can lean (its last reachable target) and no
-// further than where its roll can stop smoothly plus LEAN_HOLD.over; returns the target
-function leanHoldRelease(b) {
-  const c = b.ctl, cap = Math.abs(b.leanTc ?? c.leanT), roll = b.roll || 0, stop = b.lean + roll * Math.abs(roll) / (2 * ROLL_ACC);
-  c.leanT = clamp(c.leanT, -cap, cap);
-  c.leanT = c.dir > 0 ? Math.min(c.leanT, stop + LEAN_HOLD.over) : Math.max(c.leanT, stop - LEAN_HOLD.over);
-  return c.leanT;
-}
+const STEER_RAMP_S = 0.35; // seconds for the keyboard steer to reach the full lean target (GDD 1.26.0)
 function playerControl(b, dt) {
   const K = Input.k, c = b.ctl;
   const brk = K.KeyS || K.ArrowDown || TouchCtl.brk;
@@ -276,10 +240,9 @@ function playerControl(b, dt) {
   const tilt = TouchCtl.on && !left && !right;
   if (tilt) st = TouchCtl.tilt; // phone tilt (GDD 3a)
   c.steer = st;
-  // keyboard steer: lean hold (GDD 5c), or with the option Off the target ramps over STEER_RAMP_S (GDD 3, 1.26.0);
-  // phone tilt follows the roll angle at once
+  // keyboard steer ramps the lean target over STEER_RAMP_S (GDD 3, 1.26.0); phone tilt follows the roll angle at once
   const target = st * PHYS.maxLean, step = PHYS.maxLean * dt / STEER_RAMP_S;
-  if (tilt) { c.leanT = target; } else if (UI.opts.leanHold !== 'off') { leanHoldStep(b, st, left && right, dt); } else { c.leanT += clamp(target - c.leanT, -step, step); }
+  c.leanT = tilt ? target : c.leanT + clamp(target - c.leanT, -step, step);
   if (W.phase !== 'run' && W.mode === 'race') { c.brk = 1; }
   if (b.limiter && b.v > PHYS.pitLimit - 0.3) { c.thr = Math.min(c.thr, 0.0); if (b.v > PHYS.pitLimit + 0.5) c.brk = Math.max(c.brk, clamp((b.v - PHYS.pitLimit) * 0.25, 0, 1)); }
   if (b.service) {
@@ -301,7 +264,7 @@ function wallHit(b) {
     const nvx = vx - nx * vn * 1.35, nvy = vy - ny * vn * 1.35;
     const sp = Math.hypot(nvx, nvy) * 0.9;
     if (sp > 1) b.h = Math.atan2(nvy, nvx);
-    b.v = sp; b.vs = 0; b.lean *= 0.4; b.roll = 0;
+    b.v = sp; b.vs = 0; b.lean *= 0.4;
     b.dmg.a = Math.min(1, b.dmg.a + vn * 0.025); b.dmg.c = Math.min(1, b.dmg.c + vn * 0.012);
     for (let k = 0; k < 6; k++) FX.spark(b.x + nx * 0.5, b.y + ny * 0.5, vx, vy);
     if (b.isPlayer) { HUD.shake = Math.min(1, vn / 6); Sound.hit(vn / 8); }

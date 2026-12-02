@@ -228,7 +228,20 @@ function startMoment(b) {
   if (Rec.cur) Rec.cur.start.t = r2(W.time, 1000);
 }
 
-const STEER_RAMP_S = 0.35; // seconds for the keyboard steer to reach the full lean target (GDD 1.26.0)
+const STEER_RAMP_S = 0.35; // seconds for the keyboard steer to reach the full lean target (GDD 1.26.0); Steering Hold
+// Set lean steering (GDD 5c): A and D move the lean target at the Steering speed (deg/s, UI.opts.steerRate) while held;
+// let go, it stays; Space sets it upright; it is kept within the lean the bike can reach, and upright below stop (m/s)
+const SET_LEAN = { stop: 5 / 3.6 };
+function setLeanStep(b, st, up, dt) {
+  const c = b.ctl, reach = b.leanMax ?? PHYS.maxLean;
+  if (up && !c.upPrev) { c.leanT = 0; } // Space: stand up (on the press, not while held)
+  c.upPrev = up;
+  c.leanT += st * (UI.opts.steerRate || 90) * DEG * dt;
+  if (st !== 0) { c.leanT = clamp(c.leanT, -Math.max(reach, Math.abs(b.lean)), Math.max(reach, Math.abs(b.lean))); } // never far ahead of the bike
+  if (b.v < SET_LEAN.stop) { c.leanT = 0; }
+  c.leanT = clamp(c.leanT, -PHYS.maxLean, PHYS.maxLean);
+  return c.leanT;
+}
 function playerControl(b, dt) {
   const K = Input.k, c = b.ctl;
   const brk = K.KeyS || K.ArrowDown || TouchCtl.brk;
@@ -240,9 +253,10 @@ function playerControl(b, dt) {
   const tilt = TouchCtl.on && !left && !right;
   if (tilt) st = TouchCtl.tilt; // phone tilt (GDD 3a)
   c.steer = st;
-  // keyboard steer ramps the lean target over STEER_RAMP_S (GDD 3, 1.26.0); phone tilt follows the roll angle at once
+  // keyboard steer: Set lean (GDD 5c), or Hold, where the lean target ramps over STEER_RAMP_S (GDD 3, 1.26.0); phone
+  // tilt follows the roll angle at once
   const target = st * PHYS.maxLean, step = PHYS.maxLean * dt / STEER_RAMP_S;
-  c.leanT = tilt ? target : c.leanT + clamp(target - c.leanT, -step, step);
+  if (tilt) { c.leanT = target; } else if (UI.opts.steer === 'hold') { c.leanT += clamp(target - c.leanT, -step, step); } else { setLeanStep(b, st, !!K.Space, dt); }
   if (W.phase !== 'run' && W.mode === 'race') { c.brk = 1; }
   if (b.limiter && b.v > PHYS.pitLimit - 0.3) { c.thr = Math.min(c.thr, 0.0); if (b.v > PHYS.pitLimit + 0.5) c.brk = Math.max(c.brk, clamp((b.v - PHYS.pitLimit) * 0.25, 0, 1)); }
   if (b.service) {

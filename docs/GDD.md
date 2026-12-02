@@ -55,7 +55,8 @@ Before 1.16.0 normal practice started in the pit box, and the player had to ride
 |---|---|
 | W | Throttle (also leaves the pit box after a pit stop) |
 | S | Brake |
-| A / D | Lean left / right |
+| A / D | Steering Set lean (§5c): lean more left / right, the lean stays when let go. Steering Hold: lean left / right while held |
+| Space | Steering Set lean: stand the bike up (§5c) |
 | O / L | Shift up / down (ignored in automatic) |
 | M | Mute / unmute sound |
 | C | Switch camera: Behind → CLOSE → Top-down → Behind (§11a) |
@@ -208,7 +209,7 @@ Asked by Petr (2026-11-20), riding the Onboard camera (§11p): "When acceleratin
 3. Old saved laps and ghosts: keep them as they are? **Yes**; a note in the CHANGELOG at release.
 4. The lap is 3.9 s slower (ideal 2:12.0). Keep the shape, or soften it (for example the fall starting at 30° instead of 25°, or the floor at 0.3 g instead of 0.2 g)? **Keep it** (Petr rode it, 2026-11-20: "5b is okay").
 
-## 5c. Set-lean steering: A/D change the lean, Space stands the bike up (proposed 2026-12-02, waiting for approval; version set at Release)
+## 5c. Set-lean steering: A/D change the lean, Space stands the bike up (approved 2026-12-02, questions as recommended; built on `feature/set-lean`, waiting for Petr to ride it before merging; version set at Release)
 
 Asked by Petr (2026-12-02), after lean hold and roll inertia were tried and reverted ("really hard to control bike at all"): "define key to reset lean into upright position... steering control will move increase/decrease lean".
 
@@ -227,6 +228,14 @@ Asked by Petr (2026-12-02), after lean hold and roll inertia were tried and reve
 - **Controls table (§3):** A / D "Lean more left / right (Set lean), lean left / right while held (Hold)"; Space "Stand the bike up (Set lean)".
 
 *Risk:* on a corner exit you now press Space (or A/D) to stand the bike up; forgetting it keeps the bike turning. That is the main change of habit; to be judged by riding.
+
+*Built (2026-12-02), measured in the physics (150 km/h, Hangar Straight):*
+- 100 ms taps of D every 250 ms: the lean steps up 9° a tap (18° at 0.5 s, 36° at 1 s, 57° at 2 s) and never swings back.
+- D held 0.4 s → 36°; let go → stays 36°; three 50 ms taps → 49.5° in steps; one 50 ms A tap → 45°; Space → upright in about 0.5 s (the bike's roll rate).
+- A held key reaches 50° in **0.55 s** (0.46 s with Hold).
+- The lean the bike can reach is kept by `stepBike` in `b.leanMax`; the target is clamped to it only while a key is held, so a target set at a higher speed is not cut when the bike slows (the bike limits its own lean).
+- Lean gauge: a yellow dot marks the set lean (`shots/set_lean_gauge.png`); hidden with Hold and on touch screens.
+- Browser tests mobile_controls, track_limits, gravel_exit, practice_start and race_result_order pass; 587 unit tests.
 
 *Implementation sketch.* `playerControl`: with Steering Set lean, `c.leanT += st · 90°/s · dt`, clamped to `±|b.leanTc|` (the reachable target `stepBike` stores, as in the reverted lean hold) and to ±64°; Space (on keydown, not held) sets `c.leanT = 0`; `c.leanT = 0` below 5 km/h; `UI.opts.steer`. Space is taken in `GAME_KEYS` already (no page scroll). The HUD lean gauge draws the target marker.
 

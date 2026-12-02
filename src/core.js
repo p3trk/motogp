@@ -353,7 +353,7 @@ const RIDERS = [
 function makeBike(o) {
   return Object.assign({
     id: 0, name: '', short: '', num: 0, team: 0, isPlayer: false,
-    x: 0, y: 0, h: 0, v: 0, vs: 0, lean: 0, gear: 1, rpm: PHYS.idle, rpmVis: PHYS.idle, shiftCut: 0,
+    x: 0, y: 0, h: 0, v: 0, vs: 0, lean: 0, leanMax: 0, gear: 1, rpm: PHYS.idle, rpmVis: PHYS.idle, shiftCut: 0,
     ctl: { thr: 0, brk: 0, leanT: 0, steer: 0 }, assist: true, auto: true,
     fuel: PHYS.tank, dmg: { e: 0, a: 0, c: 0 }, slip: 0, aLongPrev: 0, draft: 0, wheelie: 0, dist: 0,
     i: 0, s: 0, d: 0, surf: 0, prevS: 0,
@@ -430,7 +430,8 @@ function stepBike(b, dt, W) {
   if (b.assist) {
     const latCap = Math.sqrt(Math.max(0, gripMax * gripMax - b.aLongPrev * b.aLongPrev));
     const maxL = Math.min(leanCap, Math.atan(latCap / G) * 0.985); tgt = clamp(tgt, -maxL, maxL);
-  }
+    b.leanMax = maxL;
+  } else { b.leanMax = leanCap; } // the most the bike can lean now (Set lean steering, GDD 5c)
   const rate = leanRate(v) * (1 - 0.2 * b.dmg.c);
   b.lean += clamp(tgt - b.lean, -rate * dt, rate * dt);
   // --- path curvature from lean angle: tan(lean) = v^2 * k / g
@@ -518,7 +519,7 @@ function crashBike(b, W, why) {
   b.dmg.a = Math.min(1, b.dmg.a + sev * (0.2 + r() * 0.2));
   b.dmg.c = Math.min(1, b.dmg.c + sev * (0.08 + r() * 0.14));
   b.dmg.e = Math.min(1, b.dmg.e + sev * (0.04 + r() * 0.14));
-  b.lean = 0; b.slip = 0; b.ctl.thr = 0;
+  b.lean = 0; b.slip = 0; b.ctl.thr = 0; b.ctl.leanT = 0;
   W.event(b, 'crash', why);
 }
 function stepCrash(b, dt, W) {
@@ -551,7 +552,7 @@ function respawn(b, W) {
   let d = side * (side > 0 ? T.WR[i] : T.WL[i]) * 0.72;
   if (T.PIT.inZone(sr) && side > 0) d = T.WR[i] * 0.6;
   const [x, y] = T.pt(i, d);
-  b.x = x; b.y = y; b.h = T.H[i]; b.v = 0; b.vs = 0; b.lean = 0; b.gear = 1; b.crashed = false; b.crash = null; b.slip = 0; b.i = i;
+  b.x = x; b.y = y; b.h = T.H[i]; b.v = 0; b.vs = 0; b.lean = 0; b.ctl.leanT = 0; b.gear = 1; b.crashed = false; b.crash = null; b.slip = 0; b.i = i;
   b.s = i * T.DS; b.d = d; b.prevS = b.s;
   if (b.isPlayer) b.respawnGrace = 2;
   W.event(b, 'rejoin');

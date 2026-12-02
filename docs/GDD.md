@@ -1535,7 +1535,7 @@ Asked by Petr (2026-12-02): "improve blur effect, it should simulate that rider 
 - **Short streaks very near the edges only** (the outer 20 % of the distance from the focus point to the corners): the same zoom streaks as today, but radiating from the focus point, at most **12 px**, and over the road too, since the near asphalt and kerbs are what flashes past.
 
 **4. Strength with speed**
-- `s = smoothstep((v − start) / (full − start))`, defaults **start 150 km/h, full 330 km/h** (today 260 and 330). It is light through fast corners (about 0.1 at 180 km/h), clear on the straights (about 0.5 at 240 km/h) and full at top speed. `v` is the speed the camera follows, as today (also in replays).
+- `s = smoothstep((v − start) / (full − start))`, defaults **start 150 km/h, full 330 km/h** (today 260 and 330). It is light through fast corners (about 0.07 at 180 km/h), clear on the straights (about 0.5 at 240 km/h) and full at top speed. `v` is the speed the camera follows, as today (also in replays).
 
 **5. Cameras and settings**
 - **Behind, CLOSE, Chase** and own and added cameras (§11q). Chase has no blur today; it gets the same effect. Top-down: none.

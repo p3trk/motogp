@@ -55,7 +55,7 @@ Before 1.16.0 normal practice started in the pit box, and the player had to ride
 |---|---|
 | W | Throttle (also leaves the pit box after a pit stop) |
 | S | Brake |
-| A / D | Steering Set lean (§5c): lean more left / right, the lean stays when let go. Steering Hold: lean left / right while held |
+| A / D | Steering Hold (default except in Rider): lean left / right while held. Set lean (default in Rider, §5c-c): lean more left / right, the lean stays when let go |
 | Space | Steering Set lean: stand the bike up (§5c) |
 | O / L | Shift up / down (ignored in automatic) |
 | M | Mute / unmute sound |
@@ -266,6 +266,12 @@ Petr, riding Set lean: "motion of leaning should be more smoothing when tapping"
 
 *Questions*
 1. Response 0.07 s with the Steering smoothing slider (0–0.2 s)? **Recommended: yes.**
+
+**5c-c. Steering Auto: Hold by default, Set lean in the Rider camera (Petr 2026-12-02: "Hold should be default for all cameras but rider"; built on `feature/steer-auto`, waiting for Petr before merging)**
+- The Steering option gets a third choice, **Auto**, the new default: **Set lean** in the Rider camera (and own or added cameras made from it), **Hold** in every other camera. Set lean and Hold stay as fixed choices for every camera.
+- Switching camera with C while riding switches the steering at once. Into Set lean, the set lean starts from the lean being asked for, so the bike carries on; into Hold, the keys decide again (no key: the bike stands up, as Hold does).
+- The lean gauge's yellow dot shows whenever Set lean is in use. The Steering speed and Steering smoothing sliders stay shown with Auto (they apply in Rider).
+- A Steering saved while Set lean was the default (only on `dev`, never released) is moved to Auto once (`steerDef` in `sgp_opts`); a choice saved after that stays.
 
 ## 6. Collisions, crashes and damage
 

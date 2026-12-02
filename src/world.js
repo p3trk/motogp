@@ -232,10 +232,19 @@ const STEER_RAMP_S = 0.35; // seconds for the keyboard steer to reach the full l
 // Set lean steering (GDD 5c): A and D move the lean target at the Steering speed (deg/s, UI.opts.steerRate) while held;
 // let go, it stays; Space sets it upright; it is kept within the lean the bike can reach, and upright below stop (m/s)
 const SET_LEAN = { stop: 5 / 3.6 };
+// the keyboard steering in use (GDD 5c-c): the option's, or with Auto, Set lean in the Rider camera (and own cameras
+// made from it) and Hold in every other camera
+function steerMode() {
+  const o = UI.opts.steer;
+  if (o === 'set' || o === 'hold') { return o; }
+  return CAM.mode === 'rider' ? 'set' : 'hold';
+}
 // c.leanSet is the set lean (the yellow dot on the gauge); c.leanT, the target the physics follows, eases towards it
 // (setLeanSmooth, GDD 5c-b)
 function setLeanStep(b, st, up, dt) {
   const c = b.ctl, reach = b.leanMax ?? PHYS.maxLean;
+  if (c.mode !== 'set') { c.leanSet = c.leanT; c.leanV = 0; } // coming from Hold (a camera switch): carry on from the lean asked now
+  c.mode = 'set';
   let L = c.leanSet ?? c.leanT;
   if (up && !c.upPrev) { L = 0; } // Space: stand up (on the press, not while held)
   c.upPrev = up;
@@ -268,7 +277,7 @@ function playerControl(b, dt) {
   // keyboard steer: Set lean (GDD 5c), or Hold, where the lean target ramps over STEER_RAMP_S (GDD 3, 1.26.0); phone
   // tilt follows the roll angle at once
   const target = st * PHYS.maxLean, step = PHYS.maxLean * dt / STEER_RAMP_S;
-  if (tilt) { c.leanT = target; } else if (UI.opts.steer === 'hold') { c.leanT += clamp(target - c.leanT, -step, step); } else { setLeanStep(b, st, !!K.Space, dt); }
+  if (tilt) { c.leanT = target; c.mode = 'tilt'; } else if (steerMode() === 'hold') { c.leanT += clamp(target - c.leanT, -step, step); c.mode = 'hold'; } else { setLeanStep(b, st, !!K.Space, dt); }
   if (W.phase !== 'run' && W.mode === 'race') { c.brk = 1; }
   if (b.limiter && b.v > PHYS.pitLimit - 0.3) { c.thr = Math.min(c.thr, 0.0); if (b.v > PHYS.pitLimit + 0.5) c.brk = Math.max(c.brk, clamp((b.v - PHYS.pitLimit) * 0.25, 0, 1)); }
   if (b.service) {

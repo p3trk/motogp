@@ -467,7 +467,7 @@ test('crashText: crash message by cause', () => {
 // --- Set lean steering (GDD 5c) -----------------------------------------------------------------------------------
 test('setLeanStep, playerControl: A/D move the lean at 90 deg/s and it stays; the other key goes through upright; Space stands up', () => {
   const { G, b } = session('practice'); const K = G.Input.k, c = b.ctl, dt = 1 / 120, D = Math.PI / 180;
-  assert.equal(G.UI.opts.steer, 'set', 'the default on this branch'); assert.equal(G.UI.opts.steerRate, 90);
+  assert.equal(G.UI.opts.steer, 'auto', 'the default (GDD 5c-c)'); G.UI.opts.steer = 'set'; assert.equal(G.UI.opts.steerRate, 90);
   b.v = 150 / 3.6; b.leanMax = 50 * D; b.lean = 0; c.leanT = 0; c.leanSet = 0; c.leanV = 0;
   K.KeyD = true; for (let k = 0; k < 12; k++) { G.playerControl(b, dt); } near(c.leanSet / D, 9, 1e-6, '100 ms of D: 9 deg');
   K.KeyD = false; for (let k = 0; k < 600; k++) { G.playerControl(b, dt); } near(c.leanSet / D, 9, 1e-6, 'let go: stays for 5 s');
@@ -482,7 +482,7 @@ test('setLeanStep, playerControl: A/D move the lean at 90 deg/s and it stays; th
   K.KeyD = false; G.UI.opts.steerRate = 90;
 });
 test('setLeanStep, respawn: the bike follows the set lean at its roll rate; crashes and respawns set it upright', () => {
-  const { G, b } = session('practice'); const K = G.Input.k, c = b.ctl, dt = G.SUB, D = Math.PI / 180;
+  const { G, b } = session('practice'); const K = G.Input.k, c = b.ctl, dt = G.SUB, D = Math.PI / 180; G.UI.opts.steer = 'set';
   b.v = 150 / 3.6; b.lean = 0; c.leanT = 0; K.KeyW = true; K.KeyD = true;
   for (let t = 0; t < 0.2; t += dt) { G.playerControl(b, dt); b.v = 150 / 3.6; G.stepBike(b, dt, G.W); }
   K.KeyD = false; for (let t = 0; t < 1; t += dt) { G.playerControl(b, dt); b.v = 150 / 3.6; G.stepBike(b, dt, G.W); }
@@ -500,4 +500,21 @@ test('setLeanSmooth: the target eases to the set lean with no bounce: 50 % in 0.
   near(t50, 0.117, 0.01); near(t95, 0.33, 0.02); assert.ok(over < 1e-6, 'no overshoot'); near(c.leanT, 9 * D, 1e-4, 'settled after 1 s');
   c.leanT = 0; c.leanV = 0; G.setLeanSmooth(c, 0.5); assert.ok(c.leanT > 8 * D && c.leanT <= 9 * D + 1e-9, 'a long step stays stable');
   G.UI.opts.steerSmooth = 0; c.leanT = 0; G.setLeanSmooth(c, dt); assert.equal(c.leanT, 9 * D, 'smoothing 0: at once'); G.UI.opts.steerSmooth = 0.07;
+});
+
+// --- Auto steering (GDD 5c-c) --------------------------------------------------------------------------------------
+test('steerMode, playerControl: Auto is Set lean in the Rider camera and Hold in the others; a switch carries on from the lean asked', () => {
+  const { G, b } = session('practice'); const K = G.Input.k, c = b.ctl, dt = 1 / 120, D = Math.PI / 180;
+  assert.equal(G.UI.opts.steer, 'auto');
+  for (const [m, want] of [['behind', 'hold'], ['close', 'hold'], ['low', 'hold'], ['rider', 'set'], ['chase', 'hold']]) { G.CAM.mode = m; assert.equal(G.steerMode(), want, m); }
+  G.UI.opts.steer = 'hold'; G.CAM.mode = 'rider'; assert.equal(G.steerMode(), 'hold', 'a fixed choice wins'); G.UI.opts.steer = 'set'; G.CAM.mode = 'behind'; assert.equal(G.steerMode(), 'set');
+  G.UI.opts.steer = 'auto'; G.CAM.mode = 'behind'; b.v = 150 / 3.6; b.leanMax = 60 * D; c.leanT = 0;
+  K.KeyD = true; for (let k = 0; k < 12; k++) { G.playerControl(b, dt); } const asked = c.leanT; assert.ok(asked > 0, 'Hold in Behind');
+  K.KeyD = false; G.CAM.mode = 'rider'; G.playerControl(b, dt); assert.equal(c.leanSet, asked, 'switched to Rider: Set lean starts from the lean asked');
+  for (let k = 0; k < 120; k++) { G.playerControl(b, dt); } near(c.leanT, asked, 1e-9, 'and keeps it');
+  G.CAM.mode = 'behind'; for (let k = 0; k < 120; k++) { G.playerControl(b, dt); } assert.equal(c.leanT, 0, 'back in Behind: Hold stands up');
+});
+test('UI.init: a Steering saved before Auto moves to Auto once; one saved after stays', () => {
+  const a = load({ storage: { sgp_opts: { steer: 'set', cam: 'behind' } } }).G; assert.equal(a.UI.opts.steer, 'auto');
+  const b = load({ storage: { sgp_opts: { steer: 'hold', steerDef: 1 } } }).G; assert.equal(b.UI.opts.steer, 'hold');
 });

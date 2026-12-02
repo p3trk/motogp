@@ -11,6 +11,7 @@
 # Branches and releases
 
 - `dev` is the integration branch. Every feature branch merges into `dev` (`--no-ff`), through the `.claude/worktrees/dev` worktree. Never merge a feature branch into `main` directly.
+- **Ask Petr before merging into `dev`.** When a feature or fix is built and its tests pass, stop on its branch: give the test link to the branch's worktree (`.claude/worktrees/<name>/index.html`) and wait until Petr says to merge (Petr, 2026-12-02, after lean hold was merged untried and had to be reverted).
 - Feature commits do not touch versions: no GDD version bump, no CHANGELOG version entry, no tag.
 - **Release** (when Petr says "Release"): compare `main` and `dev` (`git log main..dev`, `git diff main dev`), choose the new version (MINOR for features, PATCH for fixes, MAJOR for redesigns), add the CHANGELOG entry and bump the GDD version on `dev`, commit, merge `dev` into `main` with `--no-ff` in the main checkout, tag `vX.Y.Z` on `main`.
 - **Push** (when Petr says "Push"): push `main` to `origin` (GitHub). Nothing else is pushed unless Petr asks.
@@ -36,4 +37,4 @@
 # Bugs
 
 - When Petr writes **`bug: <description>`**, follow the `bug` skill (`.claude/skills/bug/SKILL.md`): reproduce the bug with a test
-  that fails first, then plan, fix, verify and merge the fix branch (`fix/<slug>`) into `dev`.
+  that fails first, then plan, fix and verify, and ask Petr before merging the fix branch (`fix/<slug>`) into `dev`.

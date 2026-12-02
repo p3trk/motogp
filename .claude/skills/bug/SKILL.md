@@ -1,11 +1,11 @@
 ---
 name: bug
-description: Fix a bug in the Silverstone GP game from Petr's description. Use when Petr writes "bug: <description>" (or /bug <description>). First writes a test that reproduces the bug and checks that it fails, then plans the fix, fixes it, and merges into dev.
+description: Fix a bug in the Silverstone GP game from Petr's description. Use when Petr writes "bug: <description>" (or /bug <description>). First writes a test that reproduces the bug and checks that it fails, then plans the fix, fixes it, and asks Petr before merging into dev.
 ---
 
 # bug: <description>
 
-Petr describes a bug in his own words. Work in this order: **reproduce with a test → plan → fix → verify → merge into dev**.
+Petr describes a bug in his own words. Work in this order: **reproduce with a test → plan → fix → verify → Petr tries it → merge into dev when he says so**.
 Don't touch `src/` until a test fails because of the bug.
 
 ## 1. Understand and set up
@@ -53,12 +53,13 @@ Bugs in how something looks get fixed in the drawing code. Don't change physics 
 - Commit: `fix: <short description>`. If the pre-commit hook stops the commit, report the issues, fix them, and commit again. Never use `--no-verify`.
 - No version bump, CHANGELOG entry or tag. A Release later picks the PATCH version.
 
-## 5. Merge and report
+## 5. Report, then merge when Petr says so
 
-- Merge `fix/<slug>` into `dev` with `--no-ff` in `.claude/worktrees/dev`, then remove the bug worktree.
-- Reply with: the cause, the fix, the test that now guards it, the test results, any assumptions, and the full path to the build
-  to test by hand, in a code block:
+- Do not merge yet (CLAUDE.md: ask Petr before merging into `dev`). Reply with: the cause, the fix, the test that now guards it,
+  the test results, any assumptions, and the full path to the branch's build to test by hand, in a code block:
   ```
-  file:///Users/petr/Documents/AI/MOTOGP/.claude/worktrees/dev/index.html
+  file:///Users/petr/Documents/AI/MOTOGP/.claude/worktrees/bug-<slug>/index.html
   ```
+- When Petr says to merge: merge `fix/<slug>` into `dev` with `--no-ff` in `.claude/worktrees/dev`, rebuild, run `npm run test:unit`,
+  then remove the bug worktree.
 - If headless tests can't confirm the fix (for example iPhone/Brave only), say so plainly.

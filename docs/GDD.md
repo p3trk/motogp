@@ -1797,6 +1797,32 @@ Asked by Petr (2026-12-02): "Use video 'Screen Recording 2026-12-02 at 11.42.07'
 3. Tuck on the straights now (the video shows it clearly), changing your answer to §11u question 4? **Recommended: yes**, with the Tuck slider to switch it off.
 4. Leave out the head turns (looking down and aside)? **Recommended: leave out.**
 
+## 11v. Compact top HUD: lap time and the gap to the rider ahead (proposed 2026-12-02, waiting for approval; version set at Release)
+
+Asked by Petr (2026-12-02): "redesign top HUD showing times... in rider mode when braking it blocks sight - please make them as compact as possible showing only lap time and indicator of how much you're losing to reach next opponent in front of you - time and meters".
+
+*Today* the top centre is a stack about 170–220 px tall on a 830 px screen: the timing panel (position or session, lap, running lap time, live delta, LAST / BEST / PB, sector strip; 88 px), the RECOMMENDED speed panel in practice (54 px), the corner countdown (44 px), the corner name, the gaps ahead / behind and the lap flash. In the Rider camera the horizon is about 15–20 % from the top, so the stack covers the road where the eye looks when braking for a corner.
+
+*Proposal: a compact top strip.*
+- **One line at the very top edge, about 28 px tall and 300 px wide**, on a dark see-through bar, over the sky:
+  `1:23.456   ▲ 0.42 s · 18 m`
+  - **Lap time:** the running lap time (red when the lap is invalid, as today). For 3 s after the line it shows the lap just finished instead, in the colour of the lap flash (purple for a best lap).
+  - **Gap to the rider ahead:** time and metres to the next rider in front:
+    - **Race:** the rider one place ahead (the time gap as today's ▲ line, `gapOf`; metres from the race distance, `progress`).
+    - **Practice and qualifying:** the nearest bike or shown ghost ahead on the track within 1 km (time = metres / your speed, with a floor of 20 km/h); with none ahead, the live delta to your best lap instead (`+0.31 BEST`).
+  - **Losing or gaining:** the gap's colour follows its change over the last 2 s: **red** while it grows (you are losing), **green** while it shrinks, white when steady (within 0.02 s). In the lead: `P1` and the gap to the rider behind (▼).
+- **Hidden in the compact HUD:** position and lap counter panel, LAST / BEST / PB, the sector strip, the RECOMMENDED speed panel, the corner countdown, the corner name, the gaps behind, the large lap flash. The timing tower (left), track map (right), dashboard and status panels stay as they are (they are at the sides and the bottom).
+- **Option** on the start screen: **Top HUD: Auto / Full / Compact**, default **Auto = Compact in the Rider camera, Full in the others** (as Steering Auto, §5c-c). Saved in `sgp_opts`.
+- Phones keep their own top HUD (§11g).
+
+*Tests (§13b).* Unit tests: the strip shows the running lap time and, for 3 s after the line, the lap just finished; the race gap in seconds and metres to the rider one place ahead, ▼ in the lead; practice: the nearest bike or ghost ahead within 1 km, else the delta to best; the colour red when the gap grows, green when it shrinks; Auto gives Compact in Rider and Full elsewhere; nothing of the full stack is drawn in Compact. Browser test: in Rider at 250 km/h braking the HUD covers no more than the top 40 px of the screen.
+
+*Questions*
+1. Compact in the Rider camera by default (Top HUD Auto), Full in the others? **Recommended: yes.**
+2. Practice and qualifying: nearest rider or ghost ahead within 1 km, else the delta to your best lap? **Recommended: yes.**
+3. Show the lap just finished in the strip for 3 s after the line? **Recommended: yes** (it replaces the big lap flash).
+4. Hide the RECOMMENDED speed panel and corner countdown in Compact (they are training aids)? **Recommended: yes**; Full brings them back.
+
 ## 12. Track and graphics
 
 - Centreline from the TUMFTM racetrack-database (LGPL-3.0), resampled every ~2 m (5 888 m, 2 944 points); start line at the real finish line.

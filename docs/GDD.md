@@ -1509,6 +1509,41 @@ Asked by Petr (2026-12-02): "it looks like it's floating on track". Petr suggest
 3. Keep the faint soft patch (3) under the bike as well? **Recommended: yes**; without it the side of the bike away from the sun looks cut out on the road.
 4. Other riders' bikes get the full shadow too (within 60 m), not only the player's? **Recommended: yes**; bikes running close ahead are where floating shows most after your own.
 
+## 11s. Wheels that read as wheels: turning rims, blur at speed, tyre sheen (proposed, version set at Release)
+
+Asked by Petr (2026-12-02): "Go with B now", the second step after §11r: wheels that turn, with a pattern that does not flicker at speed.
+
+*Today.* The tyres are matte dark grey (`#1b1b1b`), the same as the dark parts. Nothing turns: the rims are part of the bodywork mesh (team colour), so their five spokes stand still at any speed. Measured on the source model (`Ducati rider debranded without stand.blend`):
+- **Front:** tyre `Part8` (its own mesh, `wheel`, it steers), radius 0.275 m, axle at x 0.705, z 0.275.
+- **Rear:** tyre `Part8_1` (in `dark`), radius 0.307 m, axle at x −0.673, z 0.310.
+- **Rims:** `Part9`, both rims and nothing else (1 152 vertices inside the front wheel, 1 782 inside the rear), out to 0.207 m, **5 spokes each** (a spoke every 72°). Exported inside `body`, so they take team colour 1.
+- The exporter is deterministic: exported again with today's settings (`--bike-scale 0.1 --rider-scale 0.5`), every mesh comes out identical to `src/bike3dmodel.js`.
+
+*Why a real spin flickers.* At 60 frames a second a 5-spoke rim may turn at most about a third of a spoke gap (25°) between frames before the eye reads it as standing or turning backwards: about 26 km/h on the front wheel and 29 km/h on the rear. At 300 km/h the true turn would be 290° a frame.
+
+*Proposal.*
+1. **The rims turn.** The exporter writes the two rims as their own pieces (`rimF`, `rimR`, from `Part9`, each triangle to the nearer axle) and the rear axle (`pivotR`); `body` keeps everything else. The decimation keeps today's budget (the rims still count as bodywork), so every other mesh stays identical. In the game the rims are joined back into the body's mesh, so **no draw is added** (§11r: the number of draws is what costs). The body's shader turns the rim vertices about their axle by the wheel's angle, and the front rim also with the steering, like the front tyre.
+2. **The angle follows the speed:** the wheel turns by v · dt / radius (front 0.275 m, rear 0.307 m), forward (the top moves forward). The game time: a paused game or a paused replay stands still.
+3. **Blur at speed, no backward spin:**
+   - up to 20 km/h the rims turn at their true speed and the spokes are sharp;
+   - from 20 to 45 km/h a **blur disc** fades in over each rim (from the hub to the rim, both sides, team colour darkened to 55 %: the spokes and the gaps mixed), up to 75 % cover;
+   - above that the spokes' own turn is held at 25° a frame (so they never seem to run backwards) and show faintly through the disc.
+   - The disc is part of the body's mesh too (no draw added), see-through by a fine screen dither (pixels dropped by a fixed pattern, smoothed by the antialiasing), so the body stays one opaque draw.
+4. **Tyre sheen:** the tyres and the dark parts get a faint sheen (specular `#2a2a2a`, shininess 18) instead of fully matte, so the round tyre shows its curve in the light. The colour stays.
+5. **Unchanged:** the rims' team colour, the 2D bikes (Classic, Top-down), the shadows (§11r: the rims' shadow does not turn; it cannot be seen).
+
+*Performance limit.* No draw added; the body's vertex shader has a few more lines. Target: at most 3 % frame time on the race grid with 22 bikes (`tools/shadow_cost.js` method, GPU).
+
+*Implementation sketch.* `tools/export_bike_models.py`: `role_of` sends `Part9` to `rims`, split per triangle by the axle nearer to its centre into `rimF` and `rimR`, with the share counted as bodywork; writes `pivotR` (the centre of `Part8_1`). The page grows by about 50 kB. `bike3dgl.js`: `gl3DRoles` leaves out `rimF`, `rimR`; `gl3DBodyGeometry()` joins `body`, the rims and two blur discs (rings 0.06–0.205 m, made in the game) with a vertex attribute `aRim` (0 body, 1/2 front/rear rim, 3/4 front/rear disc); `gl3DMaterial('body')` adds the turning to the vertex shader (about the axle, then the steering for the front, normals too) and the dither for the discs, uniforms per bike (angles, steering, blur); `gl3DWheelSpin(b, now)` moves the angles and gives the blur. `GL3D_FINISH` gets the tyre sheen for `wheel` and `dark`. The shadow's bike part takes the rims from `rimF`, `rimR`.
+
+*Tests (§13b).* Unit tests: the export has `rimF`, `rimR` and `pivotR`, the rims lie inside their wheels (radius under 0.21 m about their axle), and `body` no longer has vertices inside the rims' ring; `gl3DBodyGeometry` marks every vertex (body, rims, discs) and keeps the body's vertices where they were; `gl3DWheelSpin`: the angle grows by v · dt / r, forward, holds while paused, the step is capped at 25°, the blur is 0 up to 20 km/h and 0.75 from 45 km/h; the material's uniforms follow the bike. Browser test (`tests/wheels.test.js`): standing, a rim pixel changes when the wheel angle changes by half a spoke gap (the rim really turns); at 250 km/h the blur discs show (the wheel's area is more uniform than standing); the steered front rim stays inside the front tyre. Before/after screenshots in `shots/wheels/` (standing, 30 km/h, 250 km/h, Chase and Behind), checked by Petr in the browser.
+
+*Questions*
+1. Rims turning in the body's shader (no draw added, a little shader code), rather than as separate meshes (simpler code, 2 draws more per bike: about 10 % frame time with 22 bikes, from §11r's measurements)? **Recommended: in the shader.**
+2. Rims stay in team colour (today's look; the bright spokes against the black tyre are what makes the turning visible), rather than dark grey like many real rims? **Recommended: team colour.**
+3. A light ring or lettering on the tyre sidewall (as real tyres have)? **Recommended: not now**; it needs texture coordinates the model does not export, and at this size it would read as a white-wall. The sheen comes first.
+4. Blur from 20 to 45 km/h, held turn of 25° a frame above? **Recommended: yes**; these are tuning values, easy to change by eye after building.
+
 ## 12. Track and graphics
 
 - Centreline from the TUMFTM racetrack-database (LGPL-3.0), resampled every ~2 m (5 888 m, 2 944 points); start line at the real finish line.

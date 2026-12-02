@@ -208,6 +208,36 @@ Asked by Petr (2026-11-20), riding the Onboard camera (§11p): "When acceleratin
 3. Old saved laps and ghosts: keep them as they are? **Yes**; a note in the CHANGELOG at release.
 4. The lap is 3.9 s slower (ideal 2:12.0). Keep the shape, or soften it (for example the fall starting at 30° instead of 25°, or the floor at 0.3 g instead of 0.2 g)? **Keep it** (Petr rode it, 2026-11-20: "5b is okay").
 
+## 5c. Set-lean steering: A/D change the lean, Space stands the bike up (proposed 2026-12-02, waiting for approval; version set at Release)
+
+Asked by Petr (2026-12-02), after lean hold and roll inertia were tried and reverted ("really hard to control bike at all"): "define key to reset lean into upright position... steering control will move increase/decrease lean".
+
+*Today:* A and D set a lean **target**: held, it ramps to full lean (64°) in 0.35 s; let go, it ramps back to upright (§5, steering ramp). The keyboard can only ask for upright or full lean, so a corner that needs 40° is ridden by tapping, and the bike swings about 11° four times a second between taps (measured 2026-12-02, 150 km/h).
+
+*Proposal: the steering keys move the lean, and the lean stays where you leave it.*
+- **D** moves the lean target to the right, **A** to the left, at a steady **90°/s** while held: a 50 ms tap moves it about 4.5°, 100 ms about 9°, a held key goes from upright to full lean in 0.7 s. The rate is the same every moment of a press (no slow start, no speed-up), so a press always does the same thing.
+- **Let go: the target stays.** No drift and no timer: the bike holds that lean until you change it.
+- **The other key** takes lean off at the same rate and carries on through upright to the other side, so A taps fine-tune a right-hander and a held A swings the bike over for the next corner.
+- **Space: stand up.** One press sets the target to upright; the bike rolls up at its normal roll rate (92°/s up to about 230 km/h, the same as today). Holding A or D after Space moves the lean again from upright.
+- **The target never runs ahead of the bike:** it is kept within what the bike can lean now (the grip limiter and the lean cap at speed, §11m). Holding D in a corner where the grip allows 48° leaves the target at 48°, so A starts taking lean off at once.
+- **Automatic upright:** the target goes to upright when the bike stops (below 5 km/h), after a crash or a reset (R), and at the start of a session.
+- **HUD:** the lean gauge gets a small marker for the target lean, so you can see where the bike is going while it rolls there.
+- **Unchanged:** the bike's roll rate and physics (no roll inertia), phone tilt (§3a), the AI and the autopilot.
+- **Option** on the start screen: **Steering: Set lean / Hold** (Hold is today's steering), saved in `sgp_opts`. On this branch the default is **Set lean**, so you ride it first; the default for everyone is chosen before it is merged.
+- **Controls table (§3):** A / D "Lean more left / right (Set lean), lean left / right while held (Hold)"; Space "Stand the bike up (Set lean)".
+
+*Risk:* on a corner exit you now press Space (or A/D) to stand the bike up; forgetting it keeps the bike turning. That is the main change of habit; to be judged by riding.
+
+*Implementation sketch.* `playerControl`: with Steering Set lean, `c.leanT += st · 90°/s · dt`, clamped to `±|b.leanTc|` (the reachable target `stepBike` stores, as in the reverted lean hold) and to ±64°; Space (on keydown, not held) sets `c.leanT = 0`; `c.leanT = 0` below 5 km/h; `UI.opts.steer`. Space is taken in `GAME_KEYS` already (no page scroll). The HUD lean gauge draws the target marker.
+
+*Tests (§13b).* Unit tests: 100 ms of D adds 9°; let go, the target stays for 5 s; A takes lean off and goes through upright; Space sets upright and the bike rolls up at its roll rate; the target is held within the reachable lean; upright below 5 km/h and after R; Steering Hold gives today's steering; phone tilt unchanged; the HUD marker. Measured again: the tapping of the table above (the lean should change in steps and not swing back).
+
+*Questions*
+1. **Space** to stand up? **Recommended: Space** (thumb on it while the fingers are on W A S D). E or Q are free too.
+2. Steering speed **90°/s** (a 100 ms tap ≈ 9°, full lean in 0.7 s)? **Recommended: 90°/s**, with a **Steering speed** slider in the options (40–180°/s) so you can tune it while riding.
+3. No automatic stand-up at all (only Space, the other key, or stopping)? **Recommended: yes**, so the bike does only what you ask.
+4. Keep today's steering as the option **Hold**, default Set lean on this branch? **Recommended: yes.**
+
 ## 6. Collisions, crashes and damage
 
 - Bikes are oriented boxes; contacts push both bikes apart and transfer speed.

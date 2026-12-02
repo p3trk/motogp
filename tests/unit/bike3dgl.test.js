@@ -164,6 +164,7 @@ test('gl3DRoles: every role but the pivot, and the wheel is a role', () => {
   const { G } = load();
   const roles = G.gl3DRoles();
   assert.ok(!roles.includes('pivot')); assert.ok(roles.includes('wheel')); assert.ok(roles.includes('body'));
+  assert.ok(!roles.includes('pivotR') && !roles.includes('rimF') && !roles.includes('rimR'), 'the rims are joined into the body (GDD 11t)');
 });
 test('gl3DMesh: the tail light is lit red while braking, dark otherwise', () => {
   const { G, b } = tiltedRider();
@@ -214,7 +215,10 @@ test('gl3DMaterial: glossy roles take a Phong material with their finish, the ot
   assert.equal(body.type, 'MeshPhongMaterial'); assert.equal(body.shininess, 70); assert.equal(body.color.getHexString(), 'c8102e');
   const screen = G.gl3DMaterial('screen', '#ffffff');
   assert.equal(screen.transparent, true); assert.equal(screen.opacity, 0.85);
-  assert.equal(G.gl3DMaterial('dark', '#1b1b1b').type, 'MeshLambertMaterial');
+  for (const role of ['dark', 'wheel']) { // the tyres' faint sheen (GDD 11t)
+    const m = G.gl3DMaterial(role, '#1b1b1b');
+    assert.equal(m.type, 'MeshPhongMaterial', role); assert.equal(m.shininess, 18, role); assert.equal(m.specular.getHexString(), '2a2a2a', role);
+  }
   assert.equal(G.gl3DMaterial('rider', '#d9b08c').type, 'MeshLambertMaterial', 'skin is matte');
 });
 test('gl3DPlaceBike: every mesh of the bike is shown and placed; the tail light lights only while braking', () => {
@@ -271,7 +275,7 @@ test('gl3DDraw: bug, a bike far ahead in the haze fades like the ground under it
   assert.ok(fog, 'the bikes are drawn with the haze');
   assert.equal(fog.colour, 0xc9d8de, 'the haze colour of the ground');
   // the haze depth of the bike (by distance along the ground, as the walls): its material's shader and its place
-  const body = G.gl3DMesh(b).find(m => m.userData.role === 'body'), sh = { uniforms: {}, vertexShader: 'void main() {\n#include <fog_vertex>\n}' };
+  const body = G.gl3DMesh(b).find(m => m.userData.role === 'body'), sh = { uniforms: {}, vertexShader: 'void main() {\n#include <fog_vertex>\n}', fragmentShader: '' };
   assert.equal(typeof body.material.onBeforeCompile, 'function', 'the bike material has the ground-distance haze');
   body.material.onBeforeCompile(sh);
   assert.match(sh.vertexShader, /vFogDepth = -\(mvPosition\.y \* fogCa \+ mvPosition\.z \* fogSa\) \* fogSa/);
@@ -292,7 +296,7 @@ test('gl3DHaze: one fog in the haze colour, its range and the depth direction se
 test('gl3DMaterial: every bike material takes the haze from the bikes\' own uniforms', () => {
   const { G } = load();
   for (const role of ['body', 'tyre']) {
-    const m = G.gl3DMaterial(role, 0xff0000), sh = { uniforms: {}, vertexShader: 'void main() {\n#include <fog_vertex>\n}' };
+    const m = G.gl3DMaterial(role, 0xff0000), sh = { uniforms: {}, vertexShader: 'void main() {\n#include <fog_vertex>\n}', fragmentShader: '' };
     m.onBeforeCompile(sh);
     assert.equal(sh.uniforms.fogCa, G.GL3D.fogU.fogCa, role); assert.notEqual(sh.uniforms.fogCa, G.WALLS3D.fogU.fogCa, role);
   }
@@ -443,4 +447,105 @@ test('gl3DPlaceShade: the shadow flat on the road and the spots under the tyres;
   G.gl3DShadeBegin(); G.gl3DPlaceBike(b, undefined, undefined, false);
   assert.deepEqual(['patch', 'bike', 'wheel', 'spot'].map(k => sh[k].count), [1, 0, 0, 2], 'far: only the patch and the spots');
   assert.equal(sh.rider.visible, false);
+});
+
+// --- wheels that read as wheels (GDD 11t): turning rims, blur discs, tyre sheen
+const posOf = (G, role) => G.gl3DDecode(G.BIKE3DMODEL[role].pos, Float32Array);
+test('gl3DBodyGeometry: its rims come exported on their own, each inside its wheel, and the bodywork has nothing in their plane', () => {
+  const { G } = load(), M = G.BIKE3DMODEL;
+  assert.equal(M.pivotR.length, 3); near(M.pivotR[0], -0.673, 0.01, 'rear axle x'); near(M.pivotR[2], 0.31, 0.01, 'rear axle z');
+  for (const [r, c] of [['rimF', M.pivot], ['rimR', M.pivotR]]) {
+    const p = posOf(G, r);
+    assert.ok(p.length > 1500, r);
+    for (let v = 0; v < p.length; v += 3) { assert.ok(Math.hypot(p[v] - c[0], p[v + 2] - c[2]) < 0.215, `${r} vertex inside its wheel`); }
+  }
+  const p = posOf(G, 'body'), D = G.GL3D_WHEEL.disc; // between the blur discs: the spokes' plane
+  let inside = 0;
+  for (let v = 0; v < p.length; v += 3) {
+    for (const [c, y] of [[M.pivot, D.yF], [M.pivotR, D.yR]]) { if (Math.hypot(p[v] - c[0], p[v + 2] - c[2]) < 0.2 && Math.abs(p[v + 1] - c[1]) < y) { inside++; } }
+  }
+  assert.equal(inside, 0, 'no bodywork vertex between the blur discs (the brake discs and calipers sit outside them)');
+});
+test('gl3DWheelSpin: each wheel turns forward by the distance moved over its radius, nothing while standing or paused', () => {
+  const { G } = load(), b = { x: 10, y: 5, v: 3 };
+  const w = G.gl3DWheelSpin(b);
+  assert.equal(w.f, 0); assert.equal(w.r, 0);
+  b.x += 0.05; G.gl3DWheelSpin(b);
+  near(w.f, 0.05 / 0.275, 1e-12, 'front'); near(w.r, 0.05 / 0.307, 1e-12, 'rear');
+  const f = w.f; G.gl3DWheelSpin(b); G.gl3DWheelSpin(b);
+  assert.equal(w.f, f, 'no movement, no turn (a paused game or replay, whatever the speed)');
+  b.y -= 0.03; b.x += 0.04; G.gl3DWheelSpin(b);
+  near(w.f, f + 0.05 / 0.275, 1e-12, 'any direction on the ground moves it forward');
+});
+test('gl3DWheelSpin: the turn is held at 25 degrees a frame and the angle stays within a turn', () => {
+  const { G } = load(), b = { x: 0, y: 0, v: 90 }, step = 25 * Math.PI / 180;
+  G.gl3DWheelSpin(b);
+  let last = 0;
+  for (let k = 0; k < 40; k++) {
+    b.x += 1.5; const w = G.gl3DWheelSpin(b); // 90 m/s at 60 frames a second: 300 degrees a frame for real
+    near((w.f - last + 2 * Math.PI) % (2 * Math.PI), step, 1e-9, 'front step'); last = w.f;
+    assert.ok(w.f >= 0 && w.f < 2 * Math.PI && w.r >= 0 && w.r < 2 * Math.PI);
+  }
+  b.x += 1000; const w = G.gl3DWheelSpin(b); // a jump (respawn) is no more than a step either
+  near((w.f - last + 2 * Math.PI) % (2 * Math.PI), step, 1e-9, 'jump');
+});
+test('gl3DWheelSpin: the blur discs cover nothing up to 20 km/h, then fade in to 75 % at 45 km/h', () => {
+  const { G } = load(), at = kmh => G.gl3DWheelSpin({ x: 0, y: 0, v: kmh / 3.6 }).cover;
+  assert.equal(at(0), 0); assert.equal(at(20), 0);
+  near(at(32.5), 0.375, 1e-9, 'half way'); near(at(45), 0.75, 1e-9); near(at(300), 0.75, 1e-9);
+  assert.ok(at(25) < at(30) && at(30) < at(40));
+});
+test('gl3DDisc: a flat ring about the axle, from the hub to the barrel, at the side offset', () => {
+  const { G } = load(), c = [0.7, -0.02, 0.27], d = G.gl3DDisc(c, 0.024, 10), D = G.GL3D_WHEEL.disc;
+  assert.equal(d.pos.length, 3 * 2 * D.seg); assert.equal(d.idx.length, 6 * D.seg);
+  for (let v = 0; v < d.pos.length; v += 3) {
+    near(d.pos[v + 1], c[1] + 0.024, 1e-12, 'in the side plane');
+    const r = Math.hypot(d.pos[v] - c[0], d.pos[v + 2] - c[2]);
+    assert.ok(Math.abs(r - D.inner) < 1e-9 || Math.abs(r - D.outer) < 1e-9, 'inner or outer edge');
+  }
+  assert.ok(d.idx.every(i => i >= 10 && i < 10 + 2 * D.seg), 'indices from the base');
+});
+test('gl3DBodyGeometry: the bodywork first and unchanged, then the rims and the four discs, every vertex marked', () => {
+  const { G } = load();
+  G.GL3D.geo = null;
+  const geo = G.gl3DBodyGeometry(), body = posOf(G, 'body'), nF = posOf(G, 'rimF').length / 3, nR = posOf(G, 'rimR').length / 3;
+  const pos = geo.attributes.position.array, mark = geo.attributes.aRim.array, nB = body.length / 3, nD = 2 * G.GL3D_WHEEL.disc.seg;
+  assert.equal(mark.length, nB + nF + nR + 4 * nD);
+  assert.deepEqual(Array.from(pos.slice(0, body.length)), Array.from(body), 'the bodywork where it was');
+  const count = k => mark.filter(m => m === k).length;
+  assert.equal(count(0), nB); assert.equal(count(1), nF); assert.equal(count(2), nR); assert.equal(count(3), 2 * nD); assert.equal(count(4), 2 * nD);
+  assert.ok(geo.attributes.normal, 'lit like the bodywork');
+  const tris = G.gl3DDecode(G.BIKE3DMODEL.body.idx, Uint32Array).length + G.gl3DDecode(G.BIKE3DMODEL.rimF.idx, Uint32Array).length + G.gl3DDecode(G.BIKE3DMODEL.rimR.idx, Uint32Array).length;
+  assert.equal(geo.index.array.length, tris + 4 * 6 * G.GL3D_WHEEL.disc.seg);
+  assert.equal(G.gl3DBodyGeometry(), geo, 'built once');
+});
+test('gl3DSpinShader: the body turns its rims in the vertex shader and dithers the discs, uniforms per material', () => {
+  const { G } = load();
+  const a = G.gl3DMaterial('body', '#c8102e'), b = G.gl3DMaterial('body', '#0000ff');
+  assert.ok(a.userData.spin && b.userData.spin); assert.notEqual(a.userData.spin.uSpin, b.userData.spin.uSpin, 'one bike\'s angles are its own');
+  assert.deepEqual(a.userData.spin.uPivR.value, G.BIKE3DMODEL.pivotR);
+  const sh = { uniforms: {}, vertexShader: 'void main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n#include <fog_vertex>\n}',
+    fragmentShader: 'void main() {\n#include <clipping_planes_fragment>\n#include <color_fragment>\n}' };
+  a.onBeforeCompile(sh);
+  assert.equal(sh.uniforms.uSpin, a.userData.spin.uSpin); assert.equal(sh.uniforms.fogCa, G.GL3D.fogU.fogCa, 'the haze still comes first');
+  assert.match(sh.vertexShader, /objectNormal = rimTurn\(objectNormal, vec3\(0\.0\)\)/); assert.match(sh.vertexShader, /transformed = rimTurn\(transformed, vec3\(1\.0\)\)/);
+  assert.match(sh.vertexShader, /attribute float aRim/); assert.match(sh.vertexShader, /vFogDepth/);
+  assert.match(sh.fragmentShader, /rimDither\(gl_FragCoord\.xy\) >= uSpin\.w\) discard/); assert.match(sh.fragmentShader, /diffuseColor\.rgb \*= 0\.55/);
+  assert.equal(G.gl3DMaterial('screen', '#fff').userData.spin, undefined, 'only the body');
+});
+test('gl3DSpinSet: the body material takes the wheel angles, the steering as the front tyre turns, and the cover', () => {
+  const { G } = load(), m = G.gl3DMaterial('body', '#c8102e');
+  G.gl3DSpinSet(m, { f: 1.2, r: 0.7, cover: 0.5 }, 0.4);
+  assert.deepEqual(m.userData.spin.uSpin.value, [1.2, 0.7, -0.4 * 0.35, 0.5]);
+  G.gl3DSpinSet(m, { f: 0, r: 0, cover: 0 }); assert.equal(m.userData.spin.uSpin.value[2] === 0, true, 'no steering given');
+  assert.doesNotThrow(() => G.gl3DSpinSet(G.gl3DMaterial('dark', '#111'), { f: 1, r: 1, cover: 0 }, 0), 'other roles have no spin');
+});
+test('gl3DPlaceBike: the body\'s wheels turn as the bike moves (GDD 11t)', () => {
+  const { G, b } = tiltedRider();
+  G.GL3D.scene = new G.THREE.Scene();
+  G.gl3DPlaceBike(b);
+  const u = G.gl3DMesh(b).find(m => m.userData.role === 'body').material.userData.spin.uSpin.value, f0 = u[0];
+  b.x += 0.1 * Math.cos(b.h); b.y += 0.1 * Math.sin(b.h); G.gl3DPlaceBike(b);
+  near(u[0] - f0, 0.1 / 0.275, 1e-9, 'front angle'); near(u[3], 0.75, 1e-9, '30 m/s: full blur');
+  assert.equal(G.gl3DMesh(b).find(m => m.userData.role === 'body').geometry.attributes.aRim !== undefined, true, 'the body mesh carries the rims');
 });

@@ -9,18 +9,23 @@ const { chromium } = require('playwright');
 const FILE = 'file://' + path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.html'));
 const COST = 0.15; // largest share Rider may add to a Chase frame
 
-// median time (ms) of a whole frame in camera cam at place, held at 200 km/h
-function frameCost(page, cam, place) {
-  return page.evaluate(async ([cam, place]) => {
-    const S = window.__sgp; window.__place(cam, 200, place);
+// median times (ms) of a whole frame in Chase and in Rider at place, held at 200 km/h, measured in alternating blocks so
+// that the software GPU's drift falls on both alike
+function frameCost(page, place) {
+  return page.evaluate(async place => {
+    const S = window.__sgp; window.__place('low', 200, place);
     const one = document.createElement('canvas'); one.width = one.height = 1; const g = one.getContext('2d'), c = document.getElementById('game');
     const sync = () => { g.drawImage(c, 0, 0, 1, 1); if (S.GL3D.canvas && S.GL3D.shown) { g.drawImage(S.GL3D.canvas, 0, 0, 1, 1); } g.getImageData(0, 0, 1, 1); }; // waits for the GPU
-    const t = [];
-    for (let k = 0; k < 20; k++) { window.__frame(); sync(); }
-    for (let k = 0; k < 80; k++) { sync(); const t0 = performance.now(); window.__frame(); sync(); t.push(performance.now() - t0); if (k % 20 === 19) { await new Promise(r => setTimeout(r, 0)); } }
-    t.sort((a, b) => a - b);
-    return t[t.length >> 1];
-  }, [cam, place]);
+    const t = { low: [], rider: [] };
+    for (let blk = 0; blk < 8; blk++) {
+      const cam = blk & 1 ? 'rider' : 'low'; S.setCamModeX(cam);
+      for (let k = 0; k < 8; k++) { window.__frame(); sync(); }
+      for (let k = 0; k < 15; k++) { sync(); const t0 = performance.now(); window.__frame(); sync(); t[cam].push(performance.now() - t0); }
+      await new Promise(r => setTimeout(r, 0));
+    }
+    const med = a => a.sort((x, y) => x - y)[a.length >> 1];
+    return [med(t.low), med(t.rider)];
+  }, place);
 }
 
 (async () => {
@@ -73,7 +78,19 @@ function frameCost(page, cam, place) {
     return { l: at(0.3), r: at(-0.3), up: [m[8], m[9], m[10]].map(k => k / Math.hypot(m[8], m[9], m[10])) };
   });
   const tilt = Math.atan2(hz.r[1] - hz.l[1], hz.r[0] - hz.l[0]), roll = Math.acos(Math.min(1, Math.abs(hz.up[2])));
-  check(Math.abs(tilt) < 0.005 && Math.abs(roll - 45 * Math.PI / 180) < 0.02, 'at 45 deg of lean the horizon stays level, the cockpit rolls', `horizon ${(tilt * 180 / Math.PI).toFixed(2)} deg, cockpit ${(roll * 180 / Math.PI).toFixed(1)} deg`);
+  check(Math.abs(Math.abs(tilt) - 6.2 * Math.PI / 180) < 0.02 && Math.abs(roll - 45 * Math.PI / 180) < 0.02, 'at 45 deg of lean the horizon tilts about 6 deg (Horizon roll 15 %), the cockpit rolls', `horizon ${(tilt * 180 / Math.PI).toFixed(2)} deg, cockpit ${(roll * 180 / Math.PI).toFixed(1)} deg`);
+
+  // 2b) the tuck (GDD 11u-b): at 250 km/h on full throttle the eye goes down behind the screen, so the dash sits higher
+  //     on the screen than at 150 km/h (the camera looks down at it from lower)
+  const dashY = kmh => page.evaluate(k => {
+    const S = window.__sgp; window.__place('rider', k); const b = S.W.player; S.Input.k.KeyW = true; // full throttle, held at the speed
+    for (let i = 0; i < 90; i++) { b.v = k / 3.6; window.__frame(); }
+    S.Input.k.KeyW = false;
+    const m = S.RIDER.meshes[0].matrixWorld.elements, p = new S.THREE.Vector3(m[12] + m[0] * 0.5, m[13] + m[1] * 0.5, m[14] + m[2] * 0.5 + 0.9).project(S.LOW.cam);
+    return { y: (1 - p.y) / 2 * innerHeight, tuck: S.RIDER.body.tuck };
+  }, kmh);
+  const d1 = await dashY(150), d2 = await dashY(250);
+  check(d2.tuck > 0.99 && d1.tuck === 0 && d2.y < d1.y - 20, 'tuck at 250 km/h: the eye drops behind the screen', `dash at ${d1.y.toFixed(0)} px (150 km/h) -> ${d2.y.toFixed(0)} px (250 km/h, tuck ${d2.tuck.toFixed(2)})`);
 
   // 3) C goes Chase -> Rider
   await page.evaluate(() => { window.__place('low', 100); });
@@ -83,7 +100,7 @@ function frameCost(page, cam, place) {
 
   // 4) frame cost against Chase
   for (const place of ['Hangar Straight', 'Becketts']) {
-    const a = await frameCost(page, 'low', place), b = await frameCost(page, 'rider', place), add = b / a - 1;
+    const [a, b] = await frameCost(page, place), add = b / a - 1;
     check(add <= COST, `${place}: a Rider frame at most 15 % over Chase`, `Chase ${a.toFixed(2)} ms -> Rider ${b.toFixed(2)} ms (${add >= 0 ? '+' : ''}${(add * 100).toFixed(1)} %)`);
   }
   check(errors.length === 0, 'no page errors', errors.join(' | '));

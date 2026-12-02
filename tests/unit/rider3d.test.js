@@ -26,6 +26,8 @@ function rider(kmh = 100, lo = {}) {
   return Object.assign(g, { b, log, ls: k => JSON.parse(g.env.ls.getItem(k)) });
 }
 const set = (G, k) => G.RIDER_SET.find(d => d.k === k);
+// the camera's right axis (dir x up): horizontal when the horizon is level
+const rgt = e => { const d = e.dir, u = e.up, r = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]], n = Math.hypot(...r); return r.map(k => k / n); };
 
 test('riderOn, lowV, cam3D: Rider is drawn by the 3D world with its own values; Behind where Chase cannot be used', () => {
   const { G } = rider();
@@ -36,7 +38,7 @@ test('riderOn, lowV, cam3D: Rider is drawn by the 3D world with its own values; 
 });
 test('riderLoad, riderStore, riderSave, riderSet, riderReset: Rider keeps its values; an own camera made from it has its own', () => {
   const { G, ls } = rider();
-  assert.deepEqual({ ...G.RIDER_DEF }, { fwd: 0, up: 0, side: 0, down: G.COCKPIT.down, fov: G.COCKPIT.fov, roll: 0, vib: 1.5, range: 600, haze: 40, zoom: 1, zs: 1, zFrom: 100, vv0: 150, vv1: 330, vs: 100 }, 'the eye and view of the file, horizon level (question 1)');
+  assert.deepEqual({ ...G.RIDER_DEF }, { fwd: 0, up: 0, side: 0, down: G.COCKPIT.down, fov: G.COCKPIT.fov, roll: 15, body: 100, tuck: 100, vib: 1.5, range: 600, haze: 40, zoom: 1, zs: 1, zFrom: 100, vv0: 150, vv1: 330, vs: 100 }, 'the eye and view of the file; horizon roll 15 %, body motion and tuck on (GDD 11u-b)');
   near(G.COCKPIT.fov, 71.5, 0.05, 'the 50 mm viewport lens'); near(G.COCKPIT.down, 15.2, 0.05);
   assert.equal(G.riderSet(set(G, 'fwd'), 99, true), 20, 'clamped'); assert.equal(ls('sgp_cam_rider').fwd, 20); assert.equal(G.riderStore(), G.RIDER_MINE);
   G.riderSet(set(G, 'vv0'), 300, false); G.riderSet(set(G, 'vv1'), 200, false); assert.equal(G.RIDER_VAL.vv0, 190, 'vision speeds 10 apart');
@@ -52,17 +54,17 @@ test('riderPoint, riderUnit: a bike-frame point in the Chase frame; a vector mad
   assert.deepEqual(G.riderPoint(f, [1, 1, 1]), [2, 4, 4]); assert.deepEqual(G.riderUnit([3, 0, 4]), [0.6, 0, 0.8]); assert.deepEqual(G.riderUnit([0, 0, 0]), [0, 0, 0]);
 });
 test('riderEye: at rest the eye is the file\'s, looking 15 deg down with the world\'s up; it rides with the bike', () => {
-  const { G, b } = rider(0); const E = G.COCKPIT.eye, e = G.riderEye(b);
+  const { G, b } = rider(0); G.RIDER_VAL.roll = 0; const E = G.COCKPIT.eye, e = G.riderEye(b); // the bike-fixed eye: horizon roll 0, no body offset yet
   near(e.eye[2], E[2], 1e-6, 'eye height'); near(Math.hypot(e.eye[0] - b.x, e.eye[1] + b.y), Math.hypot(E[0], E[1]), 1e-6, 'behind the centre');
-  near(Math.asin(-e.dir[2]) / DEG, G.COCKPIT.down, 1e-6); near(e.up[2], 1, 1e-12);
+  near(Math.asin(-e.dir[2]) / DEG, G.COCKPIT.down, 1e-6); near(rgt(e)[2], 0, 1e-12, 'level');
   near(Math.atan2(-e.dir[1], e.dir[0]), b.h, 1e-6, 'along the heading');
   b.lean = 50 * DEG; const r = G.riderEye(b); b.lean = -50 * DEG; const l = G.riderEye(b);
   const hs = [E[2] * Math.cos(50 * DEG) + E[1] * Math.sin(50 * DEG), E[2] * Math.cos(50 * DEG) - E[1] * Math.sin(50 * DEG)]; // the file's eye is 1.5 cm left of the centre line
   near(Math.min(r.eye[2], l.eye[2]), Math.min(...hs), 0.005, 'lower in a corner'); near(Math.max(r.eye[2], l.eye[2]), Math.max(...hs), 0.005);
   const side = q => (q.eye[0] - b.x) * -Math.sin(b.h) + (q.eye[1] + b.y) * -Math.cos(b.h);
   near(side(r), -side(l), 0.04, 'to the inside, either way'); assert.ok(Math.abs(side(r)) > 0.8);
-  near(Math.abs(r.up[0]) + Math.abs(r.up[1]), 0, 1e-12, 'roll 0: the horizon level'); near(r.up[2], 1, 1e-12); near(Math.asin(-r.dir[2]) / DEG, G.COCKPIT.down, 1e-6);
-  G.RIDER_VAL.roll = 100; const t = G.riderEye(b); near(t.up[2], Math.cos(50 * DEG), 1e-6, 'roll 100 %: the world tilts with the bike');
+  near(rgt(r)[2], 0, 1e-9, 'roll 0: the horizon level'); near(Math.asin(-r.dir[2]) / DEG, G.COCKPIT.down, 1e-6);
+  G.RIDER_VAL.roll = 100; const t = G.riderEye(b); near(Math.abs(Math.asin(rgt(t)[2])) / DEG, 50, 0.5, 'roll 100 %: the world tilts with the bike');
   G.RIDER_VAL.roll = 0; b.lean = 0; G.RIDER_VAL.up = 10; near(G.riderEye(b).eye[2], E[2] + 0.1, 1e-6, 'Eye up'); G.RIDER_VAL.up = 0;
   G.RIDER_VAL.fwd = 10; near(Math.hypot(G.riderEye(b).eye[0] - b.x, G.riderEye(b).eye[1] + b.y), Math.abs(E[0] + 0.1), 0.02, 'Eye forward'); G.RIDER_VAL.fwd = 0;
   b.aLong = -12; assert.ok(G.riderEye(b).dir[2] < e.dir[2], 'braking: the nose dips, the view with it');
@@ -135,5 +137,42 @@ test('UI.camRows, UI.camIn: Rider\'s own sliders in the pause menu, Reset back t
 });
 test('camCode, camParse: a Rider camera can be copied and pasted', () => {
   const { G } = rider(); G.RIDER_VAL.down = 18;
-  const c = G.camParse(G.camCode('rider')); assert.equal(c.base, 'rider'); assert.equal(c.values.down, 18); assert.equal(c.values.roll, 0);
+  const c = G.camParse(G.camCode('rider')); assert.equal(c.base, 'rider'); assert.equal(c.values.down, 18); assert.equal(c.values.roll, 15); assert.equal(c.values.tuck, 100);
+});
+
+// --- the rider's body (GDD 11u-b) ---------------------------------------------------------------------------------
+test('riderBody: the eye goes 5 cm to the inside at 20 deg of lean, after a lag, and nearer and lower; Body motion scales it', () => {
+  const { G, b } = rider(150); const B = G.RIDER.body;
+  b.lean = 20 * DEG; G.riderBody(b, 1 / 60); assert.ok(Math.abs(B.off[1]) < 0.005, 'not at once');
+  for (let k = 0; k < 120; k++) { G.riderBody(b, 1 / 60); }
+  near(B.off[1], -0.05, 0.001, 'right turn: to the bike\'s right'); near(B.off[0], 0.03, 0.001, 'nearer'); near(B.off[2], -0.03, 0.001, 'lower');
+  b.lean = -20 * DEG; for (let k = 0; k < 120; k++) { G.riderBody(b, 1 / 60); } near(B.off[1], 0.05, 0.001, 'left turn: to the left');
+  G.RIDER_VAL.body = 0; G.riderBody(b, 1 / 60); assert.deepEqual(B.off.map(v => Math.abs(v)), [0, 0, 0], 'Body motion 0: the eye of the file');
+  G.RIDER_VAL.body = 200; G.riderBody(b, 1 / 60); near(B.off[1], 0.1, 0.002, '200 %');
+});
+test('riderBody: the tuck goes in above 200 km/h at full throttle in 0.7 s and comes out under braking in 0.4 s; Tuck 0 keeps the height', () => {
+  const { G, b } = rider(250); const B = G.RIDER.body; b.lean = 0; b.ctl.thr = 1; b.ctl.brk = 0;
+  for (let k = 0; k < 21; k++) { G.riderBody(b, 1 / 60); } near(B.tuck, 0.5, 0.01, 'half way in 0.35 s');
+  for (let k = 0; k < 30; k++) { G.riderBody(b, 1 / 60); } assert.equal(B.tuck, 1); near(B.off[2], -0.09, 1e-9, '9 cm down'); near(B.off[0], 0.05, 1e-9, '5 cm forward');
+  b.ctl.brk = 0.5; for (let k = 0; k < 12; k++) { G.riderBody(b, 1 / 60); } near(B.tuck, 0.5, 0.01, 'half out in 0.2 s'); for (let k = 0; k < 13; k++) { G.riderBody(b, 1 / 60); } assert.equal(B.tuck, 0, 'out');
+  b.ctl.brk = 0; b.v = 150 / 3.6; for (let k = 0; k < 60; k++) { G.riderBody(b, 1 / 60); } assert.equal(B.tuck, 0, 'not below 200 km/h');
+  b.v = 250 / 3.6; b.lean = 15 * DEG; for (let k = 0; k < 60; k++) { G.riderBody(b, 1 / 60); } assert.equal(B.tuck, 0, 'not leaned');
+  b.lean = 0; G.RIDER_VAL.tuck = 0; G.RIDER_VAL.body = 0; for (let k = 0; k < 60; k++) { G.riderBody(b, 1 / 60); } assert.equal(B.tuck, 1); near(B.off[2], 0, 1e-12, 'Tuck 0: the height kept');
+});
+test('riderNoise, riderSway: a sway at about 0.6 Hz of 0.6 % of the view and fine vibration, growing with speed; none when still', () => {
+  const { G, b } = rider(250); const B = G.RIDER.body;
+  let n = 0, prev = 0, sum = 0; for (let k = 0; k < 6000; k++) { const v = G.riderNoise(k / 600, [0.47, 0.61, 0.83], 0); if (k && Math.sign(v) !== Math.sign(prev)) { n++; } prev = v; sum += v * v; }
+  near(n / 10 / 2, 0.64, 0.12, 'crossings: about 0.6 Hz'); near(Math.sqrt(sum / 6000), 0.41, 0.05);
+  const vf = 50, sd = [0, 0, 0]; let m = 0;
+  for (let k = 0; k < 600; k++) { B.t = k / 60; const s = G.riderSway(b, vf); s.forEach((v, i) => { sd[i] += v * v; }); m++; }
+  const up = Math.sqrt(sd[0] / m) / (vf * DEG); near(up, Math.hypot(0.006, 0.0017), 0.0015, 'about 0.6 % of the view up and down'); near(Math.sqrt(sd[2] / m) / DEG, Math.hypot(0.8, 0.3), 0.2, 'roll about 0.85 deg');
+  b.v = 0; assert.deepEqual(G.riderSway(b, vf).map(v => Math.abs(v)), [0, 0, 0], 'none at rest'); b.v = 250 / 3.6;
+  G.W.paused = true; assert.deepEqual(G.riderSway(b, vf), [0, 0, 0], 'none while paused'); G.W.paused = false;
+  G.UI.opts.fx = 'off'; assert.deepEqual(G.riderSway(b, vf), [0, 0, 0], 'none with Speed effects off');
+});
+test('riderEye: Horizon roll 15 % tilts the horizon about 7 deg at 50 deg of lean; the body offset moves the eye', () => {
+  const { G, b } = rider(0); b.lean = 50 * DEG; const e = G.riderEye(b);
+  near(Math.abs(Math.asin(rgt(e)[2])) / DEG, 6.9, 0.3, 'a little of the lean in the picture (the up vectors blend: 6.9, not 7.5)');
+  b.lean = 0; G.RIDER.body.off = [0, 0, -0.09]; near(G.riderEye(b).eye[2], G.COCKPIT.eye[2] - 0.09, 1e-6, 'the tuck lowers the eye');
+  assert.equal(G.RIDER_VAL.roll, 15, 'the default');
 });

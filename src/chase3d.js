@@ -293,8 +293,8 @@ function lowDraw(list) {
   const rider = CAM.mode === 'rider'; if (rider) { list = list.filter(k => k !== b); } // Rider: the eye is inside the player's bike, its cockpit is drawn instead (GDD 11u)
   lowInit(); lowHaze(); gl3DPrune(list); gl3DShow(true); gl3DSize(); tileWallsSync(!PERF.noWalls);
   let sx = 0, sy = 0; if (HUD.shake > 0.01) { sx = (Math.random() - 0.5) * 8 * HUD.shake; sy = (Math.random() - 0.5) * 8 * HUD.shake; }
-  const A = speedVib(); if (A > 0) { sx += (Math.random() - 0.5) * 2 * A; sy += (Math.random() - 0.5) * 2 * A; }
-  const k = rider ? 0.004 * RIDER_VAL.vib / 1.5 : 0.004; // Rider: its own Vibration slider scales the shake
+  const A = rider ? 0 : speedVib(); if (A > 0) { sx += (Math.random() - 0.5) * 2 * A; sy += (Math.random() - 0.5) * 2 * A; } // Rider: its own sway and vibration instead (GDD 11u-b)
+  const k = 0.004;
   const cam = lowCamera(b, sx * k, sy * k); // px of the tilted cameras' shake as a few millimetres
   let t = performance.now();
   gl3DShadeBegin(); for (const k of list) { gl3DPlaceBike(k, lowMap, 1, gl3DShadeNear(k, LOW.eye[0], -LOW.eye[1])); } gl3DShadeEnd(); // the bikes with their shadows (GDD 11r)

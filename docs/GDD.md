@@ -247,6 +247,24 @@ Asked by Petr (2026-12-02), after lean hold and roll inertia were tried and reve
 3. No automatic stand-up at all (only Space, the other key, or stopping)? **Recommended: yes**, so the bike does only what you ask.
 4. Keep today's steering as the option **Hold**, default Set lean on this branch? **Recommended: yes.**
 
+**5c-b. Smoother lean changes when tapping (proposed 2026-12-02, waiting for approval)**
+
+Petr, riding Set lean: "motion of leaning should be more smoothing when tapping".
+
+*Why it is jerky:* a tap moves the set lean by 9° at once, and the bike rolls to it at its full roll rate (92°/s), starting and stopping in one physics step: each tap is a 0.1 s snap.
+
+*Proposal: the bike follows a smoothed copy of the set lean (Set lean steering only).*
+- The lean target the physics uses eases towards the set lean (the yellow dot) like a soft spring with no bounce (critically damped, response time **0.07 s**). A 9° tap then plays out as an S-curve over about 0.3 s, peaking at about 50°/s, instead of a snap at 92°/s. Several quick taps blend into one smooth movement.
+- The yellow dot still jumps with the keys; the needle and the bike glide after it.
+- **Cost:** a held key follows about 0.13 s behind, so 50° comes at about **0.68 s** (0.55 s now). Space stands the bike up just as smoothly.
+- **Slider:** **Steering smoothing** in the options, 0–0.2 s (0 = today's snap), so you can tune it while riding.
+- The bike's roll rate limit, the physics, Hold steering, phone tilt and the AI are unchanged (no roll inertia for the whole bike, which was the part of the reverted lean hold that made the turn-in heavy).
+
+*Tests:* a 9° step reaches 50 % in about 0.12 s and 95 % in about 0.3 s with no overshoot; smoothing 0 gives today's behaviour; held D to 50° in about 0.68 s; the tap table measured again.
+
+*Questions*
+1. Response 0.07 s with the Steering smoothing slider (0–0.2 s)? **Recommended: yes.**
+
 ## 6. Collisions, crashes and damage
 
 - Bikes are oriented boxes; contacts push both bikes apart and transfer speed.

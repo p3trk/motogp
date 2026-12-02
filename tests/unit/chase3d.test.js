@@ -52,7 +52,7 @@ test('lowSet: clamped, kept and saved in the browser', () => {
 test('lowReset: back to the defaults, saved', () => {
   const { G, env } = load(); G.lowSet(G.LOW_SET[0], 7, true); G.lowReset();
   assert.deepEqual({ ...G.LOW_VAL }, { ...G.LOW_DEF }); assert.equal(JSON.parse(env.ls.getItem('sgp_cam_low')).dist, G.LOW_DEF.dist);
-  assert.deepEqual({ ...G.LOW_DEF }, { dist: 4.5, height: 1.6, down: 6, fov: 60, lag: 0.25, wd: 100, side: 0, range: 600, haze: 40, zoom: 1, zs: 1, zFrom: 100 }, 'Petr: as recommended; Side offset 0 (GDD 11q); 600 m, haze from 40 % (GDD 11q-b); Zoom 1x (GDD 11q-d); no zoom out at speed (GDD 11q-f)');
+  assert.deepEqual({ ...G.LOW_DEF }, { dist: 4.5, height: 1.6, down: 6, fov: 60, lag: 0.25, wd: 100, side: 0, range: 600, haze: 40, zoom: 1, zs: 1, zFrom: 100, vv0: 150, vv1: 330, vs: 100 }, 'Petr: as recommended; Side offset 0 (GDD 11q); 600 m, haze from 40 % (GDD 11q-b); Zoom 1x (GDD 11q-d); no zoom out at speed (GDD 11q-f); speed vision 150 to 330 km/h (GDD 11s)');
 });
 test('lowMap: the game\'s y turned round, height up', () => {
   const { G } = load(); assert.deepEqual(G.lowMap(3, 4, 5), [3, -4, 5]);

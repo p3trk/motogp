@@ -26,8 +26,9 @@ const LOW_SET = [
   { k: 'zoom', lbl: 'Zoom', unit: '×', min: 0.1, max: 10, step: 0.01, log: 1 }, // a telephoto lens: narrows the view (GDD 11q-d)
   { k: 'zs', lbl: 'Zoom out at speed', unit: '× at 300 km/h', min: 1, max: 4, step: 0.05 }, // the view widens with speed (GDD 11q-f)
   { k: 'zFrom', lbl: 'Zoom out from', unit: 'km/h', min: 0, max: 250, step: 5 },
+  ...VIS_SET, // speed vision (GDD 11s)
 ];
-const LOW_DEF = Object.freeze({ dist: 4.5, height: 1.6, down: 6, fov: 60, lag: 0.25, wd: 100, side: 0, range: 600, haze: 40, zoom: 1, zs: 1, zFrom: 100 });
+const LOW_DEF = Object.freeze({ dist: 4.5, height: 1.6, down: 6, fov: 60, lag: 0.25, wd: 100, side: 0, range: 600, haze: 40, zoom: 1, zs: 1, zFrom: 100, vv0: 150, vv1: 330, vs: 100 });
 const LOW_VAL = Object.assign({}, LOW_DEF);
 const LOW_KEY = 'sgp_cam_low';
 const LOW_FOG = 0xc9d8de; // the haze colour of the tilted cameras (drawSky)
@@ -55,7 +56,7 @@ function lowSave() {
 // sets one tuning value (display units), clamped, and saves it when asked; returns the value kept
 function lowSet(d, v, save) {
   v = +v; if (!isFinite(v)) { v = LOW_DEF[d.k]; }
-  v = clamp(v, d.min, d.max); LOW_VAL[d.k] = v; lowStore()[d.k] = v;
+  v = clamp(v, d.min, d.max); LOW_VAL[d.k] = v; lowStore()[d.k] = v; visPair(d.k, v, LOW_VAL, lowStore());
   if (save) { lowSave(); }
   return v;
 }

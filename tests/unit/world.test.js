@@ -189,8 +189,8 @@ test('playerControl: keys, touch halves, tilt, grid and pit limiter', () => {
   K.KeyW = true; b.limiter = true; b.v = G.PHYS.pitLimit + 2; G.playerControl(b, dt); assert.equal(c.thr, 0); assert.ok(c.brk > 0);
   const r = session('sprint'); r.G.Input.k.KeyW = true; r.G.playerControl(r.b, dt); assert.equal(r.b.ctl.brk, 1, 'held on the grid');
 });
-test('playerControl: keyboard steer ramps the lean target over 0.35 s and back, phone tilt is at once', () => {
-  const { G, b } = session('practice'); const K = G.Input.k, c = b.ctl, dt = 0.05, full = G.PHYS.maxLean;
+test('playerControl: with Lean hold Off the keyboard steer ramps the lean target over 0.35 s and back, phone tilt is at once', () => {
+  const { G, b } = session('practice'); const K = G.Input.k, c = b.ctl, dt = 0.05, full = G.PHYS.maxLean; G.UI.opts.leanHold = 'off';
   K.KeyA = true; G.playerControl(b, dt); near(c.leanT, -full * dt / G.STEER_RAMP_S, 1e-9, 'first step');
   for (let k = 0; k < 6; k++) { G.playerControl(b, dt); }
   near(c.leanT, -full, 1e-9, 'seven steps of 0.05 s = 0.35 s: full lean');
@@ -462,4 +462,21 @@ test('crashText: crash message by cause', () => {
   const { G } = load();
   assert.equal(G.crashText('highside'), 'Highside, rider down'); assert.equal(G.crashText('gravel'), 'Down in the gravel');
   assert.equal(G.crashText('wall'), 'Front tucked, lowside'); assert.equal(G.crashText(undefined), 'Front tucked, lowside');
+});
+
+// --- lean hold (GDD 5c) ------------------------------------------------------------------------------------------
+test('leanHoldStep, leanHoldPress, leanHoldRelease, playerControl: a tap adds a few degrees and the lean is kept; after 0.25 s idle it drifts up at 25 deg/s', () => {
+  const { G, b } = session('practice'); const K = G.Input.k, c = b.ctl, dt = 1 / 120, D = Math.PI / 180;
+  assert.equal(G.UI.opts.leanHold, 'on', 'the default'); b.lean = 0; c.leanT = 0;
+  K.KeyD = true; for (let k = 0; k < 12; k++) { G.playerControl(b, dt); } near(c.leanT / D, 3, 0.01, 'a 100 ms tap: 30 deg/s');
+  K.KeyD = false; b.leanTc = c.leanT; for (let k = 0; k < 24; k++) { G.playerControl(b, dt); } near(c.leanT / D, 3, 0.01, 'kept for 0.2 s');
+  for (let k = 0; k < 12; k++) { G.playerControl(b, dt); } near(c.leanT / D, 3 - 25 * (36 / 120 - 0.25), 0.25, 'then down at 25 deg/s');
+  for (let k = 0; k < 120; k++) { G.playerControl(b, dt); } assert.equal(c.leanT, 0, 'upright, not past it');
+  b.lean = 30 * D; c.leanT = 0; K.KeyD = true; G.playerControl(b, dt); near(c.leanT / D, 30.25, 0.01, 'a new press starts from the lean the bike has');
+  K.KeyD = false; K.KeyA = true; b.lean = 30 * D; c.leanT = 40 * D; G.playerControl(b, dt); near(c.leanT / D, 29.75, 0.01, 'the other key: from the lean, back a little');
+  K.KeyD = true; const t0 = c.leanT; for (let k = 0; k < 120; k++) { G.playerControl(b, dt); } assert.equal(c.leanT, t0, 'both keys: held');
+  K.KeyA = false; K.KeyD = true; c.leanT = 0; b.lean = 0; c.dir = 0; let t = 0; while (c.leanT < G.PHYS.maxLean - 1e-9) { G.playerControl(b, dt); t += dt; }
+  near(t, 0.12 + (G.PHYS.maxLean / D - 3.6) / 180, 0.02, 'held: full lean target in about 0.45 s');
+  b.leanTc = 40 * D; b.lean = 38 * D; b.roll = 0; K.KeyD = false; G.playerControl(b, dt); near(c.leanT / D, 40, 1e-6, 'let go: no more than the bike can lean, no more than 4 deg past where it stops');
+  K.KeyD = false;
 });

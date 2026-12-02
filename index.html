@@ -151,6 +151,7 @@ tr.me td.pos{color:var(--accent)}
       <div class="opt"><span class="lbl">Rider aids (traction &amp; lean control)</span><div class="seg" id="optAids"><button data-v="on" aria-pressed="true">On</button><button data-v="off" aria-pressed="false">Off</button></div></div>
       <div class="opt"><span class="lbl">Opponents</span><div class="seg" id="optAI"><button data-v="rookie" aria-pressed="false">Rookie</button><button data-v="pro" aria-pressed="true">Pro</button><button data-v="legend" aria-pressed="false">Legend</button></div></div>
       <div class="opt"><span class="lbl">Camera</span><div class="seg" id="optCam"><button data-v="behind" aria-pressed="true">Behind</button><button data-v="close" aria-pressed="false">CLOSE</button><button data-v="low" aria-pressed="false">Chase</button><button data-v="rider" aria-pressed="false">Rider</button><button data-v="chase" aria-pressed="false">Top-down</button></div></div>
+      <div class="opt"><span class="lbl">Lean hold</span><div class="seg" id="optLeanHold"><button data-v="on" aria-pressed="true">On</button><button data-v="off" aria-pressed="false">Off</button></div><span class="hint">Keyboard steering. On: letting go of A or D keeps the lean, taps add or take off a few degrees, and the bike rises by itself after a moment. Off: letting go stands the bike up.</span></div>
       <div class="opt"><span class="lbl">Speed vision</span><div class="seg" id="optBlur"><button data-v="on" aria-pressed="true">On</button><button data-v="off" aria-pressed="false">Off</button></div><span class="hint">At speed the view narrows to where the rider looks, far ahead on the track: the edges go soft, greyer and darker. Behind, CLOSE and Chase. The bikes stay sharp.</span></div>
       <div class="opt"><span class="lbl">Speed effects</span><div class="seg" id="optFx"><button data-v="on" aria-pressed="true">On</button><button data-v="off" aria-pressed="false">Off</button></div><span class="hint">Wider view, speed lines and camera vibration at speed.</span></div>
       <div class="opt"><span class="lbl">Bike graphics</span><div class="seg" id="optGfx"><button data-v="3d" aria-pressed="true">3D</button><button data-v="classic" aria-pressed="false">Classic</button></div><span class="hint">3D bikes and riders rendered from the models. Classic is the flat drawing.</span></div>
@@ -556,7 +557,7 @@ const RIDERS = [
 function makeBike(o) {
   return Object.assign({
     id: 0, name: '', short: '', num: 0, team: 0, isPlayer: false,
-    x: 0, y: 0, h: 0, v: 0, vs: 0, lean: 0, gear: 1, rpm: PHYS.idle, rpmVis: PHYS.idle, shiftCut: 0,
+    x: 0, y: 0, h: 0, v: 0, vs: 0, lean: 0, roll: 0, leanTc: 0, gear: 1, rpm: PHYS.idle, rpmVis: PHYS.idle, shiftCut: 0,
     ctl: { thr: 0, brk: 0, leanT: 0, steer: 0 }, assist: true, auto: true,
     fuel: PHYS.tank, dmg: { e: 0, a: 0, c: 0 }, slip: 0, aLongPrev: 0, draft: 0, wheelie: 0, dist: 0,
     i: 0, s: 0, d: 0, surf: 0, prevS: 0,
@@ -601,6 +602,19 @@ function driveCapAt(lean, gripMax) {
   const L0 = 25 * DEG, leanGrip = Math.atan(gripMax / G), floor = 0.2 * G;
   return floor + (PHYS.wheelie - floor) * (1 - sstep((Math.abs(lean) - L0) / Math.max(leanGrip - L0, DEG)));
 }
+// roll inertia (GDD 5c): the roll rate builds up and dies down at most ROLL_ACC (770 deg/s2: the full 92 deg/s in 0.12 s)
+const ROLL_ACC = 770 * DEG;
+// one step of the lean towards its target tgt at most rate (rad/s), with the roll rate roll carried over and changed by
+// at most ROLL_ACC*dt; near the target it slows in time (the rate that can still stop in the lean left, in whole steps
+// of dt), so it arrives with the roll run out; if it would pass the target it stops on it and the roll runs out at
+// ROLL_ACC (no jump). Returns [lean, roll]
+function rollStep(lean, roll, tgt, rate, dt) {
+  const err = tgt - lean, a = ROLL_ACC * dt, n = (Math.sqrt(1 + 8 * Math.abs(err) / (a * dt)) - 1) / 2; // n steps of braking at ROLL_ACC cover the lean left
+  const want = Math.sign(err) * Math.min(rate, a * n);
+  const r1 = roll + clamp(want - roll, -ROLL_ACC * dt, ROLL_ACC * dt), next = lean + r1 * dt;
+  if (err !== 0 && Math.sign(tgt - next) !== Math.sign(err)) { return [tgt, roll - clamp(roll, -ROLL_ACC * dt, ROLL_ACC * dt)]; } // arrived
+  return [next, r1];
+}
 function leanRate(v) { return Math.min(leanRiderRate(), LEAN_DAMP / Math.max(v, 1)); }
 // the most a bike leans at speed v (m/s), to either side (GDD 11m). Zero when stopped: a bike cannot hold a lean at
 // standstill. It rises to the grip maximum PHYS.maxLean by about 50 km/h, stays there to 150 km/h, and falls to
@@ -635,7 +649,7 @@ function stepBike(b, dt, W) {
     const maxL = Math.min(leanCap, Math.atan(latCap / G) * 0.985); tgt = clamp(tgt, -maxL, maxL);
   }
   const rate = leanRate(v) * (1 - 0.2 * b.dmg.c);
-  b.lean += clamp(tgt - b.lean, -rate * dt, rate * dt);
+  [b.lean, b.roll] = rollStep(b.lean, b.roll || 0, tgt, rate, dt); b.leanTc = tgt; // roll inertia (GDD 5c); leanTc: the target the bike can reach
   // --- path curvature from lean angle: tan(lean) = v^2 * k / g
   let kap = G * Math.tan(b.lean) / Math.max(v * v, 30);
   if (v < 7) kap = lerp(c.steer * 0.3, kap, v / 7);
@@ -721,7 +735,7 @@ function crashBike(b, W, why) {
   b.dmg.a = Math.min(1, b.dmg.a + sev * (0.2 + r() * 0.2));
   b.dmg.c = Math.min(1, b.dmg.c + sev * (0.08 + r() * 0.14));
   b.dmg.e = Math.min(1, b.dmg.e + sev * (0.04 + r() * 0.14));
-  b.lean = 0; b.slip = 0; b.ctl.thr = 0;
+  b.lean = 0; b.roll = 0; b.slip = 0; b.ctl.thr = 0;
   W.event(b, 'crash', why);
 }
 function stepCrash(b, dt, W) {
@@ -754,7 +768,7 @@ function respawn(b, W) {
   let d = side * (side > 0 ? T.WR[i] : T.WL[i]) * 0.72;
   if (T.PIT.inZone(sr) && side > 0) d = T.WR[i] * 0.6;
   const [x, y] = T.pt(i, d);
-  b.x = x; b.y = y; b.h = T.H[i]; b.v = 0; b.vs = 0; b.lean = 0; b.gear = 1; b.crashed = false; b.crash = null; b.slip = 0; b.i = i;
+  b.x = x; b.y = y; b.h = T.H[i]; b.v = 0; b.vs = 0; b.lean = 0; b.roll = 0; b.ctl.leanT = 0; b.gear = 1; b.crashed = false; b.crash = null; b.slip = 0; b.i = i;
   b.s = i * T.DS; b.d = d; b.prevS = b.s;
   if (b.isPlayer) b.respawnGrace = 2;
   W.event(b, 'rejoin');
@@ -985,7 +999,7 @@ function placeGrid(b, k) {
 function placeTraining(b, tr) {
   const s = T.wrapS(tr.s), i = T.idx(s), [x, y] = T.pt(i, 0);
   let gear = 6; for (let g = 1; g <= 6; g++) if (rpmFor(tr.v, g) <= 15000) { gear = g; break; }
-  Object.assign(b, { x, y, h: T.H[i], i, s, d: 0, prevS: s, v: tr.v, vs: 0, lean: 0, gear, outLap: true, lap: 0, dist: 3000, trainHold: true });
+  Object.assign(b, { x, y, h: T.H[i], i, s, d: 0, prevS: s, v: tr.v, vs: 0, lean: 0, roll: 0, gear, outLap: true, lap: 0, dist: 3000, trainHold: true });
   b.rpm = b.rpmVis = Math.max(PHYS.idle, rpmFor(tr.v, gear));
 }
 // fuel use in litres per lap for the HUD (GDD 11): litres burned since the start over the distance ridden, so the
@@ -1066,7 +1080,43 @@ function startMoment(b) {
   if (Rec.cur) Rec.cur.start.t = r2(W.time, 1000);
 }
 
-const STEER_RAMP_S = 0.35; // seconds for the keyboard steer to reach the full lean target (GDD 1.26.0)
+const STEER_RAMP_S = 0.35; // seconds for the keyboard steer to reach the full lean target (GDD 1.26.0); Lean hold Off
+// lean hold (GDD 5c): a press moves the target slowly for its first slowT seconds, then fast (rad/s); with no key for
+// idle seconds the target drifts back to upright at drift (rad/s)
+// let go, the target is kept no further than where the roll can stop smoothly plus over (rad), so a long press stops
+// near the lean the bike has, while a tap keeps its few degrees
+const LEAN_HOLD = { slow: 30 * DEG, fast: 180 * DEG, slowT: 0.12, idle: 0.25, drift: 25 * DEG, over: 4 * DEG };
+// the keyboard's lean target with lean hold (GDD 5c): st the key steer (-1 left, 1 right, 0 none), both: both keys down
+function leanHoldStep(b, st, both, dt) {
+  const c = b.ctl, H = LEAN_HOLD;
+  if (st !== 0) {
+    if (c.dir !== st) { leanHoldPress(b, st); }
+    c.leanT += st * (c.press < H.slowT ? H.slow : H.fast) * dt; c.press += dt; c.idle = 0;
+  } else {
+    if (c.dir && !both) { leanHoldRelease(b); }
+    c.dir = 0; c.press = 0;
+    c.idle = both ? 0 : (c.idle || 0) + dt;
+    if (c.idle > H.idle) { c.leanT -= clamp(c.leanT, -H.drift * dt, H.drift * dt); }
+  }
+  c.leanT = clamp(c.leanT, -PHYS.maxLean, PHYS.maxLean);
+  return c.leanT;
+}
+// a new press of the steer key st (GDD 5c): the target starts from the lean the bike has now, unless it is already
+// further that way; returns the target
+function leanHoldPress(b, st) {
+  const c = b.ctl;
+  c.press = 0; c.dir = st;
+  if ((c.leanT - b.lean) * st < 0) { c.leanT = b.lean; }
+  return c.leanT;
+}
+// a steer key let go (GDD 5c): the target is kept no further than the bike can lean (its last reachable target) and no
+// further than where its roll can stop smoothly plus LEAN_HOLD.over; returns the target
+function leanHoldRelease(b) {
+  const c = b.ctl, cap = Math.abs(b.leanTc ?? c.leanT), roll = b.roll || 0, stop = b.lean + roll * Math.abs(roll) / (2 * ROLL_ACC);
+  c.leanT = clamp(c.leanT, -cap, cap);
+  c.leanT = c.dir > 0 ? Math.min(c.leanT, stop + LEAN_HOLD.over) : Math.max(c.leanT, stop - LEAN_HOLD.over);
+  return c.leanT;
+}
 function playerControl(b, dt) {
   const K = Input.k, c = b.ctl;
   const brk = K.KeyS || K.ArrowDown || TouchCtl.brk;
@@ -1078,9 +1128,10 @@ function playerControl(b, dt) {
   const tilt = TouchCtl.on && !left && !right;
   if (tilt) st = TouchCtl.tilt; // phone tilt (GDD 3a)
   c.steer = st;
-  // keyboard steer ramps the lean target over STEER_RAMP_S (GDD 3, 1.26.0); phone tilt follows the roll angle at once
+  // keyboard steer: lean hold (GDD 5c), or with the option Off the target ramps over STEER_RAMP_S (GDD 3, 1.26.0);
+  // phone tilt follows the roll angle at once
   const target = st * PHYS.maxLean, step = PHYS.maxLean * dt / STEER_RAMP_S;
-  c.leanT = tilt ? target : c.leanT + clamp(target - c.leanT, -step, step);
+  if (tilt) { c.leanT = target; } else if (UI.opts.leanHold !== 'off') { leanHoldStep(b, st, left && right, dt); } else { c.leanT += clamp(target - c.leanT, -step, step); }
   if (W.phase !== 'run' && W.mode === 'race') { c.brk = 1; }
   if (b.limiter && b.v > PHYS.pitLimit - 0.3) { c.thr = Math.min(c.thr, 0.0); if (b.v > PHYS.pitLimit + 0.5) c.brk = Math.max(c.brk, clamp((b.v - PHYS.pitLimit) * 0.25, 0, 1)); }
   if (b.service) {
@@ -1102,7 +1153,7 @@ function wallHit(b) {
     const nvx = vx - nx * vn * 1.35, nvy = vy - ny * vn * 1.35;
     const sp = Math.hypot(nvx, nvy) * 0.9;
     if (sp > 1) b.h = Math.atan2(nvy, nvx);
-    b.v = sp; b.vs = 0; b.lean *= 0.4;
+    b.v = sp; b.vs = 0; b.lean *= 0.4; b.roll = 0;
     b.dmg.a = Math.min(1, b.dmg.a + vn * 0.025); b.dmg.c = Math.min(1, b.dmg.c + vn * 0.012);
     for (let k = 0; k < 6; k++) FX.spark(b.x + nx * 0.5, b.y + ny * 0.5, vx, vy);
     if (b.isPlayer) { HUD.shake = Math.min(1, vn / 6); Sound.hit(vn / 8); }
@@ -10510,12 +10561,12 @@ const TouchCtl = {
 };
 const $ = id => document.getElementById(id);
 const UI = {
-  state: 'menu', opts: { mode: 'sprint', trans: 'manual', controls: 'auto', side: 'brk', tilt: 'low', aids: 'on', ai: 'pro', cam: 'behind', guide: 'on', blur: 'on', fx: 'on', gfx: '3d', train: 'on', trainS: -1, trainV: -1, fuel: 100, grid: 'mid', name: 'Petr', num: 25, team: 2 },
+  state: 'menu', opts: { mode: 'sprint', trans: 'manual', controls: 'auto', side: 'brk', tilt: 'low', aids: 'on', ai: 'pro', cam: 'behind', guide: 'on', leanHold: 'on', blur: 'on', fx: 'on', gfx: '3d', train: 'on', trainS: -1, trainV: -1, fuel: 100, grid: 'mid', name: 'Petr', num: 25, team: 2 },
   init() {
     try { const s = JSON.parse(localStorage.getItem('sgp_opts') || 'null'); if (s) { if (!camOrder().includes(s.cam)) { delete s.cam; } if (!s.trainDef) { delete s.train; } Object.assign(this.opts, s); } this.opts.trainDef = 1; } catch { /* saved options unreadable or storage blocked: the defaults are used */ }
     const sel = $('optTeam'); TEAMS.forEach((t, k) => { const o = document.createElement('option'); o.value = k; o.textContent = t.name; sel.appendChild(o); });
     document.querySelectorAll('.mode').forEach(m => m.addEventListener('click', () => { this.opts.mode = m.dataset.mode; this.sync(); }));
-    for (const [id, key] of [['optTrans', 'trans'], ['optAids', 'aids'], ['optAI', 'ai'], ['optCam', 'cam'], ['optGuide', 'guide'], ['optBlur', 'blur'], ['optFx', 'fx'], ['optGfx', 'gfx'], ['optTrain', 'train'], ['optCtl', 'controls'], ['optSide', 'side'], ['optTilt', 'tilt']]) $(id).querySelectorAll('button').forEach(bt => bt.addEventListener('click', () => { this.opts[key] = bt.dataset.v; this.sync(); }));
+    for (const [id, key] of [['optTrans', 'trans'], ['optAids', 'aids'], ['optAI', 'ai'], ['optCam', 'cam'], ['optGuide', 'guide'], ['optLeanHold', 'leanHold'], ['optBlur', 'blur'], ['optFx', 'fx'], ['optGfx', 'gfx'], ['optTrain', 'train'], ['optCtl', 'controls'], ['optSide', 'side'], ['optTilt', 'tilt']]) $(id).querySelectorAll('button').forEach(bt => bt.addEventListener('click', () => { this.opts[key] = bt.dataset.v; this.sync(); }));
     $('optFuel').addEventListener('input', e => { this.opts.fuel = +e.target.value; this.sync(); });
     $('optGrid').addEventListener('change', e => { this.opts.grid = e.target.value; });
     $('optTeam').addEventListener('change', e => { this.opts.team = +e.target.value; });
@@ -10564,7 +10615,7 @@ const UI = {
     const o = this.opts;
     document.querySelectorAll('.mode').forEach(m => m.setAttribute('aria-pressed', String(m.dataset.mode === o.mode)));
     this.camOpts();
-    for (const [id, key] of [['optTrans', 'trans'], ['optAids', 'aids'], ['optAI', 'ai'], ['optCam', 'cam'], ['optGuide', 'guide'], ['optBlur', 'blur'], ['optFx', 'fx'], ['optGfx', 'gfx'], ['optTrain', 'train'], ['optCtl', 'controls'], ['optSide', 'side'], ['optTilt', 'tilt']]) $(id).querySelectorAll('button').forEach(bt => bt.setAttribute('aria-pressed', String(bt.dataset.v === o[key])));
+    for (const [id, key] of [['optTrans', 'trans'], ['optAids', 'aids'], ['optAI', 'ai'], ['optCam', 'cam'], ['optGuide', 'guide'], ['optLeanHold', 'leanHold'], ['optBlur', 'blur'], ['optFx', 'fx'], ['optGfx', 'gfx'], ['optTrain', 'train'], ['optCtl', 'controls'], ['optSide', 'side'], ['optTilt', 'tilt']]) $(id).querySelectorAll('button').forEach(bt => bt.setAttribute('aria-pressed', String(bt.dataset.v === o[key])));
     for (const bt of $('optCam').querySelectorAll('button')) bt.hidden = cam3D(camBase(bt.dataset.v)) && !lowAvail(); // Chase, Rider and own cameras made from them only where they can be used (GDD 11o phase 6, 11q, 11u)
     $('optFuel').value = o.fuel; $('optGrid').value = o.grid; $('optTeam').value = o.team; $('optName').value = o.name; $('optNum').value = o.num;
     const laps = o.mode === 'gp' ? 20 : 10; const L = PHYS.tank * o.fuel / 100; const range = L / PHYS.lapFuel;

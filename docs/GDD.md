@@ -208,7 +208,7 @@ Asked by Petr (2026-11-20), riding the Onboard camera (§11p): "When acceleratin
 3. Old saved laps and ghosts: keep them as they are? **Yes**; a note in the CHANGELOG at release.
 4. The lap is 3.9 s slower (ideal 2:12.0). Keep the shape, or soften it (for example the fall starting at 30° instead of 25°, or the floor at 0.3 g instead of 0.2 g)? **Keep it** (Petr rode it, 2026-11-20: "5b is okay").
 
-## 5c. Lean hold and roll inertia (proposed 2026-12-02, waiting for approval; version set at Release)
+## 5c. Lean hold and roll inertia (approved 2026-12-02, questions as recommended; built; version set at Release)
 
 Asked by Petr (2026-12-02), riding the Rider camera: "in right turn ... fine tuning the angle by several quick presses to right ... bike is leaning towards and goes upright so quickly which looks unrealistic". Petr chose options 1 and 2 of the three offered (the third, smoothing only the Rider camera's picture, is not taken).
 
@@ -242,6 +242,15 @@ It is in the physics, so every camera shows it; the Rider camera (§11u) shows i
 - Crashes, walls and the lean cap are unchanged.
 
 *Expected (to be measured at build):* tapping as in the table, the lean changes by about 2–3° a tap and stays there between taps (no swing back to upright); a reversal from 40° left to 40° right takes about 0.06 s longer.
+
+*Built (2026-12-02), measured in the physics (150 km/h, Hangar Straight):*
+- **Taps:** 100 ms on, 150 ms off from upright: the lean grows 12° in 1 s and 24° in 2 s, about 3° a tap, and never swings back between taps (today: 1.5° ↔ 12.2° four times a second). 60/100 ms taps the same. Peak roll rate while tapping 30°/s (today 92°/s, reversing at once); roll acceleration never above 770°/s².
+- **Held corner, then fine-tuning:** D held 0.5 s → 36°; let go 0.5 s → 39° (the lean is kept); three 80 ms taps → 44°, between 38° and 46° throughout; one A tap → 36°; then idle → upright.
+- **Found while building:** letting go after a long press kept the far target and the bike went on leaning (36° → 51°). Letting go now keeps the target no further than where the roll can stop smoothly plus 4° (`LEAN_HOLD.over`), so a long press stops near the lean the bike has and a tap keeps its few degrees. And the stop on the target is worked out in whole physics steps, so the lean arrives with no overshoot (0.32° with the continuous formula) and no jump in the roll rate.
+- **Held key:** the bike reaches 50° in **0.66 s** (0.46 s today): the slow first 0.12 s and the roll inertia add 0.2 s to a full turn-in.
+- **AI and autopilot:** laps on autopilot (same seed, 3 laps) 141.217 / 136.242 / 136.383 s before, 141.242 / 136.250 / 136.392 s after: at most 0.03 s slower, so the AI's target is not moved earlier (question 3).
+- **Lean hold Off:** today's ramp, now with roll inertia: the same taps swing 4.6° ↔ 8.6° (1.1° ↔ 12.6° without inertia).
+- Browser tests mobile_controls, track_limits, gravel_exit, practice_start and race_result_order pass; 587 unit tests.
 
 *Implementation sketch.* `playerControl`: a press timer per side and an idle timer; the target moves by the slow or the fast rate while a key is held, holds, then drifts after 0.25 s; `UI.opts.leanHold` (Off: today's code). `stepBike`: `b.roll` (rad/s), moved towards `clamp(sign(err)·min(rate, sqrt(2α|err|)), ±rate)` by at most `α·dt`, then `b.lean += b.roll·dt`; reset on a crash, a reset to track and a session start.
 

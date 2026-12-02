@@ -13,9 +13,12 @@ const { chromium } = require('playwright');
 const FILE = 'file://' + path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.html'));
 const DEG = Math.PI / 180;
 // defaults in display units (tilt in degrees, bike height and fade zone in %)
-const DEF = { a: 40, p: 1.3, bike: 20, zMax: 20, zBase: 30, zK: 0.5, wk: 2.3, hk: 2.9, nearQ: 0.75, farQ: 0.45, fade: 30, minLen: 40, bv0: 260, bv1: 330, bs: 20, wd: 15, vib: 1.5 };
-const CLOSE = { a: 55, p: 1.8, bike: 8, zMax: 30, zBase: 12, zK: 0.3, wk: 3.5, hk: 6, nearQ: 1.5, farQ: 0.7, fade: 30, minLen: 40, bv0: 260, bv1: 330, bs: 24, wd: 15, vib: 1.5 };
+const DEF = { a: 40, p: 1.3, bike: 20, zMax: 20, zs: 1.4, zFrom: 160, wk: 2.3, hk: 2.9, nearQ: 0.75, farQ: 0.45, fade: 30, minLen: 40, bv0: 260, bv1: 330, bs: 20, wd: 15, vib: 1.5 };
+const CLOSE = { a: 55, p: 1.8, bike: 8, zMax: 30, zs: 1.07, zFrom: 250, wk: 3.5, hk: 6, nearQ: 1.5, farQ: 0.7, fade: 30, minLen: 40, bv0: 260, bv1: 330, bs: 24, wd: 15, vib: 1.5 };
 const OLD = { behind: { zK: 1.0, hk: 2.6 }, close: { zK: 0.4 } }; // defaults before 1.24.0 (GDD 11h)
+// values as saved before GDD 11q-f: Zoom base and Zoom speed factor instead of Zoom out at speed and its start speed
+const pre = (P, zBase, zK) => Object.assign(Object.fromEntries(Object.entries(P).filter(([k]) => k !== 'zs' && k !== 'zFrom')), { zBase, zK });
+const DEF_OLD = pre(DEF, 30, 0.5), CLOSE_OLD = pre(CLOSE, 12, 0.3);
 const UNIT = { a: DEG, bike: 0.01, fade: 0.01, wd: 0.01 }; // display unit -> TILT value
 
 (async () => {
@@ -110,14 +113,14 @@ const UNIT = { a: DEG, bike: 0.01, fade: 0.01, wd: 0.01 }; // display unit -> TI
   check(S0.panel && S0.title === 'Camera tuning (CLOSE)', 'panel shown for CLOSE with its title', `title "${S0.title}"`);
 
   // h) values tuned on CLOSE do not change Behind and are kept after a reload ('sgp_cam_close')
-  await slide('zK', 0.8);
+  await slide('zs', 2);
   T = await tilt();
   const sc = await stored('sgp_cam_close'), sb = await stored('sgp_cam');
-  check(near(T.zK, 0.8) && sc && near(sc.zK, 0.8) && (!sb || near(sb.zK, DEF.zK)), 'CLOSE value saved in sgp_cam_close only', `zoom speed factor ${T.zK}  sgp_cam_close ${sc && sc.zK}  sgp_cam ${sb ? sb.zK : 'none'}`);
+  check(near(T.zs, 2) && sc && near(sc.zs, 2) && (!sb || near(sb.zs, DEF.zs)), 'CLOSE value saved in sgp_cam_close only', `zoom out at speed ${T.zs}  sgp_cam_close ${sc && sc.zs}  sgp_cam ${sb ? sb.zs : 'none'}`);
   await page.reload(); await ready();
   await pauseCam('close'); const Tc = await tilt();
   await pauseCam('behind'); const Tb = await tilt();
-  check(near(Tc.zK, 0.8) && isDef(Tb), 'CLOSE value kept after reload, Behind unchanged', `CLOSE zK ${Tc.zK}  Behind ${isDef(Tb) ? 'defaults' : fmt(Tb)}`);
+  check(near(Tc.zs, 2) && isDef(Tb), 'CLOSE value kept after reload, Behind unchanged', `CLOSE zs ${Tc.zs}  Behind ${isDef(Tb) ? 'defaults' : fmt(Tb)}`);
 
   // h2) blur sliders (since 1.17.0): saved per camera, full speed kept at least 10 km/h above the start speed
   await pauseCam('close'); await slide('bs', 30); await slide('bv0', 300); await slide('bv1', 280);
@@ -137,14 +140,14 @@ const UNIT = { a: DEG, bike: 0.01, fade: 0.01, wd: 0.01 }; // display unit -> TI
   //    switches the panel
   const seq = [];
   for (let k = 0; k < 4; k++) { await page.keyboard.press('KeyC'); const x = await st(); seq.push(`${x.mode}/${x.opt}/${x.panel ? x.title.replace('Camera tuning ', '') : '-'}`); }
-  check(seq.join() === 'close/close/(CLOSE),low/low/(Chase),chase/chase/-,behind/behind/(Behind)', 'C cycles cameras in a session (paused)', seq.join('  '));
+  check(seq.join() === 'close/close/(CLOSE),low/low/(Chase),chase/chase/(Top-down),behind/behind/(Behind)', 'C cycles cameras in a session (paused)', seq.join('  '));
   await page.evaluate(() => window.__sgp.UI.togglePause());
   const seqLive = [];
   for (let k = 0; k < 4; k++) { await page.keyboard.press('KeyC'); seqLive.push((await st()).mode); }
   check(seqLive.join() === 'close,low,chase,behind', 'C cycles cameras while riding', seqLive.join(' -> '));
 
   // j) Reset to defaults per camera
-  await pauseCam('close'); await slide('a', 45); await slide('zK', 0.9);
+  await pauseCam('close'); await slide('a', 45); await slide('zs', 1.5);
   await page.locator('#pauseCam button', { hasText: 'Reset to defaults' }).click();
   T = await tilt();
   check(isClose(T), 'Reset on CLOSE gives the Close values', fmt(T));
@@ -168,20 +171,21 @@ const UNIT = { a: DEG, bike: 0.01, fade: 0.01, wd: 0.01 }; // display unit -> TI
 
   // l) old data: sgp_cam saved by 1.13.x with the Close profile unchanged gives Behind its defaults; other values stay
   const old = async v => { await page.evaluate(v => { localStorage.setItem('sgp_cam', JSON.stringify(v)); localStorage.removeItem('sgp_cam_close'); }, v); await page.reload(); await ready(); await pauseCam('behind'); return [await tilt(), await stored('sgp_cam')]; };
-  const CLOSE13 = Object.assign(Object.fromEntries(Object.entries(CLOSE).filter(([k]) => !/^(b[vs]|wd$|vib$)/.test(k))), OLD.close); // 1.13.x had no blur or speed effect fields
-  const [o1, s1] = await old(Object.assign({ profile: 'close' }, CLOSE13)), [o2] = await old(Object.assign({ profile: 'custom' }, CLOSE, { zK: 0.8 })), [o3] = await old(Object.assign({}, DEF, { a: 50 }));
+  const CLOSE13 = Object.assign(Object.fromEntries(Object.entries(CLOSE_OLD).filter(([k]) => !/^(b[vs]|wd$|vib$|haze$|zoom$)/.test(k))), OLD.close); // 1.13.x had no blur, speed effect, haze or zoom fields
+  const [o1, s1] = await old(Object.assign({ profile: 'close' }, CLOSE13)), [o2] = await old(Object.assign({ profile: 'custom' }, CLOSE_OLD, { zK: 0.8 })), [o3] = await old(Object.assign({}, DEF_OLD, { a: 50 }));
   check(isDef(o1) && !('profile' in (s1 || {})), 'old Close profile: Behind starts from defaults', `Behind ${isDef(o1) ? 'defaults' : fmt(o1)}  profile field ${s1 && 'profile' in s1 ? 'kept' : 'gone'}`);
-  check(near(o2.zK, 0.8) && near(o2.a, 55 * DEG) && near(o3.a, 50 * DEG), 'other old saved values stay with Behind', `custom -> ${fmt(o2)}  1.12 tilt 50 -> ${(o3.a / DEG).toFixed(1)}°`);
-  // l2) 1.24.0: saved values equal to the old defaults (Behind zoom speed factor 1.0 and depth 2.6, CLOSE factor 0.4) move to the new defaults; others stay (GDD 11h)
-  const [n1] = await old(Object.assign({}, DEF, OLD.behind)), [n2] = await old(Object.assign({}, DEF, { zK: 0.8, hk: 3 }));
-  check(near(n1.zK, DEF.zK) && near(n1.hk, DEF.hk) && near(n2.zK, 0.8) && near(n2.hk, 3), 'Behind: old defaults move to new ones, own values stay', `old defaults -> zK ${n1.zK} depth ${n1.hk}  own -> zK ${n2.zK} depth ${n2.hk}`);
+  check(o2.zs > 2 && near(o2.a, 55 * DEG) && near(o3.a, 50 * DEG), 'other old saved values stay with Behind', `custom -> ${fmt(o2)}  1.12 tilt 50 -> ${(o3.a / DEG).toFixed(1)}°`);
+  // l2) 1.24.0: saved values equal to the old defaults (Behind zoom speed factor 1.0 and depth 2.6, CLOSE factor 0.4) move to the new defaults; others stay (GDD 11h).
+  //     Since GDD 11q-f an own zoom speed factor becomes the nearest Zoom out at speed (0.8 at zoom base 30: x1.86 from 79 km/h)
+  const [n1] = await old(Object.assign({}, DEF_OLD, OLD.behind)), [n2] = await old(Object.assign({}, DEF_OLD, { zK: 0.8, hk: 3 }));
+  check(near(n1.zs, DEF.zs) && near(n1.hk, DEF.hk) && Math.abs(n2.zs - 1.864) < 0.01 && near(n2.hk, 3), 'Behind: old defaults move to new ones, own values stay', `old defaults -> zs ${n1.zs} depth ${n1.hk}  own -> zs ${n2.zs.toFixed(3)} depth ${n2.hk}`);
   await page.evaluate(() => window.__sgp.UI.togglePause());
-  await page.evaluate(v => { localStorage.setItem('sgp_cam_close', JSON.stringify(v)); localStorage.removeItem('sgp_cam'); }, Object.assign({}, CLOSE, OLD.close)); await page.reload(); await ready(); await pauseCam('close');
+  await page.evaluate(v => { localStorage.setItem('sgp_cam_close', JSON.stringify(v)); localStorage.removeItem('sgp_cam'); }, Object.assign({}, CLOSE_OLD, OLD.close)); await page.reload(); await ready(); await pauseCam('close');
   const n3 = await tilt();
-  check(near(n3.zK, CLOSE.zK) && isClose(n3), 'CLOSE: old zoom speed factor 0.4 moves to 0.3', `zK ${n3.zK}`);
+  check(near(n3.zs, CLOSE.zs) && isClose(n3), 'CLOSE: old zoom speed factor 0.4 moves to the defaults', `zs ${n3.zs}`);
   await page.evaluate(() => { window.__sgp.UI.togglePause(); localStorage.removeItem('sgp_cam'); localStorage.removeItem('sgp_cam_close'); }); await page.reload(); await ready();
 
-  // e) hidden with the Top-down camera (panel built first in a Behind pause, then a Top-down session paused)
+  // e) Top-down: its own small panel (GDD 11q-f; hidden before that), built first in a Behind pause, then a Top-down session paused
   await pauseBehind();
   await page.evaluate(() => window.__sgp.UI.togglePause());
   await page.evaluate(() => { const S = window.__sgp; S.UI.opts.cam = 'chase'; S.UI.opts.train = 'off'; S.UI.launch('practice', {}); S.setCamModeX('chase'); });
@@ -191,7 +195,8 @@ const UNIT = { a: DEG, bike: 0.01, fade: 0.01, wd: 0.01 }; // display unit -> TI
   const pauseOpen = await page.$eval('#pause', el => !el.hidden);
   let panelState = 'not built';
   if (p.exists) panelState = p.visible ? 'visible' : 'hidden';
-  check(pauseOpen && !p.visible, 'panel hidden in the Top-down pause menu', `pause menu ${pauseOpen ? 'open' : 'closed'}  panel ${panelState}`);
+  const topRows = await page.$$eval('#pauseCam input[type=range]', els => els.filter(e => e.offsetParent !== null).map(e => e.id).join());
+  check(pauseOpen && p.visible && topRows === 'camtop_zs,camtop_zFrom,camtop_zoom', 'Top-down pause menu: its own small panel (GDD 11q-f)', `pause menu ${pauseOpen ? 'open' : 'closed'}  panel ${panelState}  sliders ${topRows}`);
 
   // m) CLOSE on a straight at speed (1470x830 @2x): sky rows at the top are at most 12 % of the screen (GDD 1.13.1)
   const p2 = await browser.newPage({ viewport: { width: 1470, height: 830 }, deviceScaleFactor: 2 });

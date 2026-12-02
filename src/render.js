@@ -16,15 +16,15 @@ let DPR_CAP = 1.5;
 // virtual ground canvas RW x RH (css px): the screen in top-down, larger when tilted, split into LAYERS
 let RW = 800, RH = 600, ODPR = 1;
 let LAYERS = [];
-const TILT = { a: 40 * DEG, p: 1.3, wk: 2.3, hk: 2.9, bike: 0.2, zMax: 20, zBase: 30, zK: 0.5, nearQ: 0.75, farQ: 0.45, fade: 0.3, minLen: 40, bv0: 260, bv1: 330, bs: 20, wd: 0.15, vib: 1.5, haze: 0.22, zoom: 1, q: 1, rows: 1 }; // zK 1.0 and hk 2.6 before 1.24.0 (GDD 11h) // q: resolution scale, lowered on slow machines; rows: device rows per road strip in projectTilted, 2 on slow machines (GDD 11n)
+const TILT = { a: 40 * DEG, p: 1.3, wk: 2.3, hk: 2.9, bike: 0.2, zMax: 20, zs: 1.4, zFrom: 160, nearQ: 0.75, farQ: 0.45, fade: 0.3, minLen: 40, bv0: 260, bv1: 330, bs: 20, wd: 0.15, vib: 1.5, haze: 0.22, zoom: 1, q: 1, rows: 1 }; // zK 1.0 and hk 2.6 before 1.24.0 (GDD 11h) // q: resolution scale, lowered on slow machines; rows: device rows per road strip in projectTilted, 2 on slow machines (GDD 11n)
 // tilted camera tuning (GDD 11a): the pause-menu panel edits these in display units (deg, %), per camera (below)
 const CAM_SET = [ // k: TILT field, f: display unit -> TILT value, rs: needs resize()
   { k: 'a', lbl: 'Tilt', unit: '°', min: 20, max: 70, step: 1, f: DEG, rs: 1 },
   { k: 'p', lbl: 'Camera distance', unit: '× screen h', min: 0.5, max: 2.5, step: 0.05, rs: 1 },
   { k: 'bike', lbl: 'Bike height on screen', unit: '%', min: 5, max: 40, step: 1, f: 0.01 },
   { k: 'zMax', lbl: 'Zoom maximum', unit: 'px/m', min: 10, max: 30, step: 1 },
-  { k: 'zBase', lbl: 'Zoom base', unit: 'm', min: 10, max: 60, step: 1 },
-  { k: 'zK', lbl: 'Zoom speed factor', unit: '', min: 0.1, max: 2, step: 0.05 },
+  { k: 'zs', lbl: 'Zoom out at speed', unit: '× at 300 km/h', min: 1, max: 4, step: 0.05 }, // GDD 11q-f: replaces Zoom base and Zoom speed factor
+  { k: 'zFrom', lbl: 'Zoom out from', unit: 'km/h', min: 0, max: 250, step: 5 },
   { k: 'wk', lbl: 'Ground width', unit: '× screen', min: 1.5, max: 3.5, step: 0.05, rs: 1 },
   { k: 'hk', lbl: 'Ground depth', unit: '× screen; last step: to screen top', min: 1.5, max: 6.05, step: 0.05, rs: 1 }, // 6.05: To screen top (GDD 11q-c)
   { k: 'nearQ', lbl: 'Near band quality', unit: '', min: 0.4, max: 2, step: 0.05, rs: 1 },
@@ -45,9 +45,11 @@ const camGet = d => +(TILT[d.k] / (d.f || 1)).toFixed(4); // display value
 // localStorage 'sgp_cam' (Behind) and 'sgp_cam_close' (CLOSE); TILT holds the values of the tilted camera in use
 const CAM_DEF = {
   behind: Object.fromEntries(CAM_SET.map(d => [d.k, camGet(d)])),
-  close: { a: 55, p: 1.8, bike: 8, zMax: 30, zBase: 12, zK: 0.3, wk: 3.5, hk: 6, nearQ: 1.5, farQ: 0.7, fade: 30, minLen: 40, bv0: 260, bv1: 330, bs: 24, wd: 15, vib: 1.5, haze: 22, zoom: 1 }, // 1.13.1: less sky, sees further; 1.24.0: zK 0.4 -> 0.3
+  close: { a: 55, p: 1.8, bike: 8, zMax: 30, zs: 1.07, zFrom: 250, wk: 3.5, hk: 6, nearQ: 1.5, farQ: 0.7, fade: 30, minLen: 40, bv0: 260, bv1: 330, bs: 24, wd: 15, vib: 1.5, haze: 22, zoom: 1 }, // 1.13.1: less sky, sees further; 1.24.0: zK 0.4 -> 0.3; 1.30: zs, zFrom (GDD 11q-f)
 };
 const CAM_KEY = { behind: 'sgp_cam', close: 'sgp_cam_close' };
+// the zoom when slow is cut down to fit the screen: the screen's size over this many metres (Zoom base before GDD 11q-f)
+const TILT_FIT = { behind: 30, close: 12 };
 const CAM_OLD = { behind: { zK: 1, hk: 2.6 }, close: { zK: 0.4 } }; // defaults before 1.24.0: saved values equal to these move to the new defaults (GDD 11h)
 const CAM_VAL = { behind: Object.assign({}, CAM_DEF.behind), close: Object.assign({}, CAM_DEF.close) };
 let TILT_CAM = 'behind'; // the tilted camera whose values are in TILT
@@ -63,6 +65,20 @@ function camSet(d, v, save) { // clamps, applies to the tilted camera in use, sa
   if (save) camSave(TILT_CAM);
   return v;
 }
+// the divisor of the zoom at speed v (m/s): 1 up to the from speed (km/h), s at 300 km/h, on in a straight line beyond (GDD 11q-f)
+function speedZoom(v, s, from) { return 1 + (s - 1) * Math.max(0, (v * 3.6 - from) / (300 - from)); }
+// values saved before GDD 11q-f: a Zoom speed factor (zK) or Zoom base (zBase) changed from the defaults becomes the
+// nearest Zoom out at speed and Zoom out from, worked out at 1470 x 830; adds zs and zFrom to s, returns whether it did
+function camZsOld(s, name) {
+  if ('zs' in s || !('zK' in s || 'zBase' in s)) { return false; }
+  const old = { behind: { zBase: 30, zK: 0.5 }, close: { zBase: 12, zK: 0.3 } }[name];
+  const zK = isFinite(+s.zK) ? +s.zK : old.zK, zBase = isFinite(+s.zBase) ? +s.zBase : old.zBase;
+  if (Math.abs(zK - old.zK) < 1e-6 && Math.abs(zBase - old.zBase) < 1e-6) { return false; } // the defaults: the new defaults
+  const S = 1037.5, zMax = isFinite(+s.zMax) ? +s.zMax : CAM_DEF[name].zMax, slow = Math.min(zMax, S / zBase);
+  s.zs = clamp(slow / Math.min(zMax, S / (zBase + 250 / 3 * zK)), 1, 4);
+  s.zFrom = clamp((S / zMax - zBase) / zK * 3.6, 0, 250);
+  return true;
+}
 function camLoad(name) { TILT_CAM = name; for (const d of CAM_SET) camSet(d, CAM_VAL[name][d.k], false); } // the caller calls resize()
 function camReset() { Object.assign(CAM_VAL[TILT_CAM], CAM_DEF[TILT_CAM]); camLoad(TILT_CAM); camSave(TILT_CAM); } // current camera only
 for (const name in CAM_KEY) try {
@@ -71,10 +87,11 @@ for (const name in CAM_KEY) try {
   // 1.13.x kept the Close profile in 'sgp_cam': unchanged Close values there mean the player picked Close, which is
   // now the CLOSE camera, so Behind starts from its defaults; any other saved values (also Custom) stay with Behind
   const close13 = Object.assign({}, CAM_DEF.close, CAM_OLD.close);
-  const wasClose = name === 'behind' && s.profile === 'close' && CAM_SET.every(d => !(d.k in s) && /^(b[vs]|wd$|vib$|haze$|zoom$)/.test(d.k) || Math.abs(+s[d.k] - close13[d.k]) < 1e-6); // 1.13.x had no blur, speed effect or haze fields
+  const wasClose = name === 'behind' && s.profile === 'close' && CAM_SET.every(d => !(d.k in s) && /^(b[vs]|wd$|vib$|haze$|zoom$|zs$|zFrom$)/.test(d.k) || Math.abs(+s[d.k] - close13[d.k]) < 1e-6); // 1.13.x had no blur, speed effect or haze fields
   for (const k in CAM_OLD[name]) if (Math.abs(+s[k] - CAM_OLD[name][k]) < 1e-6) delete s[k];
+  if (!wasClose) { camZsOld(s, name); }
   if (!wasClose) for (const d of CAM_SET) { const v = +s[d.k]; if (d.k in s && isFinite(v)) CAM_VAL[name][d.k] = clamp(v, d.min, d.max); }
-  if ('profile' in s) camSave(name); // the profile field is no longer written
+  if ('profile' in s || 'zK' in s) camSave(name); // the profile, zBase and zK fields are no longer written
 } catch { /* saved camera values unreadable or storage blocked: the defaults stay */ }
 camLoad('behind');
 const HK_TOP = 6.05; // the Ground depth step that means To screen top (GDD 11q-c)
@@ -806,7 +823,25 @@ function stretchAt(x, y) {
 const CAM = { x: 0, y: 0, rot: 0, v: 0, ppm: 10, mode: 'behind', id: 'behind', init: false, ax: 0.5, ay: 0.6, boost: 1, w: 0, dec: 0 }; // w: wider view at speed, dec: deceleration in m/s2 (GDD 11h)
 const CAM_ORDER = ['behind', 'close', 'low', 'chase'], CAM_NAME = { behind: 'Behind', close: 'CLOSE', low: 'Chase', chase: 'Top-down' }; // C goes through them in this order
 const camTilted = () => CAM.mode === 'behind' || CAM.mode === 'close';
-const camTuned = () => camTilted() || CAM.mode === 'low'; // the cameras with a tuning panel in the pause menu (GDD 11a)
+const camTuned = () => camTilted() || CAM.mode === 'low' || CAM.mode === 'chase'; // the cameras with a tuning panel in the pause menu (GDD 11a; Top-down since 11q-f)
+const camMoves = () => camTilted() || CAM.mode === 'low'; // the cameras Camera edit can move (GDD 11q)
+// Top-down's tuning (GDD 11q-f): zoom out at speed, from which speed, and Zoom; saved in localStorage 'sgp_cam_top'
+const TOP_SET = [CAM_SET.find(d => d.k === 'zs'), CAM_SET.find(d => d.k === 'zFrom'), CAM_SET.find(d => d.k === 'zoom')];
+const TOP_DEF = Object.freeze({ zs: 2.6, zFrom: 35, zoom: 1 }), TOP_KEY = 'sgp_cam_top';
+const TOP_VAL = Object.assign({}, TOP_DEF);
+try {
+  const s = JSON.parse(localStorage.getItem(TOP_KEY) || 'null');
+  if (s && typeof s === 'object') for (const d of TOP_SET) { const v = +s[d.k]; if (d.k in s && isFinite(v)) TOP_VAL[d.k] = clamp(v, d.min, d.max); }
+} catch { /* saved values unreadable or storage blocked: the defaults stay */ }
+// sets one Top-down value (display units), clamped, saved when asked; returns the value kept
+function topSet(d, v, save) {
+  v = +v; if (!isFinite(v)) { v = TOP_DEF[d.k]; }
+  TOP_VAL[d.k] = v = clamp(v, d.min, d.max);
+  if (save) { try { localStorage.setItem(TOP_KEY, JSON.stringify(TOP_VAL)); } catch { /* storage blocked: not saved */ } }
+  return v;
+}
+// Top-down back to its defaults, saved
+function topReset() { for (const d of TOP_SET) { topSet(d, TOP_DEF[d.k], true); } }
 // Chase needs 3D graphics, WebGL and not a phone; where it cannot be used, Behind is chosen instead (GDD 11o phase 6)
 // CAM.id: the camera picked (built-in or own, GDD 11q); CAM.mode: how it is drawn (an own camera's base). force: load
 // the values again, also for the camera in use (after an own camera was replaced)
@@ -830,11 +865,11 @@ function updateCamera(dt) {
   let tx, ty, targetPpm;
   if (camTilted()) {
     CAM.ay = 1 - tiltBikeH() / RH;
-    targetPpm = TILT.zoom * Math.min(TILT.zMax, Math.min(VW, VH * 1.25) / (TILT.zBase + v * TILT.zK)); // Zoom (GDD 11q-d)
+    targetPpm = TILT.zoom * Math.min(TILT.zMax, Math.min(VW, VH * 1.25) / TILT_FIT[camBase(TILT_CAM)]) / speedZoom(camZoomV(v), TILT.zs, TILT.zFrom); // Zoom (GDD 11q-d), zoom out at speed (11q-f)
     tx = px; ty = py;
   } else {
     CAM.ay = 0.6;
-    targetPpm = Math.min(24, Math.min(VW, VH * 1.25) / (34 + v * 0.95));
+    targetPpm = TOP_VAL.zoom * Math.min(24, Math.min(VW, VH * 1.25) / 34) / speedZoom(v, TOP_VAL.zs, TOP_VAL.zFrom); // Top-down's tuning (GDD 11q-f)
     const look = Math.min(55, v * 0.62, VH * 0.24 / targetPpm); // keeps the bike on screen at top speed
     tx = px + Math.cos(h) * look; ty = py + Math.sin(h) * look;
   }

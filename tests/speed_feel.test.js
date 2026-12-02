@@ -49,8 +49,9 @@ const COST = 0.10; // largest share 1.24.0 may add to drawing the world at top s
   const page = await open(1470, 830, 2);
   // 1) zoom at 160 and 320 km/h on the 1470 x 830 screen (GDD 11h table)
   const zoom = await page.evaluate(() => { const out = {}; for (const cam of ['behind', 'close']) { for (const kmh of [160, 320]) { window.__place(cam, kmh); out[cam + kmh] = window.__sgp.CAM.ppm; } } return out; });
-  check(near(zoom.behind160, 19.9, 0.15) && near(zoom.behind320, 13.9, 0.15), 'Behind zoom 19.9 / 13.9 px/m at 160 / 320 km/h', `${zoom.behind160.toFixed(2)} / ${zoom.behind320.toFixed(2)} px/m`);
-  check(near(zoom.close160, 30, 0.01) && near(zoom.close320, 26.8, 0.15), 'CLOSE zoom 30 / 26.8 px/m at 160 / 320 km/h', `${zoom.close160.toFixed(2)} / ${zoom.close320.toFixed(2)} px/m`);
+  // since GDD 11q-f the zoom out at speed defaults (Behind x1.40 from 160 km/h, CLOSE x1.07 from 250 km/h) give these within 2 % of 1.24.0's 19.9 / 13.9 and 30 / 26.8
+  check(near(zoom.behind160, 20, 0.15) && near(zoom.behind320, 13.73, 0.15), 'Behind zoom 20 / 13.7 px/m at 160 / 320 km/h', `${zoom.behind160.toFixed(2)} / ${zoom.behind320.toFixed(2)} px/m`);
+  check(near(zoom.close160, 30, 0.01) && near(zoom.close320, 27.32, 0.15), 'CLOSE zoom 30 / 27.3 px/m at 160 / 320 km/h', `${zoom.close160.toFixed(2)} / ${zoom.close320.toFixed(2)} px/m`);
 
   // 2) wider view: none below 200 km/h or with Speed effects Off, full at 340; the horizon stays put
   const wd = await page.evaluate(() => {
@@ -117,8 +118,9 @@ const COST = 0.10; // largest share 1.24.0 may add to drawing the world at top s
       const S = window.__sgp, TL = S.TILT; window.__place('behind', 340);
       const c = document.getElementById('game'), one = document.createElement('canvas'); one.width = one.height = 1; const g = one.getContext('2d');
       const sync = () => { g.drawImage(c, 0, 0, 1, 1); if (S.GL3D.canvas && S.GL3D.shown) { g.drawImage(S.GL3D.canvas, 0, 0, 1, 1); } g.getImageData(0, 0, 1, 1); };
-      const med = a => a.slice().sort((x, y) => x - y)[a.length >> 1], tNew = [], tOld = [], NEW = { zK: TL.zK, hk: TL.hk, wd: TL.wd };
-      const set = old => { Object.assign(TL, old ? { zK: 1.0, hk: 2.6, wd: 0 } : NEW); S.UI.opts.fx = old ? 'off' : 'on'; S.resizeX(); window.__frame(true); for (let k = 0; k < 20; k++) { S.drawWorldX(); sync(); } };
+      const med = a => a.slice().sort((x, y) => x - y)[a.length >> 1], tNew = [], tOld = [], NEW = { zs: TL.zs, zFrom: TL.zFrom, hk: TL.hk, wd: TL.wd };
+      // the 1.23.0 settings: zs 2.18 from 79 km/h is its zoom speed factor 1.0 (GDD 11q-f)
+      const set = old => { Object.assign(TL, old ? { zs: 2.18, zFrom: 79, hk: 2.6, wd: 0 } : NEW); S.UI.opts.fx = old ? 'off' : 'on'; S.resizeX(); window.__frame(true); for (let k = 0; k < 20; k++) { S.drawWorldX(); sync(); } };
       for (let blk = 0; blk < 8; blk++) {
         const old = blk & 1; set(old);
         for (let k = 0; k < 60; k++) { sync(); const t0 = performance.now(); S.drawWorldX(); S.drawSpeedLinesX(1 / 60); sync(); (old ? tOld : tNew).push(performance.now() - t0); }

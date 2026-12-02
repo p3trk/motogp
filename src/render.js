@@ -830,10 +830,10 @@ function stretchAt(x, y) {
 // --- camera: 'behind' and 'close' = tilted chase views with their own values, 'low' = the Chase camera, a low 3D follow
 // shot (GDD 11o phase 6, chase3d.js), 'chase' = top-down rotating (GDD 11a)
 const CAM = { x: 0, y: 0, rot: 0, v: 0, ppm: 10, mode: 'behind', id: 'behind', init: false, ax: 0.5, ay: 0.6, boost: 1, w: 0, dec: 0 }; // w: wider view at speed, dec: deceleration in m/s2 (GDD 11h)
-const CAM_ORDER = ['behind', 'close', 'low', 'chase'], CAM_NAME = { behind: 'Behind', close: 'CLOSE', low: 'Chase', chase: 'Top-down' }; // C goes through them in this order
+const CAM_ORDER = ['behind', 'close', 'low', 'rider', 'chase'], CAM_NAME = { behind: 'Behind', close: 'CLOSE', low: 'Chase', rider: 'Rider', chase: 'Top-down' }; // Rider: GDD 11u // C goes through them in this order
 const camTilted = () => CAM.mode === 'behind' || CAM.mode === 'close';
-const camTuned = () => camTilted() || CAM.mode === 'low' || CAM.mode === 'chase'; // the cameras with a tuning panel in the pause menu (GDD 11a; Top-down since 11q-f)
-const camMoves = () => camTilted() || CAM.mode === 'low'; // the cameras Camera edit can move (GDD 11q)
+const camTuned = () => camTilted() || CAM.mode === 'low' || CAM.mode === 'rider' || CAM.mode === 'chase'; // the cameras with a tuning panel in the pause menu (GDD 11a; Top-down since 11q-f)
+const camMoves = () => camTilted() || CAM.mode === 'low' || CAM.mode === 'rider'; // the cameras Camera edit can move (GDD 11q)
 // Top-down's tuning (GDD 11q-f): zoom out at speed, from which speed, and Zoom; saved in localStorage 'sgp_cam_top'
 const TOP_SET = [CAM_SET.find(d => d.k === 'zs'), CAM_SET.find(d => d.k === 'zFrom'), CAM_SET.find(d => d.k === 'zoom')];
 const TOP_DEF = Object.freeze({ zs: 2.6, zFrom: 35, zoom: 1 }), TOP_KEY = 'sgp_cam_top';
@@ -856,11 +856,12 @@ function topReset() { for (const d of TOP_SET) { topSet(d, TOP_DEF[d.k], true); 
 // the values again, also for the camera in use (after an own camera was replaced)
 function setCamMode(m, force) {
   const o = camEntry(m); let base = o ? o.base : m;
-  if (base === 'low' && !lowAvail()) { m = base = 'behind'; }
+  if ((base === 'low' || base === 'rider') && !lowAvail()) { m = base = 'behind'; }
   if (!CAM_NAME[base] || (!force && CAM.id === m && CAM.mode === base)) { return; }
   CAM.id = m; CAM.mode = base;
-  if (o && base !== 'low') { CAM_VAL[m] = o.values; CAM_DEF[m] = o.saved; camLoad(m); } else if (base in CAM_KEY) { camLoad(base); }
+  if (o && base in CAM_KEY) { CAM_VAL[m] = o.values; CAM_DEF[m] = o.saved; camLoad(m); } else if (base in CAM_KEY) { camLoad(base); }
   if (base === 'low') { lowLoad(o ? m : null); }
+  if (base === 'rider') { riderLoad(o ? m : null); }
   CAM.init = false; resize();
 }
 function updateCamera(dt) {
@@ -1057,7 +1058,7 @@ VIS.ga = VIS.a.getContext('2d', { alpha: false }); VIS.gb = VIS.b.getContext('2d
 // Off, on a slow machine (TILT.q below 1, for the session) and in Top-down
 function visionStrength() {
   if (UI.opts.blur === 'off' || TILT.q < 1) { return 0; }
-  let V = null; if (camTilted()) { V = TILT; } else if (lowOn()) { V = LOW_VAL; }
+  let V = null; if (camTilted()) { V = TILT; } else if (lowOn()) { V = lowV(); }
   if (!V || V.vs <= 0) { return 0; }
   return sstep((CAM.v * 3.6 - V.vv0) / (V.vv1 - V.vv0)) * V.vs / 100;
 }

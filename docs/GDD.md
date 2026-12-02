@@ -1626,6 +1626,66 @@ Screenshots in `shots/wheels/`: `side_0`, `side_0_half_gap`, `side_30`, `side_25
 3. A light ring or lettering on the tyre sidewall (as real tyres have)? **Recommended: not now**; it needs texture coordinates the model does not export, and at this size it would read as a white-wall. The sheen comes first.
 4. Blur from 20 to 45 km/h, held turn of 25° a frame above? **Recommended: yes**; these are tuning values, easy to change by eye after building.
 
+## 11u. Rider camera: the rider's own view over the cockpit (approved 2026-12-02, questions as recommended; steps 1 to 3 built; version set at Release)
+
+Asked by Petr (2026-12-02): "create rider camera, I have prepared view at Ducati rider debranded without stand - cockpit view.blend".
+
+*Petr's view, measured from the file* (`models/.../Ducati rider debranded without stand - cockpit view.blend`, the Layout viewport; the model's forward is −Y, the road at z = 0). Render: `shots/rider_cam/cockpit_view_0.png`.
+- **Eye:** on the bike's centre line, **0.24 m behind the bike's centre and 1.23 m above the road**, about 7 cm above the top edge of the windscreen (1.16 m): the rider looks over the screen.
+- **Looking** straight ahead, **15° down**.
+- **Lens** 50 mm in the viewport: **71.5° across** the picture. On a 16:9 screen that is 44° up and down; the horizon sits about 16 % from the top and the cockpit fills about the lower half in the middle.
+- **In view:** the top yoke with the two fork caps and the steering nut, the clip-on bars and grips, the left switch block (red, yellow, green buttons), the levers, the dash behind the screen, the top of the tank. The screen itself is see-through in the file.
+- **The file has the bike only, no rider:** no hands on the grips. The scene camera is Blender's default (unused); the view is the viewport's.
+
+*Earlier work to reuse.* The Onboard camera (§11p, branch `feature/onboard-camera`, not merged; Petr 2026-11-20: "feel free to use the code") already built most parts: a camera fixed to the bike with a level horizon (step 1h), the screen as clear glass, the dash with gear, speed and 12 rpm lights (step 1g), and a full-detail export of the cockpit parts (Part3 yoke, Part7 dash). Its camera sat lower, at the yoke (1.01 m), with no bars in view. Chase (§11o phase 6) already draws the whole world in real 3D (ground tiles, walls, trackside, trees, stands, sky, haze).
+
+*Proposal: a new camera, **Rider**, in the C order after Chase* (before added and own cameras), drawn by Chase's 3D world with Petr's eye and the cockpit in front of it.
+
+**1. Camera**
+- **Fixed to the bike** at Petr's eye (0.24 m back, 1.23 m up, 15° down, 71.5° across). It moves with the bike: lean, pitch under braking and acceleration, wheelies, the bike's path.
+- **The horizon stays level, the cockpit rolls** (as Petr chose for Onboard in §11p 1h: "keep view leveled and roll only the bike in a view"). At 50° of lean the bars and yoke tilt 50° in the picture; the road and the horizon stay level. A **Horizon roll** slider (0–100 %, default 0) gives the TV look where the world tilts.
+- The eye rides with the bike, so in a corner it moves to the inside and down as the bike leans (1.23 m up at 0°, about 0.8 m at 50°), the way a rider's head goes down into a corner.
+- In a crash the camera stays where it was and watches the rider, as Chase does.
+
+**2. The cockpit in front of the eye**
+- **Model:** exported from Petr's file by a new `tools/export_cockpit.py`: only what the camera can see at lean from 0 to 64° either side (the parts behind or below the eye's view are cut away), at full detail for the yoke, bars and switches (Part3), the dash face (Part7) and the screen (Part2), and the front of the fairing and tank (Part1, Part4) at half detail. **Estimate 30,000–40,000 triangles**, measured at export. The eye position and view are read from the file's Layout viewport, so moving the view in Blender and exporting again moves it in the game.
+- **Textures:** the bars, yoke, fork caps, switches, levers and carbon parts keep the model's own textures (debranded: no marks), at 1024 px, stored in the page as JPEG.
+- **Colours:** the painted bodywork (tank top, fairing edges) takes the **player's team colours** (GDD 15: fictional teams, not the source livery): the exporter marks the model's red paint as colour 1 and its white stripe as colour 2 in a small paint mask; the shader keeps the texture's shading and replaces the paint colour.
+- **The screen:** clear smoked glass (grey, 20 % opacity), so the road shows through it, as in §11p 1g.
+- **The dash:** a small texture on the dash face with the gear in large digits, the speed in km/h and 12 rpm lights (green, yellow, red, flashing at the limiter), from the game's own numbers, updated 10 times a second (from §11p 1g).
+- **Drawn in its own pass** after the world, with its own near plane (3 cm) and depth range, so the bars a few cm from the eye and the road 1 km away both draw correctly. The player's normal 3D bike and rider are not drawn in this camera (the eye is inside them).
+
+**3. Tuning panel and Camera edit**
+- Sliders: **Eye forward / up / side** (±20 cm, step 1 cm), **Look down** (0–30°, 15), **Field of view** (50–100° across, 71.5), **Horizon roll** (0–100 %, 0), **Vibration**; and the shared ones of Chase: **View distance**, **Haze start**, **Zoom** (§11q-d), **Zoom out at speed** (§11q-f, default ×1), **Speed vision** (§11s).
+- Camera edit (§11q): W/S eye forward/back, R/F up/down, A/D side, Y/H look down, Z/X field of view, T/G zoom, Q/E view distance, I/K haze, U/J zoom out at speed. Own cameras and Copy camera (§11q-e) work for it.
+- Shown as **Rider**; inside the code the id is `rider`. Offered where Chase is (3D graphics, WebGL, not on phones); elsewhere C skips it.
+
+**4. Cost**
+- The cockpit adds about 30,000–40,000 triangles and one extra pass; the player's normal bike (about 8,000) and rider are not drawn. The 21 AI bikes are about 170,000. Textures about 0.3–0.5 MB of GPU memory.
+- The page grows by about **1.0–1.5 MB** (mesh and JPEG textures as base64; now 4.1 MB). Measured at export.
+- **Limit:** a frame in Rider at most **15 % slower than Chase** at the same place (1470 × 830 Retina, Hangar Straight and Becketts), measured in the browser test.
+
+**Steps** (each checked in the browser, Petr rides after step 2)
+1. Exporter and cockpit model; the camera at Petr's eye with the level horizon; the cockpit drawn with textures and team colours. Renders from Blender and from the game side by side, to check the view matches the file.
+2. Glass screen, dash, the player's bike hidden, crash view, tuning panel, Camera edit, own cameras.
+3. Tests and the frame cost check.
+
+*Built (2026-12-02).* Side by side, Blender's view and the game's: `shots/rider_cam/compare.png`; riding: `shots/rider_cam/game_straight.png`, `game_lean.png` (46° of lean, horizon level, cockpit rolled).
+- **Exporter** `tools/export_cockpit.py` (run on the cockpit-view file, writes `src/cockpit3d.js`): reads the Layout viewport (eye, look, 50 mm viewport lens = 71.5° across), puts the scene in the bike export's frame (forward +X, scaled to the game's 1.96 m bike, so the eye is 1.15 m up and 0.20 m behind the centre in game metres), keeps the triangles with a corner within 62° of the view and 3 m of the eye, decimates the tank and shell (6,000) and the frame and engine parts (5,000) and keeps the yoke, bars and switches at full detail (24,115). **35,457 triangles; `src/cockpit3d.js` 1.51 MB; the page 4.1 → 5.6 MB.** Positions int16, normals int8, UVs uint16, textures 1024 px JPEG.
+- **Textures:** only texels the kept triangles use are kept (the rest dark grey: smaller files, and no marks left in parts that are never drawn). The debranded tank texture still had a small "brembo" mark in a used corner; the exporter paints it over (`MARKS`).
+- **Colours (question 2):** Part1 (tank, fairing shell) is the only painted part: its red becomes team colour 1 and every light, not-red texel (the stripes and the light blobs of the tank's pattern) team colour 2, in the shader, keeping the texture's shading. Part4 turned out to be the frame, engine and mechanical parts in greys, so it keeps its own texture (the proposal had both as paint). No paint mask is exported; the shader finds the paint from the colour.
+- **Drawing order, found while measuring:** drawn after the world, the cockpit cost **+37 % to +165 %** over Chase in the headless browser (software GPU), the same with unlit materials: the world was drawn under half the screen, then covered. The cockpit is now drawn **first**, at a thousandth of its depth (`riderNearDepth`, `gl_FragDepth`), so the GPU skips the world behind it; the ground quads test depth in Rider (they never write it); the screen glass is drawn last, over the road. Measured (`tests/rider_camera.test.js`, 1470 × 830 @2x, 200 km/h): **+8.0 %** on the Hangar Straight, **−1.7 %** at Becketts, within the 15 % limit.
+- **Checked:** the cockpit covers 85 % of the lower middle of the screen and nothing above 45 % of the height; at 45° of lean the horizon tilts 0.00° and the cockpit 45.0°; C goes Chase → Rider; no page errors. 581 unit tests.
+- The eye in the file is 1.5 cm left of the centre line (kept as Petr set it); the Eye side slider moves it.
+
+*Tests (§13b).* Unit tests for every new function: the eye at the file's position on a bike at rest, and its path with lean (level horizon at ±50° with roll 0, tilted by the lean with roll 1); the cockpit's own pass and near plane; the paint mask turning red to team colour 1; the dash's gear, speed and lit lights; the C order with Rider after Chase and skipped without 3D; the sliders. Browser test (`tests/rider_camera.test.js`): the cockpit in the lower middle of the screen and the road above it; the horizon level at lean; the frame cost limit.
+
+*Questions*
+1. Horizon level with the cockpit rolling (your Onboard choice in §11p 1h), rather than the whole picture tilting? **Recommended: level**, with the Horizon roll slider for the other look.
+2. Team colours on the tank and fairing (from a paint mask), rather than the model's red with the white stripe? **Recommended: team colours** (fictional teams, GDD 15).
+3. No hands on the grips for now, as in your file? **Recommended: no hands in this step**; gloved hands on the grips can be a later step (they need the rider model posed to this view).
+4. Keep your eye height (over the screen) at all speeds, rather than dropping behind the screen in a tuck on the straights? **Recommended: keep it** for now; a tuck at speed can be added later as a slider.
+
 ## 12. Track and graphics
 
 - Centreline from the TUMFTM racetrack-database (LGPL-3.0), resampled every ~2 m (5 888 m, 2 944 points); start line at the real finish line.

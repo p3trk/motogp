@@ -891,6 +891,7 @@ function updateCamera(dt) {
   CAM.ppm += (targetPpm - CAM.ppm) * (1 - Math.exp(-dt * 1.8));
   CAM.boost = camTilted() ? Math.max(1, TILT.minLen / (2.5 * PHYS.VS * CAM.ppm)) : 1; // keep bikes readable when zoomed out
   if (CAM.mode === 'low') lowFollow(b, dt); // the Chase camera's lagged heading (GDD 11o phase 6)
+  if (CAM.mode === 'rider') riderBody(b, dt); // the rider's body under the Rider camera (GDD 11u-b)
 }
 function worldToCanvas(x, y) {
   const dx = x - CAM.x, dy = y - CAM.y, c = Math.cos(CAM.rot), s = Math.sin(CAM.rot);

@@ -6953,6 +6953,7 @@ function updateCamera(dt) {
   CAM.ppm += (targetPpm - CAM.ppm) * (1 - Math.exp(-dt * 1.8));
   CAM.boost = camTilted() ? Math.max(1, TILT.minLen / (2.5 * PHYS.VS * CAM.ppm)) : 1; // keep bikes readable when zoomed out
   if (CAM.mode === 'low') lowFollow(b, dt); // the Chase camera's lagged heading (GDD 11o phase 6)
+  if (CAM.mode === 'rider') riderBody(b, dt); // the rider's body under the Rider camera (GDD 11u-b)
 }
 function worldToCanvas(x, y) {
   const dx = x - CAM.x, dy = y - CAM.y, c = Math.cos(CAM.rot), s = Math.sin(CAM.rot);
@@ -9290,8 +9291,8 @@ function lowDraw(list) {
   const rider = CAM.mode === 'rider'; if (rider) { list = list.filter(k => k !== b); } // Rider: the eye is inside the player's bike, its cockpit is drawn instead (GDD 11u)
   lowInit(); lowHaze(); gl3DPrune(list); gl3DShow(true); gl3DSize(); tileWallsSync(!PERF.noWalls);
   let sx = 0, sy = 0; if (HUD.shake > 0.01) { sx = (Math.random() - 0.5) * 8 * HUD.shake; sy = (Math.random() - 0.5) * 8 * HUD.shake; }
-  const A = speedVib(); if (A > 0) { sx += (Math.random() - 0.5) * 2 * A; sy += (Math.random() - 0.5) * 2 * A; }
-  const k = rider ? 0.004 * RIDER_VAL.vib / 1.5 : 0.004; // Rider: its own Vibration slider scales the shake
+  const A = rider ? 0 : speedVib(); if (A > 0) { sx += (Math.random() - 0.5) * 2 * A; sy += (Math.random() - 0.5) * 2 * A; } // Rider: its own sway and vibration instead (GDD 11u-b)
+  const k = 0.004;
   const cam = lowCamera(b, sx * k, sy * k); // px of the tilted cameras' shake as a few millimetres
   let t = performance.now();
   gl3DShadeBegin(); for (const k of list) { gl3DPlaceBike(k, lowMap, 1, gl3DShadeNear(k, LOW.eye[0], -LOW.eye[1])); } gl3DShadeEnd(); // the bikes with their shadows (GDD 11r)
@@ -9337,10 +9338,12 @@ const RIDER_SET = [
   { k: 'down', lbl: 'Look down', unit: '\u00B0', min: 0, max: 30, step: 0.5 },
   { k: 'fov', lbl: 'Field of view (across)', unit: '\u00B0', min: 50, max: 100, step: 0.5 },
   { k: 'roll', lbl: 'Horizon roll', unit: '%', min: 0, max: 100, step: 5 }, // 0: the horizon level, the cockpit rolls; 100: the world tilts with the bike
+  { k: 'body', lbl: 'Body motion', unit: '%', min: 0, max: 200, step: 5 }, // GDD 11u-b: the eye moves into corners, sways and vibrates with the rider
+  { k: 'tuck', lbl: 'Tuck', unit: '%', min: 0, max: 100, step: 5 }, // GDD 11u-b: the eye goes down behind the screen on the straights
   { k: 'vib', lbl: 'Vibration', unit: 'px', min: 0, max: 4, step: 0.5 },
   ...LOW_SET.filter(d => ['range', 'haze', 'zoom', 'zs', 'zFrom', 'vv0', 'vv1', 'vs'].includes(d.k)), // shared with Chase (GDD 11q-b to 11s)
 ];
-const RIDER_DEF = Object.freeze({ fwd: 0, up: 0, side: 0, down: COCKPIT.down, fov: COCKPIT.fov, roll: 0, vib: 1.5, range: 600, haze: 40, zoom: 1, zs: 1, zFrom: 100, vv0: 150, vv1: 330, vs: 100 });
+const RIDER_DEF = Object.freeze({ fwd: 0, up: 0, side: 0, down: COCKPIT.down, fov: COCKPIT.fov, roll: 15, body: 100, tuck: 100, vib: 1.5, range: 600, haze: 40, zoom: 1, zs: 1, zFrom: 100, vv0: 150, vv1: 330, vs: 100 });
 const RIDER_KEY = 'sgp_cam_rider';
 // RIDER_VAL: the values of the Rider camera in use, Rider's own (RIDER_MINE, saved in 'sgp_cam_rider') or an own or
 // added camera made from Rider (RIDER_CUR is its id, as LOW_CUR for Chase)
@@ -9355,7 +9358,17 @@ let RIDER_CUR = null;
 // glass: the screen's tint and opacity; paint: the brightness (linear) of the model's red paint and of its light grey
 // stripes, the team colours are scaled by the texel's brightness against these
 const RIDER_FIX = { near: 0.02, far: 4, dashHz: 10, glass: [0x20262b, 0.2], paint: { red: 0.6, white: 0.5 } };
-const RIDER = { ready: false, scene: null, glass: null, cam: null, meshes: [], mats: {}, dash: null, team: -1 };
+const RIDER = { ready: false, scene: null, glass: null, cam: null, meshes: [], mats: {}, dash: null, team: -1, body: { lean: null, tuck: 0, t: 0, off: [0, 0, 0] } };
+// the rider's body under the camera (GDD 11u-b, measured on a real onboard, shots/reference/track): side and near: the
+// eye's move to the inside of the turn and nearer the dash (m per degree of lean); lag: its delay (s); tuck: above v
+// km/h with the throttle at least thr open, lean under lean degrees and no brake, the eye goes down and forward (m),
+// in over tin seconds, out over tout; sway and vib: the view's turn (share of the screen height up and down and
+// across, and degrees of roll) at full speed (full km/h), at about hz (three mixed frequencies each)
+const RIDER_BODY = {
+  side: 0.0025, near: 0.0015, lag: 0.3,
+  tuck: { v: 200, thr: 0.9, lean: 10, down: 0.09, fwd: 0.05, tin: 0.7, tout: 0.4 },
+  sway: { amp: 0.006, roll: 0.8, hz: [0.47, 0.61, 0.83] }, vib: { amp: 0.0017, roll: 0.3, hz: [11.3, 13.7, 17.1] }, full: 250, kerb: 1.5,
+};
 
 // puts the values of Rider (id null) or of own or added camera id made from it into RIDER_VAL; returns RIDER_VAL
 function riderLoad(id) {
@@ -9384,6 +9397,33 @@ function riderReset() {
 // the Rider camera is in use
 function riderOn() { return CAM.mode === 'rider' && lowAvail(); }
 
+// the rider's body for bike b over dt seconds: the lean followed with a lag, the tuck eased in and out; returns the
+// eye's offset in bike metres (forward, left, up), scaled by the Body motion and Tuck sliders (GDD 11u-b)
+function riderBody(b, dt) {
+  const B = RIDER.body, P = RIDER_BODY, T = P.tuck, lean = b.lean || 0, deg = Math.abs(lean) * 180 / Math.PI;
+  B.lean = B.lean === null || !CAM.init ? lean : B.lean + (lean - B.lean) * (1 - Math.exp(-dt / P.lag));
+  B.t += dt;
+  const on = b.v * 3.6 > T.v && (b.ctl ? b.ctl.thr : 0) >= T.thr && !(b.ctl && b.ctl.brk > 0.05) && deg < T.lean && !b.crashed;
+  B.tuck = clamp(B.tuck + (on ? dt / T.tin : -dt / T.tout), 0, 1);
+  const L = B.lean * 180 / Math.PI, a = Math.abs(L), w = RIDER_VAL.body / 100, k = sstep(B.tuck) * RIDER_VAL.tuck / 100;
+  B.off = [P.near * a * w + T.fwd * k, -P.side * L * w, -P.near * a * w - T.down * k]; // positive lean turns right: the inside is the bike's right (-y)
+  return B.off;
+}
+// smooth noise in -1..1 at time t: three mixed sines of the frequencies hz (seeded by phase), about 0.41 standard deviation
+function riderNoise(t, hz, phase) {
+  return (Math.sin(2 * Math.PI * hz[0] * t + phase) + Math.sin(2 * Math.PI * hz[1] * t + 2.1 * phase + 1) + Math.sin(2 * Math.PI * hz[2] * t + 3.7 * phase + 2)) / 3;
+}
+// the view's sway and vibration now (radians: up, across, roll) for bike b: slow sway at about 0.6 Hz and fine vibration
+// above 10 Hz, growing with speed to full at 250 km/h, 1.5 times on a kerb, scaled by the Vibration and Body motion
+// sliders; none while the game is still (paused, menus) or with Speed effects off (as the other cameras' shake)
+function riderSway(b, vfov) {
+  if (!fxLive() || b.crashed) { return [0, 0, 0]; }
+  const P = RIDER_BODY, t = RIDER.body.t, kmh = b.v * 3.6, k = sstep(kmh / P.full) * RIDER_VAL.vib / 1.5 * RIDER_VAL.body / 100;
+  T.project(b.x, b.y, b.i ?? -1, VIBP);
+  const kerb = kmh > 50 && T.surface(VIBP.i, VIBP.s, VIBP.d) === SURF.KERB ? P.kerb : 1, f = vfov * Math.PI / 180, D = Math.PI / 180;
+  const ch = (S, m, ph) => riderNoise(t, S.hz, ph) * m / 0.41; // m is the standard deviation
+  return [0, 1, 2].map(i => k * (i < 2 ? ch(P.sway, P.sway.amp * f, i) + kerb * ch(P.vib, P.vib.amp * f, i + 3) : ch(P.sway, P.sway.roll * D, 2) + kerb * ch(P.vib, P.vib.roll * D, 5)));
+}
 // a point of the bike frame f (bike metres: +x forward, +y left, +z up) in the Chase frame
 function riderPoint(f, p) { return [0, 1, 2].map(i => f.O[i] + f.X[i] * p[0] + f.Y[i] * p[1] + f.Z[i] * p[2]); }
 // a vector made 1 long
@@ -9399,12 +9439,17 @@ function riderEye(b, sx = 0, sy = 0) {
     return { eye: e, dir: [r.x - e[0], -r.y - e[1], 0.5 - e[2]], up: [0, 0, 1], fov };
   }
   const f = gl3DBikeFrame(b, lowMap, 1), E = COCKPIT.eye;
-  const eye = riderPoint(f, [E[0] + V.fwd / 100, E[1] - V.side / 100, E[2] + V.up / 100]);
+  const o = RIDER.body.off, eye = riderPoint(f, [E[0] + V.fwd / 100 + o[0], E[1] - V.side / 100 + o[1], E[2] + V.up / 100 + o[2]]); // the body's offset (GDD 11u-b)
   const X = riderUnit(f.X), Z = riderUnit(f.Z), d = V.down * Math.PI / 180, cd = Math.cos(d), sd = Math.sin(d);
   const h = riderUnit([X[0], X[1], 0]), pitch = Math.asin(clamp(X[2], -1, 1)), dl = d - pitch; // level: below the horizontal heading
   const dir0 = [h[0] * Math.cos(dl), h[1] * Math.cos(dl), -Math.sin(dl)], dir1 = X.map((k, i) => k * cd - Z[i] * sd);
-  const w = V.roll / 100, dir = riderUnit(dir0.map((k, i) => k + (dir1[i] - k) * w)), up = riderUnit([Z[0] * w, Z[1] * w, 1 - w + Z[2] * w]);
-  const right = riderUnit([dir[1] * up[2] - dir[2] * up[1], dir[2] * up[0] - dir[0] * up[2], dir[0] * up[1] - dir[1] * up[0]]);
+  const w = V.roll / 100, dir0w = riderUnit(dir0.map((k, i) => k + (dir1[i] - k) * w)), up0 = riderUnit([Z[0] * w, Z[1] * w, 1 - w + Z[2] * w]);
+  const cross = (a, c) => [a[1] * c[2] - a[2] * c[1], a[2] * c[0] - a[0] * c[2], a[0] * c[1] - a[1] * c[0]];
+  const r0 = riderUnit(cross(dir0w, up0)), [su, sa, sr] = riderSway(b, fov); // sway and vibration (GDD 11u-b): small turns of the view
+  const dir = riderUnit(dir0w.map((k, i) => k + up0[i] * su + r0[i] * sa));
+  let up = up0.map((k, i) => k + r0[i] * sr); const dot = up[0] * dir[0] + up[1] * dir[1] + up[2] * dir[2];
+  up = riderUnit(up.map((k, i) => k - dir[i] * dot));
+  const right = riderUnit(cross(dir, up));
   return { eye: eye.map((k, i) => k + right[i] * sx + up[i] * sy), dir, up, fov };
 }
 // the vertical field of view (deg) of the camera for fov degrees across the screen, through Zoom and zoom out at speed

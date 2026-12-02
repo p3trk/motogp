@@ -1686,7 +1686,7 @@ Asked by Petr (2026-12-02): "create rider camera, I have prepared view at Ducati
 3. No hands on the grips for now, as in your file? **Recommended: no hands in this step**; gloved hands on the grips can be a later step (they need the rider model posed to this view).
 4. Keep your eye height (over the screen) at all speeds, rather than dropping behind the screen in a tuck on the straights? **Recommended: keep it** for now; a tuck at speed can be added later as a slider.
 
-**11u-b. Rider camera motion from a real onboard (proposed 2026-12-02, waiting for approval; version set at Release)**
+**11u-b. Rider camera motion from a real onboard (approved 2026-12-02, questions as recommended; built; version set at Release)**
 
 Asked by Petr (2026-12-02): "Use video 'Screen Recording 2026-12-02 at 11.42.07' to track movement of camera during race". The video (moved to `shots/reference/`, not in git) is a real road race in the wet: 32 s, 60 fps, portrait 682 × 1056, a camera **on the rider** (chest or helmet; the rider's right arm and suit are in view) looking over the screen at the dash, bars and fork caps, with a pack of riders ahead.
 
@@ -1714,6 +1714,13 @@ Asked by Petr (2026-12-02): "Use video 'Screen Recording 2026-12-02 at 11.42.07'
 3. **Tuck on the straights:** above **200 km/h** with the throttle at least 90 % open and lean under 10°, the eye goes **9 cm down and 5 cm forward** (behind the screen, as in the video) over 0.7 s; it comes up over 0.4 s when the rider brakes, leans past 10° or lifts the throttle. Slider **Tuck** (0–100 %, 100; 0 keeps the eye at your Blender height).
 4. **Sway and vibration:** a slow sway of **0.6 % of the screen height and 0.8° at about 0.6 Hz** (smooth noise, not a sine), and a vibration of **0.17 % of the screen height and 0.3°** above 6 Hz, both growing with speed from 0 at rest to full at 250 km/h, and stronger on kerbs (as §11h). These replace today's shake in Rider; the Vibration slider scales both.
 5. **The cockpit turn** then follows from 1–2: the cockpit rolls by the lean less the horizon roll (85 %), as today, plus the body sway.
+
+*Built (2026-12-02).* `riderBody`, `riderNoise`, `riderSway` in `src/rider3d.js`; sliders Body motion and Tuck; Horizon roll default 15 %. Screenshots side by side (upright at 150 km/h, tuck at 260 km/h, Becketts at 46° of lean): `shots/rider_cam/motion_compare.jpg`.
+- **Horizon:** 15 % blends the camera's up between the world's and the bike's, which is not linear in angle: the horizon tilts **6.9° at 50°** of lean (the proposal said 8°), 6.5° measured at 45° in the browser.
+- **Tuck:** measured in the browser at 250 km/h on full throttle: the dash moves 100 px up the screen (1470 × 830) against 150 km/h, as the eye goes 9 cm down and 5 cm forward.
+- **Corner:** at 46° the eye is 11 cm inside and 7 cm nearer and lower; the cockpit fills the inside half of the view (as in the video at 16.3 s).
+- **Sway and vibration** run only while the game runs (not paused) and with Speed effects on; in Rider they replace the tilted cameras' random shake (crash shake stays).
+- **Frame cost:** the change adds a few sums a frame and nothing drawn. Measured with another session's browser test running on the same machine (its Chromium at 420 % CPU), Rider against Chase: Hangar Straight +8.2 %; Becketts +13 to +44 % over six runs, and the version before this change (`dev`) +13 to +20 % at Becketts under the same load. The §11u limit (15 %) is passed on the Hangar Straight and not reliably at Becketts while the machine is loaded; to be measured again on a quiet machine at Release.
 
 *Implementation sketch.* `riderBody(b, dt)` keeps the lagged lean and the tuck state (eased) and returns the eye's offset in bike metres, added in `riderEye` before the frame is applied; `riderSway(t, v)` gives the sway and vibration offsets (two noise channels each); new sliders in `RIDER_SET` (`body`, `tuck`), `roll` default 15. The cockpit is still placed by the bike's frame, so it moves in the view as the eye moves.
 

@@ -208,6 +208,51 @@ Asked by Petr (2026-11-20), riding the Onboard camera (§11p): "When acceleratin
 3. Old saved laps and ghosts: keep them as they are? **Yes**; a note in the CHANGELOG at release.
 4. The lap is 3.9 s slower (ideal 2:12.0). Keep the shape, or soften it (for example the fall starting at 30° instead of 25°, or the floor at 0.3 g instead of 0.2 g)? **Keep it** (Petr rode it, 2026-11-20: "5b is okay").
 
+## 5c. Lean hold and roll inertia (proposed 2026-12-02, waiting for approval; version set at Release)
+
+Asked by Petr (2026-12-02), riding the Rider camera: "in right turn ... fine tuning the angle by several quick presses to right ... bike is leaning towards and goes upright so quickly which looks unrealistic". Petr chose options 1 and 2 of the three offered (the third, smoothing only the Rider camera's picture, is not taken).
+
+*Today* (measured 2026-12-02 in the physics, 150 km/h on the Hangar Straight, tapping D):
+
+| Taps | Lean | Swing | Roll rate |
+|---|---|---|---|
+| 100 ms on, 150 ms off | 1.5° ↔ 12.2° | 10.7°, 4 times a second | 92°/s, reversing from one step to the next |
+| 60 ms on, 100 ms off | 0° ↔ 7.6° | 7.6°, 6 times a second | 92°/s |
+| 100 ms on, 150 ms off, 250 km/h | 2.6° ↔ 11.1° | 8.4° | 69°/s |
+
+Two causes:
+- **Letting go of the key means "stand up".** A and D set a lean target: held, it ramps to full lean (64°) in 0.35 s (§5, steering ramp); released, it ramps back to 0° just as fast. The keyboard cannot hold a middle lean, so a corner at 30° is ridden by tapping, and every gap stands the bike up.
+- **The roll has no inertia.** The bike rolls at its full rate (92°/s up to about 230 km/h, less above) the moment the target moves, and reverses that rate in one physics step (1/120 s). A real bike and rider are a heavy body: the roll rate builds up and dies down.
+
+It is in the physics, so every camera shows it; the Rider camera (§11u) shows it most, with the cockpit filling the screen and the horizon level.
+
+**1. Lean hold (keyboard steering)**
+- **Pressing** A or D moves the lean target towards that side, starting from the lean the bike has now (no jump): **slowly for the first 0.12 s of a press (30°/s), then fast (180°/s)**. A tap of 60 ms adds about 2°, of 100 ms about 3°; a held key still reaches full lean in about **0.45 s** (0.35 s today).
+- **Letting go keeps the lean.** After **0.25 s** with neither key down, the target drifts back towards upright at **25°/s** (from 50° in 2 s), the bike standing up by itself as it does on a corner exit with the bars let go. Within 0.25 s it does not move, so the gaps between fine-tuning taps leave the lean as it is.
+- **The other key** lifts the bike: the target moves towards the other side with the same slow-then-fast steps, so taps of the other key take the lean off a few degrees at a time and a held key swings the bike over.
+- **Both keys:** the target holds.
+- Unchanged: the grip limiter (the lean assist clamps the target), the lean cap at speed (§11m), the HUD lean gauge (it shows the real lean). **Phone tilt** is unchanged (it sets the lean directly). The AI and the autopilot set their own target and are not changed by this part.
+- **Option** on the start screen: **Lean hold On / Off** (default On, saved in `sgp_opts`). Off gives today's steering (release = stand up, 0.35 s ramp).
+
+**2. Roll inertia (physics, every bike)**
+- The roll rate is a state of the bike. Each step it moves towards the rate that would bring the lean to its target, by at most the **roll acceleration, 770°/s² (the full 92°/s in 0.12 s)**. Near the target it slows down in time (the rate that can still stop in the lean left, `sqrt(2·α·|lean left|)`), so the lean does not overshoot.
+- The top roll rate is unchanged (92°/s, falling above 230 km/h as today), so quick direction changes keep their speed; only the starts and stops are rounded.
+- A 100 ms tap from a held lean then gives a smooth change of a few degrees instead of a triangle.
+- **AI and autopilot** ride with the same physics, so their direction changes (Maggotts–Becketts–Chapel) start and stop 0.06 s later. Checked at build: AI lap times within **0.2 s** of today; if they are slower by more, the AI's own target is moved 0.06 s earlier to make up for it (so they still ride the same line).
+- Crashes, walls and the lean cap are unchanged.
+
+*Expected (to be measured at build):* tapping as in the table, the lean changes by about 2–3° a tap and stays there between taps (no swing back to upright); a reversal from 40° left to 40° right takes about 0.06 s longer.
+
+*Implementation sketch.* `playerControl`: a press timer per side and an idle timer; the target moves by the slow or the fast rate while a key is held, holds, then drifts after 0.25 s; `UI.opts.leanHold` (Off: today's code). `stepBike`: `b.roll` (rad/s), moved towards `clamp(sign(err)·min(rate, sqrt(2α|err|)), ±rate)` by at most `α·dt`, then `b.lean += b.roll·dt`; reset on a crash, a reset to track and a session start.
+
+*Tests (§13b).* Unit tests: a 100 ms tap adds 2–4° and the lean stays there 0.2 s later; after 0.25 s idle the target falls at 25°/s; a held key reaches full lean in 0.45 s; the other key lifts; both keys hold; Lean hold Off gives today's steering; the roll rate reaches 92°/s in 0.12 s, never jumps by more than α·dt, and the lean does not overshoot the target; phone tilt unchanged. The tap table above measured again. AI lap times on Silverstone before and after (practice, 3 laps, the same seed).
+
+*Questions*
+1. Release keeps the lean and the bike rises by itself after 0.25 s at 25°/s? **Recommended: yes.** Slower (15°/s) feels more like holding the bars; faster (40°/s) is closer to today.
+2. A tap adds about 2–3° (slow 30°/s for the first 0.12 s), a held key still full lean in about 0.45 s? **Recommended: yes.**
+3. Roll inertia for every bike, the AI included, with the AI's target moved earlier if its lap times drop by more than 0.2 s? **Recommended: yes**, so all bikes move the same way.
+4. A Lean hold On / Off option, so today's steering stays available? **Recommended: yes.**
+
 ## 6. Collisions, crashes and damage
 
 - Bikes are oriented boxes; contacts push both bikes apart and transfer speed.

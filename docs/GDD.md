@@ -1509,7 +1509,7 @@ Asked by Petr (2026-12-02): "it looks like it's floating on track". Petr suggest
 3. Keep the faint soft patch (3) under the bike as well? **Recommended: yes**; without it the side of the bike away from the sun looks cut out on the road.
 4. Other riders' bikes get the full shadow too (within 60 m), not only the player's? **Recommended: yes**; bikes running close ahead are where floating shows most after your own.
 
-## 11s. Wheels that read as wheels: turning rims, blur at speed, tyre sheen (proposed, version set at Release)
+## 11s. Wheels that read as wheels: turning rims, blur at speed, tyre sheen (approved 2026-12-02, questions as recommended; version set at Release)
 
 Asked by Petr (2026-12-02): "Go with B now", the second step after §11r: wheels that turn, with a pattern that does not flicker at speed.
 

@@ -11,3 +11,5 @@
 Workflow: feature branch from `dev` -> update GDD -> change code and unit tests -> build -> `npm run test:unit` -> merge to `dev` with `--no-ff`. Release: `npm test` (full suite) on `dev` -> merge `dev` to `main` -> tag `vX.Y.Z`. See GDD 14.
 
 Track centreline data: TUMFTM racetrack-database (LGPL-3.0).
+
+Track and land heights (`src/track.txt` 5th column, `src/land.txt`, made by `tools/track_elevation.py`): Environment Agency LIDAR Composite DTM 1 m, © Environment Agency copyright and/or database right 2026, Open Government Licence v3.0 (https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/). The centreline was placed on the map by fitting it to OpenStreetMap data, © OpenStreetMap contributors (ODbL).

@@ -87,6 +87,55 @@ test('T.pt: point at a lateral offset along the normal', () => {
   near(Math.hypot(x - T.X[42], y - T.Y[42]), 2, 1e-9);
   near((x - T.X[42]) * T.NX[42] + (y - T.Y[42]) * T.NY[42], 2, 1e-9);
 });
+// --- track heights (GDD 12a) ------------------------------------------------
+const SRC_TXT = n => require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'src', n), 'utf-8');
+test('T.zAt: the road heights of the 5th column, at the source points, wrapped, its slope in T.GR', () => {
+  const raw = SRC_TXT('track.txt').trim().split(';').map(r => r.split(',').map(Number)), n = raw.length, START = 22;
+  assert.ok(raw.every(r => r.length === 5), 'every row has a height');
+  let worst = 0;
+  for (let k = 0; k < n; k++) worst = Math.max(worst, Math.abs(T.zAt(T.origS[k]) - raw[(k + START) % n][4]));
+  assert.ok(worst <= 0.02, 'within 2 cm of the file, worst ' + worst);
+  near(Math.min(...T.Z), 0, 0.05, 'lowest point'); near(Math.max(...T.Z), 11.29, 0.1, 'range 11.3 m');
+  near(T.zAt(123.4), T.zAt(123.4 + T.L), 1e-9); near(T.zAt(-10), T.zAt(T.L - 10), 1e-9);
+  const i = 1000; near(T.zAt((i + 0.25) * T.DS), T.Z[i] * 0.75 + T.Z[i + 1] * 0.25, 1e-6, 'linear between samples');
+  near(T.GR[i], (T.Z[i + 1] - T.Z[i - 1]) / (2 * T.DS), 1e-9);
+  assert.ok(Math.min(...T.GR) < -0.03 && Math.max(...T.GR) < 0.025, 'steepest down -3.8 %, up under 2.5 %');
+  const vale = T.corners.find(c => c.name === 'Vale'), loop = T.corners.find(c => c.name === 'The Loop');
+  assert.ok(T.zAt(loop.s) - T.zAt(0) > 9, 'the Loop is about 10 m above the start');
+  assert.ok(T.zAt(vale.s) < T.zAt(vale.s - 300), 'the road drops into Vale');
+});
+test('T.landAt: the land grid decoded, bilinear between cell centres, edge cells beyond the grid', () => {
+  const [hd, b64] = SRC_TXT('land.txt').split(';'), [x0, y0, c, w, h] = hd.split(',').map(Number), buf = Buffer.from(b64, 'base64');
+  assert.equal(buf.length, w * h * 2); assert.equal(T.LAND.w, w); assert.equal(T.LAND.h, h);
+  for (const [r, q] of [[0, 0], [10, 20], [h >> 1, w >> 1], [h - 1, w - 1]]) near(T.landAt(x0 + q * c, y0 + r * c), buf.readInt16LE(2 * (r * w + q)) / 100, 1e-4, `cell ${r},${q}`);
+  const a = T.landAt(x0 + 10 * c, y0 + 10 * c), b = T.landAt(x0 + 11 * c, y0 + 10 * c);
+  near(T.landAt(x0 + 10.5 * c, y0 + 10 * c), (a + b) / 2, 1e-4, 'half way between two cells');
+  near(T.landAt(x0 - 1000, y0 - 1000), T.landAt(x0, y0), 1e-9, 'beyond the corner');
+  near(T.landAt(T.X[500], T.Y[500]), T.Z[500], 0.25, 'under the track the land is the road');
+});
+test('T.hAt: the road height on the track, the land far away, no steps, between two roads in between', () => {
+  for (const i of [0, 777, 2100]) for (const d of [0, 0.95 * T.WR[i], -0.95 * T.WL[i]]) near(T.hAt(...T.pt(i, d)), T.Z[i], 1e-9, 'on the road');
+  const far = [T.bbox.minx - 400, T.bbox.miny - 400]; near(T.hAt(...far), T.landAt(...far), 1e-9, 'far away');
+  // beside the Hangar Straight, no other road near: the road's height out to the flat edge
+  const hs = T.idx(T.corners.find(c => c.name === 'Hangar Straight').s);
+  near(T.hAt(...T.pt(hs, T.WR[hs] + 20)), T.Z[hs], 0.05); near(T.hAt(...T.pt(hs, -T.WL[hs] - 20)), T.Z[hs], 0.05);
+  // no steps along lines across the estate (largest change in 0.5 m: a slope, not a cliff)
+  let worst = 0;
+  for (const y of [-900, -300, 0, 330]) { let p = T.hAt(-200, y); for (let x = -199.5; x < 1100; x += 0.5) { const q = T.hAt(x, y); worst = Math.max(worst, Math.abs(q - p) - Math.abs(T.landAt(x, y) - T.landAt(x - 0.5, y))); p = q; } }
+  assert.ok(worst < 0.1, 'largest step beyond the land\'s own ' + worst);
+  // half way between Brooklands and the Loop's walls the ground lies between the two road heights
+  const a = 936, [wx, wy] = T.pt(a, T.WALL[0][a]), P = T.project(wx + T.NX[a] * 30, wy + T.NY[a] * 30, -1, {});
+  assert.ok(Math.abs(P.i - a) > 75, 'another part of the track behind the wall');
+  const h = T.hAt(wx, wy), lo = Math.min(T.Z[a], T.Z[P.i]), hi = Math.max(T.Z[a], T.Z[P.i]);
+  assert.ok(hi - lo > 0.5 && h > lo + 0.1 && h < hi - 0.1, `${h} between ${lo} and ${hi}`);
+});
+test('T.zAt, T.landAt, T.hAt: a track without heights and no land grid loads flat', () => {
+  const four = SRC_TXT('track.txt').trim().split(';').map(r => r.split(',').slice(0, 4).join(',')).join(';');
+  const { G: F } = load({ track: four, land: '' }), FT = F.T;
+  assert.ok(FT.Z.every(v => v === 0) && FT.GR.every(v => v === 0));
+  assert.equal(FT.zAt(500), 0); assert.equal(FT.landAt(0, 0), 0); assert.equal(FT.hAt(FT.X[10] + 80, FT.Y[10]), 0); assert.equal(FT.hAt(5000, 5000), 0);
+  assert.equal(FT.N, T.N, 'the same track');
+});
 test('T.cornerAt: names the section ahead, corners sorted along the lap', () => {
   for (let k = 1; k < T.corners.length; k++) assert.ok(T.corners[k].s >= T.corners[k - 1].s);
   const stowe = T.corners.find(c => c.name === 'Stowe');

@@ -1,6 +1,11 @@
 'use strict';
 // Silverstone GP centerline + track widths: TUMFTM racetrack-database (LGPL-3.0), x,y,w_right,w_left in metres.
+// 5th column and LAND_RAW (GDD 12a, tools/track_elevation.py): heights from the Environment Agency LIDAR Composite DTM 1 m,
+// (c) Environment Agency copyright and/or database right 2026, Open Government Licence v3.0; the centreline was placed
+// on the map by fitting it to (c) OpenStreetMap contributors (ODbL). Heights in metres above the lowest point of the lap.
 const TRACK_RAW = "__TRACK__";
+// the ground of the estate: "x0,y0,cell,w,h;" + base64 of int16 centimetres, row by row, y rising (GDD 12a)
+const LAND_RAW = "__LAND__";
 const CHANGELOG_RAW = __CHANGELOG__; // CHANGELOG.md as a string, for the menu release note (GDD 11)
 
 const G = 9.81, DEG = Math.PI / 180, TAU = Math.PI * 2;
@@ -52,9 +57,9 @@ const T = {};
 (function buildTrack() {
   const raw = TRACK_RAW.split(';').map(r => r.split(',').map(Number));
   const START = 22; // start/finish line on the Hamilton straight (Silverstone Wing)
-  const R = raw.slice(START).concat(raw.slice(0, START)).map(r => ({ x: r[0], y: -r[1], wr: r[2], wl: r[3] }));
+  const R = raw.slice(START).concat(raw.slice(0, START)).map(r => ({ x: r[0], y: -r[1], wr: r[2], wl: r[3], z: r[4] || 0 }));
   const n = R.length;
-  const dx = [], dy = [], dwr = [], dwl = [], origAt = [];
+  const dx = [], dy = [], dwr = [], dwl = [], dz = [], origAt = [];
   for (let i = 0; i < n; i++) {
     const p0 = R[(i - 1 + n) % n], p1 = R[i], p2 = R[(i + 1) % n], p3 = R[(i + 2) % n];
     const seg = Math.hypot(p2.x - p1.x, p2.y - p1.y); const k = Math.max(2, Math.ceil(seg / 0.5));
@@ -63,21 +68,24 @@ const T = {};
       const t = j / k, t2 = t * t, t3 = t2 * t;
       const f = (a, b, c, d) => 0.5 * ((2 * b) + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
       dx.push(f(p0.x, p1.x, p2.x, p3.x)); dy.push(f(p0.y, p1.y, p2.y, p3.y));
-      dwr.push(lerp(p1.wr, p2.wr, t)); dwl.push(lerp(p1.wl, p2.wl, t));
+      dwr.push(lerp(p1.wr, p2.wr, t)); dwl.push(lerp(p1.wl, p2.wl, t)); dz.push(lerp(p1.z, p2.z, t));
     }
   }
   const m = dx.length; const cum = new Float64Array(m + 1);
   for (let i = 0; i < m; i++) cum[i + 1] = cum[i] + Math.hypot(dx[(i + 1) % m] - dx[i], dy[(i + 1) % m] - dy[i]);
   const L = cum[m], N = Math.round(L / 2), DS = L / N;
-  const X = new Float64Array(N), Y = new Float64Array(N), WR = new Float32Array(N), WL = new Float32Array(N);
+  const X = new Float64Array(N), Y = new Float64Array(N), WR = new Float32Array(N), WL = new Float32Array(N), Z = new Float32Array(N);
   let j = 0;
   for (let i = 0; i < N; i++) {
     const s = i * DS; while (cum[j + 1] < s) j++;
     const t = (s - cum[j]) / (cum[j + 1] - cum[j] || 1), j2 = (j + 1) % m;
-    X[i] = lerp(dx[j], dx[j2], t); Y[i] = lerp(dy[j], dy[j2], t); WR[i] = lerp(dwr[j], dwr[j2], t); WL[i] = lerp(dwl[j], dwl[j2], t);
+    X[i] = lerp(dx[j], dx[j2], t); Y[i] = lerp(dy[j], dy[j2], t); WR[i] = lerp(dwr[j], dwr[j2], t); WL[i] = lerp(dwl[j], dwl[j2], t); Z[i] = lerp(dz[j], dz[j2], t);
   }
   const smoothArr = (A, r, passes) => { for (let p = 0; p < passes; p++) { const B = Float32Array.from(A); for (let i = 0; i < N; i++) { let s = 0; for (let o = -r; o <= r; o++) { s += B[(i + o + N) % N]; } A[i] = s / (2 * r + 1); } } };
   smoothArr(WR, 6, 2); smoothArr(WL, 6, 2);
+  smoothArr(Z, 3, 2); // heights (GDD 12a): rounds off the corners of the straight pieces between the 5 m source points
+  const GR = new Float32Array(N); // grade dz/ds
+  for (let i = 0; i < N; i++) GR[i] = (Z[(i + 1) % N] - Z[(i - 1 + N) % N]) / (2 * DS);
   for (let i = 0; i < N; i++) { WR[i] = Math.max(WR[i], 6.2); WL[i] = Math.max(WL[i], 6.2); }
   const TX = new Float64Array(N), TY = new Float64Array(N), NX = new Float64Array(N), NY = new Float64Array(N), H = new Float64Array(N);
   for (let i = 0; i < N; i++) {
@@ -88,7 +96,7 @@ const T = {};
   for (let i = 0; i < N; i++) K[i] = angWrap(H[(i + 1) % N] - H[(i - 1 + N) % N]) / (2 * DS);
   smoothArr(K, 2, 2);
   const KS = Float32Array.from(K); smoothArr(KS, 7, 2);
-  Object.assign(T, { N, DS, L, X, Y, WR, WL, TX, TY, NX, NY, H, K, KS });
+  Object.assign(T, { N, DS, L, X, Y, WR, WL, TX, TY, NX, NY, H, K, KS, Z, GR });
   T.origS = origAt.map(k => { const s = cum[k]; return s; });
   T.rel = s => (s > L / 2 ? s - L : s);
   T.wrapS = s => ((s % L) + L) % L;
@@ -118,6 +126,11 @@ const T = {};
     return out;
   };
   T.pt = (i, d) => [X[i] + NX[i] * d, Y[i] + NY[i] * d];
+  // height of the road s metres along the lap (GDD 12a): the same across the track, camber left out
+  T.zAt = function (s) {
+    const f = T.wrapS(s) / DS, i = Math.floor(f) % N;
+    return lerp(Z[i], Z[(i + 1) % N], f - Math.floor(f));
+  };
 
   // corners (by index in the source data)
   const CORN = [['Abbey', 75], ['Farm', 118], ['Village', 176], ['The Loop', 200], ['Aintree', 236], ['Wellington Straight', 310], ['Brooklands', 404], ['Luffield', 448], ['Woodcote', 498], ['National Straight', 560], ['Copse', 612], ['Maggotts', 726], ['Becketts', 762], ['Chapel', 805], ['Hangar Straight', 900], ['Stowe', 1004], ['Vale', 1098], ['Club', 1145], ['Hamilton Straight', 1172]];
@@ -235,6 +248,42 @@ const T = {};
     }
   }
   Object.assign(T, { KERB, RUN, RT, WALL, EDGE });
+  // --- heights off the track (GDD 12a): the real ground of the estate (LAND_RAW), the track's height near the track
+  const [lh, lb] = LAND_RAW.split(';'), [lx0, ly0, lc, lw, lhh] = lh.split(',').map(Number);
+  const lbin = atob(lb || ''), LAND = { x0: lx0, y0: ly0, c: lc || 8, w: lw | 0, h: lhh | 0, H: new Float32Array((lw | 0) * (lhh | 0)) };
+  for (let k = 0; k < LAND.H.length; k++) { const v = lbin.charCodeAt(2 * k) | (lbin.charCodeAt(2 * k + 1) << 8); LAND.H[k] = (v > 32767 ? v - 65536 : v) / 100; }
+  const HFLAT = 40, HWALL = 10, HBLEND = 60; // flat out to 40 m past the edge or 10 m past the wall, then 60 m into the real ground
+  T.LAND = LAND;
+  T.landAt = function (x, y) { // the real ground, bilinear between cell centres, the edge cells beyond the grid; 0 without a grid
+    if (!LAND.w || !LAND.h) return 0;
+    const fx = clamp((x - LAND.x0) / LAND.c, 0, LAND.w - 1), fy = clamp((y - LAND.y0) / LAND.c, 0, LAND.h - 1);
+    const c0 = Math.min(Math.floor(fx), LAND.w - 2), r0 = Math.min(Math.floor(fy), LAND.h - 2), u = fx - c0, v = fy - r0, H = LAND.H, w = LAND.w;
+    return lerp(lerp(H[r0 * w + c0], H[r0 * w + c0 + 1], u), lerp(H[(r0 + 1) * w + c0], H[(r0 + 1) * w + c0 + 1], u), v);
+  };
+  const hP = { i: 0, d: 0, s: 0 };
+  const hFlat = (i, sd) => Math.max((sd === 0 ? WR : WL)[i] + HFLAT, WALL[sd][i] + HWALL);
+  let hFar = 0; for (let i = 0; i < N; i++) hFar = Math.max(hFar, hFlat(i, 0), hFlat(i, 1));
+  hFar += HBLEND;
+  // height of any point (GDD 12a): on the road the road's height; off it a weighted mean of the road heights of every
+  // track point in reach, weight (1 - f) / gap^2 (gap = distance beyond that point's road edge), so each road keeps its
+  // own height and the ground slopes evenly between two roads; f, the share of the real ground, is 0 out to 40 m past
+  // the edge or 10 m past the wall and rises to 1 over the next 60 m, the least f of all points counts. Every term
+  // fades out smoothly, so the height has no steps where the nearest track point changes.
+  T.hAt = function (x, y) {
+    T.project(x, y, -1, hP);
+    if (Math.abs(hP.d) <= (hP.d >= 0 ? WR : WL)[hP.i]) return T.zAt(hP.s);
+    let sw = 0, swz = 0, f = 1;
+    T.near(x, y, hFar, k => {
+      const ex = x - X[k], ey = y - Y[k], dd = Math.hypot(ex, ey), r = sstep(((ex * NX[k] + ey * NY[k]) / (dd || 1) + 0.2) / 0.4);
+      const fk = sstep((dd - lerp(hFlat(k, 1), hFlat(k, 0), r)) / HBLEND);
+      if (fk >= 1) return;
+      const g = Math.max(0.5, dd - lerp(WL[k], WR[k], r)), w = (1 - fk) / (g * g);
+      if (fk < f) f = fk;
+      sw += w; swz += w * Z[k];
+    });
+    if (sw === 0) return T.landAt(x, y);
+    return lerp(swz / sw, T.landAt(x, y), f);
+  };
   // pit lane outline as drawn: the lane ends merge into the track edge over 20 m instead of ending square (GDD 1.11.4)
   PIT.PX = 20;
   PIT.edge = function (k, sgn, inset) { // offset of a pit lane edge at point k (sgn -1 inner, +1 outer)

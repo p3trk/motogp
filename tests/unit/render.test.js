@@ -533,6 +533,12 @@ test('visionRadius: the sharp oval covers the screen at 0 and is 25 % of the wid
   near(G.visionRadius(fx, fy, 0.5).r, (a.r0 + 0.25 * G.VW) / 2, 1e-9);
   assert.ok(c.r < a.r, 'narrower at full strength');
 });
+test('visionMean: the soft copy shrunk to 8 x 5 and turned grey (luminosity kept), drawn in speedVision instead of a fixed grey', () => {
+  const { G } = riding(340); const d = G.visionMean(); assert.equal(d, G.VIS.d); assert.deepEqual([d.width, d.height], [8, 5]);
+  const gd = G.VIS.gd.calls; assert.ok(gd.some(o => o[0] === 'drawImage' && o[1] === G.VIS.c), 'from the soft copy');
+  assert.ok(gd.some(o => o[0] === '=globalCompositeOperation' && o[1] === 'saturation'), 'colour taken out');
+  G.VIS.gb.calls.length = 0; G.speedVision(G.hudCtx, 1 / 60); assert.ok(G.VIS.gb.calls.some(o => o[0] === 'drawImage' && o[1] === G.VIS.d), 'the local grey lowers the contrast');
+});
 test('visionSize, speedVision: on the HUD canvas at speed from a 1/4 copy, oval and bikes cut out; nothing when slow or off', () => {
   const { G } = riding(340); const g = G.hudCtx; g.calls.length = 0;
   assert.equal(G.speedVision(g, 1 / 60), 1); assert.equal(G.VIS.s, 1);

@@ -1039,9 +1039,9 @@ function drawWorld() {
 // an oval around it and outside the picture goes soft, greyer and darker, with short streaks at the edges. Drawn on the
 // HUD canvas under the HUD, from a 1/4 copy of the finished frame (2D canvas and 3D canvas), so it covers every camera
 // (Behind, CLOSE, Rider). The bikes stay sharp.
-const VIS_FIX = { look: 2.5, min: 40, ease: 0.3, w: 0.25, ry: 0.6, edge: 0.5, sat: 0.35, con: 0.15, dark: 0.2, streak: 12, apex: 10, grey: '#5a5a5a' };
-const VIS = { a: mkCanvas(1, 1), b: mkCanvas(1, 1), c: mkCanvas(1, 1), s: 0, at: null, scr: null };
-VIS.ga = VIS.a.getContext('2d', { alpha: false }); VIS.gb = VIS.b.getContext('2d'); VIS.gc = VIS.c.getContext('2d', { alpha: false });
+const VIS_FIX = { look: 2.5, min: 40, ease: 0.3, w: 0.25, ry: 0.6, edge: 0.5, sat: 0.35, con: 0.15, dark: 0.2, streak: 12, apex: 10, mean: [8, 5] };
+const VIS = { a: mkCanvas(1, 1), b: mkCanvas(1, 1), c: mkCanvas(1, 1), d: mkCanvas(...VIS_FIX.mean), s: 0, at: null, scr: null };
+VIS.ga = VIS.a.getContext('2d', { alpha: false }); VIS.gb = VIS.b.getContext('2d'); VIS.gc = VIS.c.getContext('2d', { alpha: false }); VIS.gd = VIS.d.getContext('2d', { alpha: false });
 // the strength 0..1: smoothstep from the camera's start to its full speed, times its Vision strength; 0 with the option
 // Off and on a slow machine (TILT.q below 1, for the session)
 function visionStrength() {
@@ -1091,6 +1091,16 @@ function visionSize(w, h) {
   VIS.a.width = VIS.b.width = w; VIS.a.height = VIS.b.height = h;
   VIS.c.width = Math.max(1, Math.ceil(w / 2)); VIS.c.height = Math.max(1, Math.ceil(h / 2));
 }
+// the scene's local brightness as grey: the soft copy shrunk to 8 x 5 and its colour taken out (luminosity kept). Drawn
+// over the soft picture it lowers contrast without lightening or darkening each part on average (a fixed grey lightened
+// dark edges, such as the kerbs on the right in Behind)
+function visionMean() {
+  const { gd, d } = VIS;
+  gd.setTransform(1, 0, 0, 1, 0, 0); gd.imageSmoothingEnabled = true; gd.globalAlpha = 1; gd.globalCompositeOperation = 'source-over';
+  gd.drawImage(VIS.c, 0, 0, d.width, d.height);
+  gd.globalCompositeOperation = 'saturation'; gd.fillStyle = '#808080'; gd.fillRect(0, 0, d.width, d.height); gd.globalCompositeOperation = 'source-over';
+  return d;
+}
 // draws speed vision on the HUD canvas g (under the HUD); dt eases the focus point. Returns the strength drawn, 0 for none
 function speedVision(g, dt) {
   const b = W.player; VIS.s = 0; if (!b) { return 0; }
@@ -1109,7 +1119,7 @@ function speedVision(g, dt) {
   }
   gb.setTransform(1, 0, 0, 1, 0, 0);
   gb.globalCompositeOperation = 'saturation'; gb.globalAlpha = VIS_FIX.sat * e; gb.fillStyle = '#808080'; gb.fillRect(0, 0, w, h); // less colour
-  gb.globalCompositeOperation = 'source-over'; gb.globalAlpha = VIS_FIX.con * e; gb.fillStyle = VIS_FIX.grey; gb.fillRect(0, 0, w, h); // less contrast: towards a grey about as bright as the scene, so it does not lighten it
+  gb.globalCompositeOperation = 'source-over'; gb.globalAlpha = VIS_FIX.con * e; gb.drawImage(visionMean(), 0, 0, w, h); // less contrast: towards each part's own grey, so it does not lighten dark parts
   gb.globalAlpha = 1;
   // the oval frame: x as is, y squeezed to 0.6 about the focus point, so circles there are the oval on screen
   const oval = () => gb.setTransform(Q, 0, 0, Q * VIS_FIX.ry, 0, fy * Q * (1 - VIS_FIX.ry)), big = [-2 * VW, -4 * VH, 5 * VW, 10 * VH];

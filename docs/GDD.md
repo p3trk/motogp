@@ -1635,6 +1635,7 @@ Asked by Petr (2026-12-02): "improve blur effect, it should simulate that rider 
 3. Less colour and slight darkening at the edges, not only softness? **Recommended: yes, mild** (35 % colour, 20 % darkening at most); say if you want softness only.
 4. Chase gets it too? **Recommended: yes.**
 5. Saved blur slider values reset to the new defaults? **Recommended: yes**; the sliders mean something different now.
+- **Fix (2026-12-03, `fix/speed-vision-grey`):** less contrast now fades each part of the picture towards its own grey (the soft copy shrunk to 8 × 5 with its colour taken out, `visionMean`) instead of one fixed grey (`#5a5a5a`). The fixed grey lightened dark edges: after the 3D kerbs (§11z) the Behind view's right edge went from 54.6 to 56.2 brightness instead of darker (browser test `speed_vision`). Now 54.6 → 52.9; frame cost unchanged (+15 %).
 
 ## 11t. Wheels that read as wheels: turning rims, blur at speed, tyre sheen (approved 2026-12-02, questions as recommended; version set at Release)
 

@@ -375,10 +375,21 @@ const T = {};
     const g = gD[s][i], t = tD[s][i];
     if (g > 4 && g >= t * 0.75) { RUN[s][i] = g; RT[s][i] = SURF.GRAVEL; } else if (t > 2) { RUN[s][i] = t; RT[s][i] = SURF.RUN; } else { RUN[s][i] = 0; RT[s][i] = SURF.GRASS; }
   }
-  // kerbs on both sides of corners
-  const kerbRaw = new Uint8Array(N);
-  for (let i = 0; i < N; i++) if (Math.abs(KS[i]) > 0.0052) kerbRaw[i] = 1;
-  for (let i = 0; i < N; i++) { let on = 0; for (let o = -6; o <= 6; o++) { if (kerbRaw[(i + o + N) % N]) on = 1; } if (on) { const ins = KS[i] > 0 ? 0 : 1; KERB[ins][i] = 1.6; KERB[1 - ins][i] = 1.25; } }
+  // --- racing line (curvature-minimising lateral offset) + speed profile
+  const lat = new Float64Array(N);
+  const relax = (k, it) => {
+    for (let r = 0; r < it; r++) for (let i = 0; i < N; i++) {
+      const a2 = (i - k + N) % N, b2 = (i + k) % N;
+      const ax = X[a2] + NX[a2] * lat[a2], ay = Y[a2] + NY[a2] * lat[a2], bx = X[b2] + NX[b2] * lat[b2], by = Y[b2] + NY[b2] * lat[b2];
+      const tgt = ((ax + bx) / 2 - X[i]) * NX[i] + ((ay + by) / 2 - Y[i]) * NY[i];
+      lat[i] = clamp(lerp(lat[i], tgt, 0.6), -(WL[i] - 1.4), WR[i] - 1.4);
+    }
+  };
+  relax(14, 90); relax(7, 140); relax(3, 120);
+  for (let p = 0; p < 3; p++) { const B = Float64Array.from(lat); for (let i = 0; i < N; i++) { let a = 0; for (let o = -5; o <= 5; o++) { a += B[(i + o + N) % N]; } lat[i] = clamp(a / 11, -(WL[i] - 1.2), WR[i] - 1.2); } }
+  // kerbs: placed to show the line through each corner (GDD 11z; both sides along every bend before)
+  kerbLay(KERB, KS, DS, lat, EDGE); // inside where the racing line meets the inside edge, outside where it runs out (GDD 11z)
+  for (let i = 0; i < N; i++) if (PIT.inZone(T.rel(i * DS))) { KERB[0][i] = 0; KERB[1][i] = 0; } // none in the pit zone, cleared before the ends narrow (no square end where a kerb runs into it)
   // kerb ends narrow to nothing over 8 m instead of ending square (GDD 1.11.3)
   for (let s = 0; s < 2; s++) {
     const K = KERB[s], B = Float32Array.from(K);
@@ -461,18 +472,7 @@ const T = {};
     return SURF.WALL;
   };
 
-  // --- racing line (curvature-minimising lateral offset) + speed profile
-  const lat = new Float64Array(N);
-  const relax = (k, it) => {
-    for (let r = 0; r < it; r++) for (let i = 0; i < N; i++) {
-      const a2 = (i - k + N) % N, b2 = (i + k) % N;
-      const ax = X[a2] + NX[a2] * lat[a2], ay = Y[a2] + NY[a2] * lat[a2], bx = X[b2] + NX[b2] * lat[b2], by = Y[b2] + NY[b2] * lat[b2];
-      const tgt = ((ax + bx) / 2 - X[i]) * NX[i] + ((ay + by) / 2 - Y[i]) * NY[i];
-      lat[i] = clamp(lerp(lat[i], tgt, 0.6), -(WL[i] - 1.4), WR[i] - 1.4);
-    }
-  };
-  relax(14, 90); relax(7, 140); relax(3, 120);
-  for (let p = 0; p < 3; p++) { const B = Float64Array.from(lat); for (let i = 0; i < N; i++) { let a = 0; for (let o = -5; o <= 5; o++) { a += B[(i + o + N) % N]; } lat[i] = clamp(a / 11, -(WL[i] - 1.2), WR[i] - 1.2); } }
+  // --- racing line: the lateral offset lat is solved before the kerbs (they follow it, GDD 11z); points and speeds here
   const RX = new Float64Array(N), RY = new Float64Array(N), RK = new Float32Array(N), RDS = new Float32Array(N);
   for (let i = 0; i < N; i++) { RX[i] = X[i] + NX[i] * lat[i]; RY[i] = Y[i] + NY[i] * lat[i]; }
   for (let i = 0; i < N; i++) {
@@ -534,6 +534,62 @@ const T = {};
 // ---------------------------------------------------------------------------
 // Riders, teams
 // ---------------------------------------------------------------------------
+// the corners for the kerbs (GDD 11z): runs of the smoothed curvature KS beyond thr (radius under about 190 m), split
+// where its sign changes (each part of an S), each with its apex p (the tightest point), its turn-in t (back from the
+// apex to where the curvature falls under half its peak) and its exit e (on to where it falls under a quarter), as
+// track point indices that may run past the end of the lap (taken modulo N), and its inside (0 right, 1 left)
+function kerbParts(KS, thr = 0.0052) { return kerbRuns(KS, thr).map(([a, b]) => kerbPart(KS, a, b)); }
+// the runs [a, b] of KS beyond thr with one sign, as track point indices from a point outside any corner (b may pass N)
+function kerbRuns(KS, thr) {
+  const N = KS.length, M = q => ((q % N) + N) % N, beyond = q => Math.abs(KS[M(q)]) > thr, runs = [];
+  let start = 0; while (start < N && beyond(start)) start++;
+  let a = start;
+  while (a < start + N) {
+    if (!beyond(a)) { a++; continue; }
+    let b = a; while (b + 1 < start + N && beyond(b + 1) && Math.sign(KS[M(b + 1)]) === Math.sign(KS[M(a)])) b++;
+    runs.push([a, b]); a = b + 1;
+  }
+  return runs;
+}
+// one corner part from the run a..b: apex p (the tightest point), turn-in t (back to half the peak), exit e (on to a
+// quarter), each at most 150 points from the apex and with the apex's sign; ins: its inside (0 right, 1 left)
+function kerbPart(KS, a, b) {
+  const N = KS.length, M = q => ((q % N) + N) % N, ak = q => Math.abs(KS[M(q)]), sg = q => Math.sign(KS[M(q)]);
+  let p = a; for (let q = a; q <= b; q++) if (ak(q) > ak(p)) p = q;
+  const k = ak(p), s = sg(p); let t = p, e = p;
+  while (p - t < 150 && ak(t - 1) >= k / 2 && sg(t - 1) === s) t--;
+  while (e - p < 150 && ak(e + 1) >= k / 4 && sg(e + 1) === s) e++;
+  return { t, p, e, ins: KS[M(p)] > 0 ? 0 : 1 };
+}
+// lays the kerbs into KERB[side] (widths in metres per track point) where they guide the racing line (lat: its offset
+// from the centre line, + to the right; EDGE: the track edges) through each corner part of kerbParts (GDD 11z):
+// - inside, 1.6 m: around the line's apex (where it comes nearest the inside edge), from the turn-in to a third of the
+//   turn-in distance past it, 10 m either side at least;
+// - outside, 1.25 m: where the line runs out to the outside edge after the apex (nearest it before the next corner's
+//   turn-in), from 30 m before to 20 m after; where it never comes within near, from the exit to 20 m past it.
+// the turn-in of the corner part after part n, as an index after part n's apex (the next lap's first part after the last)
+function kerbNextTurnIn(parts, n, N) {
+  const p = parts[n].p;
+  if (n + 1 >= parts.length) { return parts.length ? parts[0].t + N : p + N; }
+  const t = parts[n + 1].t;
+  return t < p ? t + N : t;
+}
+// near: metres between the racing line and an edge that count as "at the edge" (the line keeps 1.4 m)
+function kerbLay(KERB, KS, DS, lat, EDGE, near = 2.5) {
+  const N = KS.length, parts = kerbParts(KS), M = q => ((q % N) + N) % N, R = m => Math.round(m / DS);
+  const put = (s, a, b, w) => { for (let q = a; q <= b; q++) { const i = M(q); KERB[s][i] = Math.max(KERB[s][i], w); } };
+  parts.forEach((pt, n) => {
+    const { t, p, e, ins } = pt, next = kerbNextTurnIn(parts, n, N);
+    const gap = (side, q) => EDGE[side][M(q)] - (side === 0 ? 1 : -1) * lat[M(q)];
+    let a = p; for (let q = t - R(20); q <= e + R(20); q++) if (gap(ins, q) < gap(ins, a)) a = q;
+    pt.apex = a;
+    put(ins, Math.min(t, a - R(10)), a + Math.max(R(10), Math.round((a - t) / 3)), 1.6);
+    let x = null; for (let q = a; q < Math.min(next, e + R(250)); q++) if (gap(1 - ins, q) < near && (x === null || gap(1 - ins, q) < gap(1 - ins, x))) x = q;
+    pt.out = x;
+    if (x === null) { put(1 - ins, e, e + R(20), 1.25); } else { put(1 - ins, Math.max(a, x - R(30)), x + R(20), 1.25); }
+  });
+  return parts;
+}
 const TEAMS = [
   { name: 'Rosso Veloce Factory', c1: '#c8102e', c2: '#f4f4f4', c3: '#1b1b1b' , suit: '#f4f4f4', accent: '#c8102e', helmet: '#c8102e'},
   { name: 'Blu Tridente Racing', c1: '#1f4fd1', c2: '#0b1530', c3: '#e8e8e8' , suit: '#c0c8d0', accent: '#1f4fd1', helmet: '#0b1530'},
@@ -6337,7 +6393,7 @@ function buildGeometry() {
     GEO.runoff.push(strip(s, k => T.RT[s][k] === SURF.GRAVEL && T.RUN[s][k] > 1, k => E[k] - 0.2, (k) => E[k] + T.KERB[s][k] + 2.5));
   }
   // kerbs (alternating 2 m blocks)
-  GEO.kerbR = new Path2D(); GEO.kerbW = new Path2D();
+  GEO.kerbR = new Path2D(); GEO.kerbW = new Path2D(); GEO.kerbTop = new Path2D(); GEO.kerbEdge = new Path2D(); // top and outer drop of the raised kerb, drawn as lines (GDD 11z)
   for (let s = 0; s < 2; s++) {
     const sg = s ? -1 : 1, E = T.EDGE[s], K = T.KERB[s];
     for (let i = 0; i < N; i++) {
@@ -6345,6 +6401,8 @@ function buildGeometry() {
       const pth = (i % 2) ? GEO.kerbR : GEO.kerbW;
       const a = P(i, sg * (E[i] - 0.05)), b = P(j, sg * (E[j] - 0.05)), c = P(j, sg * (E[j] + K[j])), d = P(i, sg * (E[i] + K[i]));
       pth.moveTo(a[0], a[1]); pth.lineTo(b[0], b[1]); pth.lineTo(c[0], c[1]); pth.lineTo(d[0], d[1]); pth.closePath();
+      const t0 = P(i, sg * (E[i] + 0.7 * K[i])), t1 = P(j, sg * (E[j] + 0.7 * K[j])); GEO.kerbTop.moveTo(t0[0], t0[1]); GEO.kerbTop.lineTo(t1[0], t1[1]);
+      GEO.kerbEdge.moveTo(d[0], d[1]); GEO.kerbEdge.lineTo(c[0], c[1]);
     }
   }
   // white edge lines + racing line rubber
@@ -7026,6 +7084,7 @@ function drawStatic(vis, x0, y0, w, h) {
   ctx.strokeStyle = 'rgba(12,12,14,.16)'; ctx.lineWidth = 2.2; ctx.stroke(GEO.rubber);
   ctx.strokeStyle = 'rgba(12,12,14,.10)'; ctx.lineWidth = 4.5; ctx.stroke(GEO.rubber);
   ctx.fillStyle = '#d42a24'; ctx.fill(GEO.kerbR); ctx.fillStyle = '#f2f0ec'; ctx.fill(GEO.kerbW);
+  ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 0.18; ctx.stroke(GEO.kerbTop); ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.lineWidth = 0.14; ctx.stroke(GEO.kerbEdge); // lit top, dark drop: reads as raised (GDD 11z)
   ctx.strokeStyle = 'rgba(245,245,245,.92)'; ctx.lineWidth = 0.28; ctx.stroke(GEO.lines);
   ctx.strokeStyle = 'rgba(245,245,245,.85)'; ctx.lineWidth = 0.2; ctx.stroke(GEO.grid);
   drawTrackPaint(vis);
@@ -7260,6 +7319,17 @@ function speedVib() { // amplitude in px: speed, kerbs above 50 km/h, braking ha
   const braking = UI.state === 'replay' ? b.ctl.brk > 0.5 && CAM.v > 5 : CAM.dec > 9.81;
   const br = braking ? 0.5 : 0;
   return vib * Math.min(2, sstep((kmh - 180) / 165) + k + br);
+}
+// the bump of a kerb under the 3D cameras' eye (GDD 11z): metres up, a sawtooth rising over each 1 m block, up to 1 cm,
+// growing with speed from 50 km/h; 0 off the kerb, while the game is still or with Speed effects off
+const KERB_JOLT = { h: 0.01, block: 1, v0: 50, v1: 200 };
+function kerbJolt(b) {
+  if (!b || b.crashed || !fxLive()) { return 0; }
+  const kmh = b.v * 3.6; if (kmh <= KERB_JOLT.v0) { return 0; }
+  T.project(b.x, b.y, b.i ?? -1, VIBP);
+  if (T.surface(VIBP.i, VIBP.s, VIBP.d) !== SURF.KERB) { return 0; }
+  const f = (b.s / KERB_JOLT.block) % 1;
+  return KERB_JOLT.h * sstep((kmh - KERB_JOLT.v0) / (KERB_JOLT.v1 - KERB_JOLT.v0)) * f;
 }
 const SPL = { lines: [], acc: 0 };
 function speedOrigin() { // the point the lines streak out from: the horizon point straight ahead
@@ -8362,6 +8432,36 @@ function wallSegment(p, kind, k, j, sg, fk, fj, paint = true, ad = false) {
   if (post) { const q = at(k, fd, 0); p.posts.push([q[0], q[1], WALL_FENCE]); }
 }
 
+// the kerbs in 3D (GDD 11z): across, flush with the track at the edge and rising over the width to KERB3D.h with a
+// rounded top (KERB3D.prof: [share of the width, share of the height]), then a short drop to the run-off; along, red
+// and white blocks KERB3D.block metres long, each rising from KERB3D.saw of the height at its start to the full height
+// at its end (a low sawtooth ripple), with a step face where the next block starts lower
+const KERB3D = { h: 0.05, block: 1, saw: 0.75, drop: 0.06, prof: [[0, 0], [0.35, 0.45], [0.7, 0.88], [1, 1]], col: ['#d42a24', '#f2f0ec'] };
+// one track segment k -> j of the kerb on side s into piece p's kerb buffer, as 1 m blocks (the segment is 2 m: two blocks)
+function kerbSegment(p, s, k, j) {
+  const K = T.KERB[s], E = T.EDGE[s], sg = s ? -1 : 1, n = Math.max(1, Math.round(T.DS / KERB3D.block)), C = KERB3D;
+  const at = (t, f, z) => { // t along the segment (0..1), f across the kerb (0 at the edge, 1 at the outer side), z metres
+    const x0 = T.X[k] + (T.X[j] - T.X[k]) * t, y0 = T.Y[k] + (T.Y[j] - T.Y[k]) * t, nx = T.NX[k] + (T.NX[j] - T.NX[k]) * t, ny = T.NY[k] + (T.NY[j] - T.NY[k]) * t;
+    const d = sg * (E[k] + (E[j] - E[k]) * t + f * (K[k] + (K[j] - K[k]) * t)), x = x0 + nx * d, y = y0 + ny * d, b = p.box;
+    b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], y);
+    return [x - p.ox, y - p.oy, z * WALL_HS];
+  };
+  for (let m = 0; m < n; m++) {
+    const t0 = m / n, t1 = (m + 1) / n, blk = Math.floor((k * T.DS + t0 * T.DS) / C.block + 1e-6), col = C.col[blk % 2];
+    const h0 = C.h * C.saw, h1 = C.h;
+    for (let q = 0; q < C.prof.length - 1; q++) {
+      const [fa, za] = C.prof[q], [fb, zb] = C.prof[q + 1];
+      wallQuad(p.kerb, at(t0, fa, za * h0), at(t1, fa, za * h1), at(t1, fb, zb * h1), at(t0, fb, zb * h0), col);
+    }
+    const fo = 1 + C.drop / Math.max(0.3, K[k]); // the drop to the run-off, just outside the kerb
+    wallQuad(p.kerb, at(t0, 1, h0), at(t1, 1, h1), at(t1, fo, 0), at(t0, fo, 0), col);
+    for (let q = 0; q < C.prof.length - 1; q++) { // the step at the block's start, where the previous block ends higher
+      const [fa, za] = C.prof[q], [fb, zb] = C.prof[q + 1];
+      if (zb > 0) wallQuad(p.kerb, at(t0, fa, za * h0), at(t0, fb, zb * h0), at(t0, fb, zb * h1), at(t0, fa, za * h1), col);
+    }
+  }
+}
+
 // a buffer of quads as a geometry with flat normals: vertex colours (buf.col) or texture coordinates (buf.uv)
 function wallGeometry(buf) {
   const g = new THREE.BufferGeometry();
@@ -8414,6 +8514,7 @@ function walls3DMaterials() {
 // the meshes of one piece, added to the walls scene; their matrices are set each frame by walls3DPlace
 function walls3DPiece(p) {
   const M = walls3DMaterials(), meshes = [new THREE.Mesh(wallGeometry(p.buf), M.solid)];
+  if (p.kerb.pos.length) { const m = new THREE.Mesh(wallGeometry(p.kerb), M.solid); m.userData.kerb = true; meshes.push(m); } // the kerbs, their own mesh (GDD 11z)
   if (p.posts.length) meshes.push(wallPosts(p.posts, M.post));
   if (p.tex.pos.length) meshes.push(new THREE.Mesh(wallGeometry(p.tex), M.tex));
   if (p.panel.pos.length) { const m = new THREE.Mesh(wallGeometry(p.panel), M.panel); m.renderOrder = 1; meshes.push(m); }
@@ -8428,7 +8529,7 @@ function walls3DBuild() {
     const n = Math.floor(k / WALL_PIECE);
     if (!byIdx.has(n)) {
       const m = Math.min(N - 1, n * WALL_PIECE + (WALL_PIECE >> 1));
-      byIdx.set(n, { ox: T.X[m], oy: T.Y[m], buf: { pos: [], col: [] }, panel: { pos: [], col: [] }, posts: [], tex: { pos: [], uv: [] }, box: [Infinity, Infinity, -Infinity, -Infinity] });
+      byIdx.set(n, { ox: T.X[m], oy: T.Y[m], buf: { pos: [], col: [] }, kerb: { pos: [], col: [] }, panel: { pos: [], col: [] }, posts: [], tex: { pos: [], uv: [] }, box: [Infinity, Infinity, -Infinity, -Infinity] });
     }
     return byIdx.get(n);
   };
@@ -8436,6 +8537,7 @@ function walls3DBuild() {
     const kind = wallKinds(s), ads = sideAdZones(s), sg = s ? -1 : 1, Wl = T.WALL[s];
     for (let k = 0; k < N; k++) { const j = (k + 1) % N; if (kind[k] && kind[j]) wallSegment(piece(k), kind, k, j, sg, Wl[k], Wl[j], true, ads[k] === 1); }
   }
+  for (let s = 0; s < 2; s++) for (let k = 0; k < N; k++) { const j = (k + 1) % N; if (T.KERB[s][k] > 0 && T.KERB[s][j] > 0) kerbSegment(piece(k), s, k, j); } // the kerbs (GDD 11z)
   // the pit wall beside the flat pit lane (as the flat GEO.pitWall), 0.5 m thick about PIT.wallD, unpainted
   const pk = wallPitKinds(), f = T.PIT.wallD - WALL_TH / 2;
   for (let k = 0; k < N; k++) { const j = (k + 1) % N; if (pk[k] && pk[j]) wallSegment(piece(k), pk, k, j, 1, f, f, false, true); }
@@ -9462,7 +9564,7 @@ function riderEye(b, sx = 0, sy = 0) {
     return { eye: e, dir: [r.x - e[0], -r.y - e[1], 0.5 - e[2]], up: [0, 0, 1], fov };
   }
   const f = gl3DBikeFrame(b, lowMap, 1), E = COCKPIT.eye;
-  const o = RIDER.body.off, eye = riderPoint(f, [E[0] + V.fwd / 100 + o[0], E[1] - V.side / 100 + o[1], E[2] + V.up / 100 + o[2]]); // the body's offset (GDD 11u-b)
+  const o = RIDER.body.off, eye = riderPoint(f, [E[0] + V.fwd / 100 + o[0], E[1] - V.side / 100 + o[1], E[2] + V.up / 100 + o[2] + kerbJolt(b)]); // the body's offset (GDD 11u-b), the kerb's bump (11z)
   const out = riderLook(f, V, eye, riderSway(b, fov), sx, sy); out.fov = fov;
   return out;
 }
@@ -9702,7 +9804,7 @@ function noseEye(b, sx = 0, sy = 0) {
     return { eye: e, dir: [r.x - e[0], -r.y - e[1], 0.5 - e[2]], up: [0, 0, 1], fov };
   }
   const f = gl3DBikeFrame(b, lowMap, 1), E = NOSE_FIX.eye;
-  const eye = riderPoint(f, [E[0] + V.fwd / 100, E[1] - V.side / 100, E[2] + V.up / 100]);
+  const eye = riderPoint(f, [E[0] + V.fwd / 100, E[1] - V.side / 100, E[2] + V.up / 100 + kerbJolt(b)]); // the kerb's bump (GDD 11z)
   const out = riderLook(f, V, eye, noseSway(b, fov), sx, sy); out.fov = fov;
   const d = out.dir, u = out.up; // the camera's right (dir x up): its rise is the horizon's tilt on screen
   NOSE.tilt = Math.asin(clamp(d[0] * u[1] - d[1] * u[0], -1, 1));

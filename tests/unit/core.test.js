@@ -117,7 +117,8 @@ test('T.PIT.edge: lane edges, the inner one never over the white line', () => {
 });
 test('T.surface: asphalt, kerb, run-off, grass, wall and pit lane', () => {
   assert.equal(T.surface(800, 800 * T.DS, 0), SURF.ASPH);
-  const c = T.corners.find(q => q.name === 'Copse'), i = c.i, side = T.KERB[0][i] > 0 ? 0 : 1, sg = side ? -1 : 1;
+  const c = T.corners.find(q => q.name === 'Copse'); let i = c.i; while (!(T.KERB[0][i] > 0 || T.KERB[1][i] > 0)) i = (i + 1) % T.N; // the nearest point with a kerb (GDD 11z: one side, where the line goes)
+  const side = T.KERB[0][i] > 0 ? 0 : 1, sg = side ? -1 : 1;
   assert.equal(T.surface(i, i * T.DS, sg * (T.EDGE[side][i] + 0.1)), SURF.KERB);
   assert.equal(T.surface(i, i * T.DS, sg * (T.WALL[side][i] + 1)), SURF.WALL);
   const sm = (T.PIT.flatIn + T.PIT.flatOut) / 2, k = T.idx(sm);
@@ -381,4 +382,31 @@ test('stepBike: without aids, full throttle at big lean spins the rear and a hel
 });
 test('T.speedProfile: the traction pass uses the drive cap at the racing line lean, so the ideal lap is slower (GDD 5b)', () => {
   const p = T.speedProfile(PHYS.mu * 0.97); assert.ok(p.lapTime > 130 && p.lapTime < 134, 'ideal lap ' + p.lapTime);
+});
+
+// --- kerbs placed to guide the line (GDD 11z) ---------------------------------------------------------------------
+test('kerbParts, kerbRuns, kerbPart: each corner part with its turn-in, apex and exit; an S splits into two parts', () => {
+  const N = 400, KS = new Float32Array(N);
+  for (let i = 100; i < 140; i++) KS[i] = 0.02 * Math.sin((i - 100) / 40 * Math.PI); // a right-hander
+  for (let i = 140; i < 180; i++) KS[i] = -0.02 * Math.sin((i - 140) / 40 * Math.PI); // straight into a left-hander
+  const P = G.kerbParts(KS);
+  assert.equal(P.length, 2, 'an S: two parts'); assert.deepEqual(P.map(p => p.ins), [0, 1], 'right then left');
+  assert.equal(P[0].p, 120, 'apex at the tightest point'); assert.ok(P[0].t < 120 && P[0].t > 100, 'turn-in before it'); assert.ok(P[0].e > 120 && P[0].e < 140, 'exit after it');
+  assert.ok(Math.abs(KS[P[0].t]) >= 0.01 - 1e-6 && Math.abs(KS[P[0].t - 1]) < 0.01, 'turn-in at half the peak');
+  assert.deepEqual(G.kerbParts(new Float32Array(50)), [], 'a straight: none');
+});
+test('kerbLay, kerbNextTurnIn: the inside kerb around the line\'s apex, the outside kerb where the line runs out; the real track', () => {
+  const N = 400, KS = new Float32Array(N), lat = new Float64Array(N), E = [new Float32Array(N).fill(6), new Float32Array(N).fill(6)];
+  for (let i = 100; i < 160; i++) KS[i] = 0.02 * Math.sin((i - 100) / 60 * Math.PI);
+  lat.fill(4.6, 116, 135); lat.fill(-4.6, 151, 180); // the line: at the inside (right) edge, then out to the left
+  const K = [new Float32Array(N), new Float32Array(N)], P = G.kerbLay(K, KS, 2, lat, E);
+  assert.equal(P.length, 1); const p = P[0];
+  assert.ok(Math.abs(K[0][p.apex] - 1.6) < 1e-6 && p.apex > 115 && p.apex < 135, 'inside kerb at the line\'s apex');
+  assert.ok(p.out > 150 && K[1][p.out] === 1.25, 'outside kerb where the line runs out'); assert.equal(K[1][p.t], 0, 'no outside kerb at the entry');
+  assert.equal(K[1][p.out + 11], 0, 'it ends 20 m after'); assert.equal(K[1][p.out - 15], 1.25, 'from 30 m before');
+  const lat2 = new Float64Array(N); const K2 = [new Float32Array(N), new Float32Array(N)], P2 = G.kerbLay(K2, KS, 2, lat2, E);
+  assert.equal(P2[0].out, null, 'the line never reaches the outside'); assert.equal(K2[1][P2[0].e + 5], 1.25, 'the exit kerb after the exit instead');
+  const on = s => Array.from(T.KERB[s], k => k > 0), r = on(0), l = on(1);
+  const one = r.filter((v, i) => v !== l[i]).length, both = r.filter((v, i) => v && l[i]).length;
+  assert.ok(one * T.DS > 1500 && both * T.DS < 100, `the track: ${one * T.DS} m on one side, ${both * T.DS} m on both`);
 });

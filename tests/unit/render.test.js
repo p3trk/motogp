@@ -557,8 +557,8 @@ test('speedVib: none at rest, grows with speed, more on kerbs, at most 2 x vib',
   const r = riding(0); assert.equal(r.G.speedVib(), 0);
   const f = riding(340); const a = f.G.speedVib(); assert.ok(a > 0 && a <= 2 * f.G.TILT.vib);
   f.G.W.paused = true; assert.equal(f.G.speedVib(), 0);
-  const k = riding(340); const c = k.G.T.corners.find(q => q.name === 'Copse'), side = k.G.T.KERB[0][c.i] > 0 ? 1 : -1;
-  placeAt(k.G, k.b, c.i * k.G.T.DS, side * (k.G.T.EDGE[side > 0 ? 0 : 1][c.i] + 0.5)); near(k.G.speedVib(), k.G.TILT.vib * (k.G.sstep((340 - 180) / 165) + 1), 1e-9, 'kerb adds a full vib');
+  const k = riding(340), KT = k.G.T; let ci = KT.corners.find(q => q.name === 'Copse').i; while (!(KT.KERB[0][ci] > 1.2 || KT.KERB[1][ci] > 1.2)) ci = (ci + 1) % KT.N; // a full-width kerb
+  const side = KT.KERB[0][ci] > 1.2 ? 1 : -1; placeAt(k.G, k.b, ci * KT.DS, side * (KT.EDGE[side > 0 ? 0 : 1][ci] + 0.5)); near(k.G.speedVib(), k.G.TILT.vib * (k.G.sstep((340 - 180) / 165) + 1), 1e-9, 'kerb adds a full vib');
 });
 test('speedOrigin: the horizon point ahead', () => {
   const { G } = riding(300); const [x, y] = G.speedOrigin(); assert.equal(x, G.VW / 2); assert.ok(y >= 0 && y < G.VH / 2);
@@ -628,4 +628,14 @@ test('perfNo3D: switches the 3D bikes off and on', () => {
   const { G } = load();
   G.perfNo3D(); assert.equal(G.PERF.no3d, true);
   G.perfNo3D(); assert.equal(G.PERF.no3d, false);
+});
+
+test('kerbJolt: a sawtooth bump of up to 1 cm over each 1 m block on a kerb, from 50 km/h; none elsewhere or when still', () => {
+  const k = riding(200), G = k.G, T = G.T; let ci = T.corners.find(q => q.name === 'Copse').i; while (!(T.KERB[0][ci] > 1.2 || T.KERB[1][ci] > 1.2)) ci = (ci + 1) % T.N;
+  const side = T.KERB[0][ci] > 1.2 ? 1 : -1; placeAt(G, k.b, ci * T.DS, side * (T.EDGE[side > 0 ? 0 : 1][ci] + 0.5)); k.b.v = 200 / 3.6;
+  const vals = []; for (let f = 0; f < 1; f += 0.25) { k.b.s = Math.floor(k.b.s) + f; vals.push(G.kerbJolt(k.b)); }
+  near(vals[0], 0, 1e-9, 'block start'); assert.ok(vals[3] > vals[2] && vals[2] > vals[1], 'rising over the block'); near(vals[3], 0.0075, 1e-6, 'up to 1 cm at full speed');
+  k.b.v = 40 / 3.6; assert.equal(G.kerbJolt(k.b), 0, 'below 50 km/h'); k.b.v = 200 / 3.6;
+  G.W.paused = true; assert.equal(G.kerbJolt(k.b), 0, 'paused'); G.W.paused = false;
+  placeAt(G, k.b, 800 * T.DS, 0); k.b.v = 200 / 3.6; assert.equal(G.kerbJolt(k.b), 0, 'on the asphalt'); assert.equal(G.kerbJolt(null), 0);
 });

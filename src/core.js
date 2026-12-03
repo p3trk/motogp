@@ -168,10 +168,21 @@ const T = {};
     const g = gD[s][i], t = tD[s][i];
     if (g > 4 && g >= t * 0.75) { RUN[s][i] = g; RT[s][i] = SURF.GRAVEL; } else if (t > 2) { RUN[s][i] = t; RT[s][i] = SURF.RUN; } else { RUN[s][i] = 0; RT[s][i] = SURF.GRASS; }
   }
-  // kerbs on both sides of corners
-  const kerbRaw = new Uint8Array(N);
-  for (let i = 0; i < N; i++) if (Math.abs(KS[i]) > 0.0052) kerbRaw[i] = 1;
-  for (let i = 0; i < N; i++) { let on = 0; for (let o = -6; o <= 6; o++) { if (kerbRaw[(i + o + N) % N]) on = 1; } if (on) { const ins = KS[i] > 0 ? 0 : 1; KERB[ins][i] = 1.6; KERB[1 - ins][i] = 1.25; } }
+  // --- racing line (curvature-minimising lateral offset) + speed profile
+  const lat = new Float64Array(N);
+  const relax = (k, it) => {
+    for (let r = 0; r < it; r++) for (let i = 0; i < N; i++) {
+      const a2 = (i - k + N) % N, b2 = (i + k) % N;
+      const ax = X[a2] + NX[a2] * lat[a2], ay = Y[a2] + NY[a2] * lat[a2], bx = X[b2] + NX[b2] * lat[b2], by = Y[b2] + NY[b2] * lat[b2];
+      const tgt = ((ax + bx) / 2 - X[i]) * NX[i] + ((ay + by) / 2 - Y[i]) * NY[i];
+      lat[i] = clamp(lerp(lat[i], tgt, 0.6), -(WL[i] - 1.4), WR[i] - 1.4);
+    }
+  };
+  relax(14, 90); relax(7, 140); relax(3, 120);
+  for (let p = 0; p < 3; p++) { const B = Float64Array.from(lat); for (let i = 0; i < N; i++) { let a = 0; for (let o = -5; o <= 5; o++) { a += B[(i + o + N) % N]; } lat[i] = clamp(a / 11, -(WL[i] - 1.2), WR[i] - 1.2); } }
+  // kerbs: placed to show the line through each corner (GDD 11z; both sides along every bend before)
+  kerbLay(KERB, KS, DS, lat, EDGE); // inside where the racing line meets the inside edge, outside where it runs out (GDD 11z)
+  for (let i = 0; i < N; i++) if (PIT.inZone(T.rel(i * DS))) { KERB[0][i] = 0; KERB[1][i] = 0; } // none in the pit zone, cleared before the ends narrow (no square end where a kerb runs into it)
   // kerb ends narrow to nothing over 8 m instead of ending square (GDD 1.11.3)
   for (let s = 0; s < 2; s++) {
     const K = KERB[s], B = Float32Array.from(K);
@@ -254,18 +265,7 @@ const T = {};
     return SURF.WALL;
   };
 
-  // --- racing line (curvature-minimising lateral offset) + speed profile
-  const lat = new Float64Array(N);
-  const relax = (k, it) => {
-    for (let r = 0; r < it; r++) for (let i = 0; i < N; i++) {
-      const a2 = (i - k + N) % N, b2 = (i + k) % N;
-      const ax = X[a2] + NX[a2] * lat[a2], ay = Y[a2] + NY[a2] * lat[a2], bx = X[b2] + NX[b2] * lat[b2], by = Y[b2] + NY[b2] * lat[b2];
-      const tgt = ((ax + bx) / 2 - X[i]) * NX[i] + ((ay + by) / 2 - Y[i]) * NY[i];
-      lat[i] = clamp(lerp(lat[i], tgt, 0.6), -(WL[i] - 1.4), WR[i] - 1.4);
-    }
-  };
-  relax(14, 90); relax(7, 140); relax(3, 120);
-  for (let p = 0; p < 3; p++) { const B = Float64Array.from(lat); for (let i = 0; i < N; i++) { let a = 0; for (let o = -5; o <= 5; o++) { a += B[(i + o + N) % N]; } lat[i] = clamp(a / 11, -(WL[i] - 1.2), WR[i] - 1.2); } }
+  // --- racing line: the lateral offset lat is solved before the kerbs (they follow it, GDD 11z); points and speeds here
   const RX = new Float64Array(N), RY = new Float64Array(N), RK = new Float32Array(N), RDS = new Float32Array(N);
   for (let i = 0; i < N; i++) { RX[i] = X[i] + NX[i] * lat[i]; RY[i] = Y[i] + NY[i] * lat[i]; }
   for (let i = 0; i < N; i++) {
@@ -327,6 +327,62 @@ const T = {};
 // ---------------------------------------------------------------------------
 // Riders, teams
 // ---------------------------------------------------------------------------
+// the corners for the kerbs (GDD 11z): runs of the smoothed curvature KS beyond thr (radius under about 190 m), split
+// where its sign changes (each part of an S), each with its apex p (the tightest point), its turn-in t (back from the
+// apex to where the curvature falls under half its peak) and its exit e (on to where it falls under a quarter), as
+// track point indices that may run past the end of the lap (taken modulo N), and its inside (0 right, 1 left)
+function kerbParts(KS, thr = 0.0052) { return kerbRuns(KS, thr).map(([a, b]) => kerbPart(KS, a, b)); }
+// the runs [a, b] of KS beyond thr with one sign, as track point indices from a point outside any corner (b may pass N)
+function kerbRuns(KS, thr) {
+  const N = KS.length, M = q => ((q % N) + N) % N, beyond = q => Math.abs(KS[M(q)]) > thr, runs = [];
+  let start = 0; while (start < N && beyond(start)) start++;
+  let a = start;
+  while (a < start + N) {
+    if (!beyond(a)) { a++; continue; }
+    let b = a; while (b + 1 < start + N && beyond(b + 1) && Math.sign(KS[M(b + 1)]) === Math.sign(KS[M(a)])) b++;
+    runs.push([a, b]); a = b + 1;
+  }
+  return runs;
+}
+// one corner part from the run a..b: apex p (the tightest point), turn-in t (back to half the peak), exit e (on to a
+// quarter), each at most 150 points from the apex and with the apex's sign; ins: its inside (0 right, 1 left)
+function kerbPart(KS, a, b) {
+  const N = KS.length, M = q => ((q % N) + N) % N, ak = q => Math.abs(KS[M(q)]), sg = q => Math.sign(KS[M(q)]);
+  let p = a; for (let q = a; q <= b; q++) if (ak(q) > ak(p)) p = q;
+  const k = ak(p), s = sg(p); let t = p, e = p;
+  while (p - t < 150 && ak(t - 1) >= k / 2 && sg(t - 1) === s) t--;
+  while (e - p < 150 && ak(e + 1) >= k / 4 && sg(e + 1) === s) e++;
+  return { t, p, e, ins: KS[M(p)] > 0 ? 0 : 1 };
+}
+// lays the kerbs into KERB[side] (widths in metres per track point) where they guide the racing line (lat: its offset
+// from the centre line, + to the right; EDGE: the track edges) through each corner part of kerbParts (GDD 11z):
+// - inside, 1.6 m: around the line's apex (where it comes nearest the inside edge), from the turn-in to a third of the
+//   turn-in distance past it, 10 m either side at least;
+// - outside, 1.25 m: where the line runs out to the outside edge after the apex (nearest it before the next corner's
+//   turn-in), from 30 m before to 20 m after; where it never comes within near, from the exit to 20 m past it.
+// the turn-in of the corner part after part n, as an index after part n's apex (the next lap's first part after the last)
+function kerbNextTurnIn(parts, n, N) {
+  const p = parts[n].p;
+  if (n + 1 >= parts.length) { return parts.length ? parts[0].t + N : p + N; }
+  const t = parts[n + 1].t;
+  return t < p ? t + N : t;
+}
+// near: metres between the racing line and an edge that count as "at the edge" (the line keeps 1.4 m)
+function kerbLay(KERB, KS, DS, lat, EDGE, near = 2.5) {
+  const N = KS.length, parts = kerbParts(KS), M = q => ((q % N) + N) % N, R = m => Math.round(m / DS);
+  const put = (s, a, b, w) => { for (let q = a; q <= b; q++) { const i = M(q); KERB[s][i] = Math.max(KERB[s][i], w); } };
+  parts.forEach((pt, n) => {
+    const { t, p, e, ins } = pt, next = kerbNextTurnIn(parts, n, N);
+    const gap = (side, q) => EDGE[side][M(q)] - (side === 0 ? 1 : -1) * lat[M(q)];
+    let a = p; for (let q = t - R(20); q <= e + R(20); q++) if (gap(ins, q) < gap(ins, a)) a = q;
+    pt.apex = a;
+    put(ins, Math.min(t, a - R(10)), a + Math.max(R(10), Math.round((a - t) / 3)), 1.6);
+    let x = null; for (let q = a; q < Math.min(next, e + R(250)); q++) if (gap(1 - ins, q) < near && (x === null || gap(1 - ins, q) < gap(1 - ins, x))) x = q;
+    pt.out = x;
+    if (x === null) { put(1 - ins, e, e + R(20), 1.25); } else { put(1 - ins, Math.max(a, x - R(30)), x + R(20), 1.25); }
+  });
+  return parts;
+}
 const TEAMS = [
   { name: 'Rosso Veloce Factory', c1: '#c8102e', c2: '#f4f4f4', c3: '#1b1b1b' , suit: '#f4f4f4', accent: '#c8102e', helmet: '#c8102e'},
   { name: 'Blu Tridente Racing', c1: '#1f4fd1', c2: '#0b1530', c3: '#e8e8e8' , suit: '#c0c8d0', accent: '#1f4fd1', helmet: '#0b1530'},

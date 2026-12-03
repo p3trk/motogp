@@ -1950,7 +1950,7 @@ Asked by Petr (2026-12-03): "Remove top-down camera".
 1. A saved Top-down choice becomes Behind? **Recommended: yes.**
 2. Keep the Top-down drawing code (only the choice goes), as for Chase? **Recommended: yes**; the tilted cameras need most of it anyway.
 
-## 11z. Kerbs that read as kerbs: a raised profile, and placed where they guide (proposed 2026-12-03, waiting for approval; version set at Release)
+## 11z. Kerbs that read as kerbs: a raised profile, and placed where they guide (approved 2026-12-03, questions as recommended; built on `feature/kerbs-3d`, waiting for Petr before merging; version set at Release)
 
 Asked by Petr (2026-12-03), with a screenshot from the Nose cam: "Kerbs are flat... can you design them realistically - it should look like a bump and also it should provide a guidance about corner".
 
@@ -1977,6 +1977,17 @@ Asked by Petr (2026-12-03), with a screenshot from the Nose cam: "Kerbs are flat
 **4. Effects of moving the kerbs (not only visual)**
 - The kerb surface has less grip than asphalt (§5) and counts as track for track limits (§6a): where a kerb goes, the grip and the limits follow. The AI's line and lap times are checked before and after (practice on autopilot, 3 laps, same seed): within 0.3 s.
 - The 2D ground tiles are drawn again from the new kerb places (no other change).
+
+*Built (2026-12-03).* Screenshots: `shots/kerbs_close_sheet.jpg` (Nose cam and Rider right beside the Village and Stowe kerbs), `shots/kerbs_3d_sheet.jpg` (Nose cam, Rider, Behind, Club), `shots/kerbs_layout.png` (the placement at six corners, from above).
+- **Placement follows the game's racing line, not only the curvature (found while building).** Laid from the curvature alone (turn-in, apex, exit as proposed), the inside kerb held the line's apex in 15 of 20 corner parts, and the exit kerbs mostly missed: the line meets the outside edge 100–200 m after the apex, far past "exit + 20 m". So `kerbLay` uses the racing line (`T.lat`, now solved before the kerbs; it depends only on the track's width): **inside kerb** around the point where the line comes nearest the inside edge (from the turn-in to a third of the turn-in distance past it, 10 m either side at least); **outside kerb** where the line runs out to within 2.5 m of the outside edge before the next corner's turn-in (30 m before to 20 m after). Where the line never runs out (14 of 20 parts) the exit kerb goes from the exit to 20 m past it, as proposed. `kerbParts` still finds the corners from the curvature.
+- **Measured:** the line's apex is on the inside kerb in 19 of 20 corner parts; the exit kerb is where the line runs out in 6 (the others after the exit). **1,712 m of kerb in all** (1,112 m right, 600 m left; the estimate of 1,300 m was low), on both sides at once for 36 m (today: 2,152 m on both sides, 4,304 m in all).
+- **3D kerbs:** `kerbSegment` builds them into the wall pieces (their own mesh in each, the walls' material, lit by the sun, cut and hazed with the walls): about **23,000 triangles** in 825 segments. They show in Rider, Nose cam and the 3D ground of Behind and CLOSE (5 cm scaled 1.35× there, like the walls). Frame cost with the kerbs against without (headless Chromium, 1470 × 830 @2x, 150 km/h): Nose cam +3.1 % at Village, +2.9 % at Becketts; Behind +1.6 %.
+- **2D kerbs** (Classic, the tiles under the 3D ones): a light line along 70 % of the width and a dark line on the outer edge.
+- **Bump:** `kerbJolt` lifts the Rider and Nose cam eye up to 1 cm in a sawtooth over each 1 m block on a kerb, from 50 km/h (full at 200 km/h); none while paused or with Speed effects off.
+- **Lap times:** autopilot (same seed, 3 laps) 141.217 / 136.242 / 136.383 s before, 141.267 / 136.300 / 136.442 s after: 0.05–0.06 s slower, within 0.3 s.
+- **Found while testing:** the pit zone cleared the kerbs after their ends had narrowed, so Club's exit kerb, now 20 m longer, ended square at the pit entry (0.94 m step in the outline test). The pit zone is now cleared before the ends narrow (largest step 0.40 m).
+- Browser tests: track3d, track_limits, gravel_exit, track_edges, tilt_seam and nose_camera pass. rider_camera's frame cost (limit 30 %, §11u) failed at +36 % on the Hangar Straight with the kerbs and at +30.4 % on dev without them at the same time, with Brave using the graphics chip: the check sits at its limit already (§11u follow-up), the kerbs add 2–3 %.
+- 611 unit tests.
 
 *Tests (§13b).* Unit tests: the inside kerb starts at the turn-in and ends 25 % past the apex, the outside kerb runs from the apex to the exit plus 20 m, no outside kerb at the entry; chicanes get a kerb pair per part; the kerb profile (0 at the inner edge, 5 cm at the outer, 1 m blocks); the mesh is built once and only the part in view is drawn; the view jolt on a kerb above 50 km/h only; Classic draws the flat kerb with its edge lines. Browser test: in the Nose cam at Village, the inside kerb shows raised (lit and shaded sides differ) and the frame cost rises less than 5 %; autopilot laps within 0.3 s.
 

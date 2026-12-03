@@ -85,7 +85,7 @@ function noseEye(b, sx = 0, sy = 0) {
     return { eye: e, dir: [r.x - e[0], -r.y - e[1], 0.5 - e[2]], up: [0, 0, 1], fov };
   }
   const f = gl3DBikeFrame(b, lowMap, 1), E = NOSE_FIX.eye;
-  const eye = riderPoint(f, [E[0] + V.fwd / 100, E[1] - V.side / 100, E[2] + V.up / 100]);
+  const eye = riderPoint(f, [E[0] + V.fwd / 100, E[1] - V.side / 100, E[2] + V.up / 100 + kerbJolt(b)]); // the kerb's bump (GDD 11z)
   const out = riderLook(f, V, eye, noseSway(b, fov), sx, sy); out.fov = fov;
   const d = out.dir, u = out.up; // the camera's right (dir x up): its rise is the horizon's tilt on screen
   NOSE.tilt = Math.asin(clamp(d[0] * u[1] - d[1] * u[0], -1, 1));

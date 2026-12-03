@@ -6,7 +6,8 @@
 - Kerbs (GDD 11z): raised 5 cm 3D kerbs with a rounded top and 1 m red and white blocks, placed like real kerbs: on the inside at the apex and on the outside where the racing line runs out. Rider and Nose cam feel a small jolt over each block.
 - Go to track at the top of the menu (GDD 11): a second start button at the right end of the facts row, so a race starts without scrolling; smaller on phones so it stays on that line.
 - Cameras removed (GDD 11w, 11y): Chase and Top-down are no longer offered. C now goes Behind, CLOSE, Rider, Nose cam, then added and own cameras. A saved Chase choice moves to Rider and a saved Top-down choice to Behind.
-- Tests: new browser tests nose_camera and hills; unit tests for every new function.
+- Fix: speed vision (GDD 11s) fades the edges towards each part's own grey instead of one fixed grey, so dark edges (such as the kerbs) get darker, not lighter.
+- Tests: new browser tests nose_camera and hills; unit tests for every new function. menu_version checks the oldest of the 10 releases shown; the Chase frame cost limit is 1.7 times CLOSE.
 
 ## v1.31.0 (2026-12-02)
 - Rider camera (GDD 11u): the rider's own view over the cockpit (top yoke, fork caps, bars, switches, a working dash with gear, speed and rpm lights, clear screen), from a cockpit view set up in Blender; the tank in the team's colours. After Chase in the C order; its own tuning panel and Camera edit keys. The page grows to about 5.6 MB.

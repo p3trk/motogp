@@ -237,7 +237,7 @@ const SET_LEAN = { stop: 5 / 3.6 };
 function steerMode() {
   const o = UI.opts.steer;
   if (o === 'set' || o === 'hold') { return o; }
-  return CAM.mode === 'rider' ? 'set' : 'hold';
+  return CAM.mode === 'rider' || CAM.mode === 'nose' ? 'set' : 'hold';
 }
 // c.leanSet is the set lean (the yellow dot on the gauge); c.leanT, the target the physics follows, eases towards it
 // (setLeanSmooth, GDD 5c-b)

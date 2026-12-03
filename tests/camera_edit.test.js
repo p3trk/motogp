@@ -56,8 +56,8 @@ const FILE = 'file://' + path.resolve(process.argv[2] || path.join(__dirname, '.
   const after = await S(() => window.__sgp.OWN.list.map(o => o.name).join());
   check('a reload keeps the own camera', after === 'Test cam', after);
   const seen = [];
-  for (let k = 0; k < 5; k++) { const was = await S(() => window.__sgp.CAM.id); await page.keyboard.press('KeyC'); await until(w => window.__sgp.CAM.id !== w, was); seen.push(await S(() => window.__sgp.CAM.id)); }
-  check('C reaches the own camera after Chase and before Top-down', seen.includes('own1') && seen.indexOf('own1') < seen.indexOf('chase'), seen);
+  for (let k = 0; k < 6; k++) { const was = await S(() => window.__sgp.CAM.id); await page.keyboard.press('KeyC'); await until(w => window.__sgp.CAM.id !== w, was); seen.push(await S(() => window.__sgp.CAM.id)); }
+  check('C reaches the own camera after Nose cam, then back to Behind (Top-down removed, GDD 11y)', seen.includes('own1') && seen.indexOf('own1') < seen.lastIndexOf('behind') && !seen.includes('chase'), seen);
   await S(() => window.__sgp.setCamModeX('own1')); const pOwn = await S(() => window.__sgp.TILT.p);
   await S(() => window.__sgp.setCamModeX('close')); const pClose = await S(() => window.__sgp.TILT.p);
   check('the own camera draws with its own values', Math.abs(pOwn - p1) < 1e-6 && Math.abs(pClose - 1.8) < 1e-6, { pOwn, pClose });

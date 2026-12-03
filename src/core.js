@@ -1,6 +1,11 @@
 'use strict';
 // Silverstone GP centerline + track widths: TUMFTM racetrack-database (LGPL-3.0), x,y,w_right,w_left in metres.
+// 5th column and LAND_RAW (GDD 12a, tools/track_elevation.py): heights from the Environment Agency LIDAR Composite DTM 1 m,
+// (c) Environment Agency copyright and/or database right 2026, Open Government Licence v3.0; the centreline was placed
+// on the map by fitting it to (c) OpenStreetMap contributors (ODbL). Heights in metres above the lowest point of the lap.
 const TRACK_RAW = "__TRACK__";
+// the ground of the estate: "x0,y0,cell,w,h;" + base64 of int16 centimetres, row by row, y rising (GDD 12a)
+const LAND_RAW = "__LAND__";
 const CHANGELOG_RAW = __CHANGELOG__; // CHANGELOG.md as a string, for the menu release note (GDD 11)
 
 const G = 9.81, DEG = Math.PI / 180, TAU = Math.PI * 2;
@@ -52,9 +57,9 @@ const T = {};
 (function buildTrack() {
   const raw = TRACK_RAW.split(';').map(r => r.split(',').map(Number));
   const START = 22; // start/finish line on the Hamilton straight (Silverstone Wing)
-  const R = raw.slice(START).concat(raw.slice(0, START)).map(r => ({ x: r[0], y: -r[1], wr: r[2], wl: r[3] }));
+  const R = raw.slice(START).concat(raw.slice(0, START)).map(r => ({ x: r[0], y: -r[1], wr: r[2], wl: r[3], z: r[4] || 0 }));
   const n = R.length;
-  const dx = [], dy = [], dwr = [], dwl = [], origAt = [];
+  const dx = [], dy = [], dwr = [], dwl = [], dz = [], origAt = [];
   for (let i = 0; i < n; i++) {
     const p0 = R[(i - 1 + n) % n], p1 = R[i], p2 = R[(i + 1) % n], p3 = R[(i + 2) % n];
     const seg = Math.hypot(p2.x - p1.x, p2.y - p1.y); const k = Math.max(2, Math.ceil(seg / 0.5));
@@ -63,21 +68,24 @@ const T = {};
       const t = j / k, t2 = t * t, t3 = t2 * t;
       const f = (a, b, c, d) => 0.5 * ((2 * b) + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
       dx.push(f(p0.x, p1.x, p2.x, p3.x)); dy.push(f(p0.y, p1.y, p2.y, p3.y));
-      dwr.push(lerp(p1.wr, p2.wr, t)); dwl.push(lerp(p1.wl, p2.wl, t));
+      dwr.push(lerp(p1.wr, p2.wr, t)); dwl.push(lerp(p1.wl, p2.wl, t)); dz.push(lerp(p1.z, p2.z, t));
     }
   }
   const m = dx.length; const cum = new Float64Array(m + 1);
   for (let i = 0; i < m; i++) cum[i + 1] = cum[i] + Math.hypot(dx[(i + 1) % m] - dx[i], dy[(i + 1) % m] - dy[i]);
   const L = cum[m], N = Math.round(L / 2), DS = L / N;
-  const X = new Float64Array(N), Y = new Float64Array(N), WR = new Float32Array(N), WL = new Float32Array(N);
+  const X = new Float64Array(N), Y = new Float64Array(N), WR = new Float32Array(N), WL = new Float32Array(N), Z = new Float32Array(N);
   let j = 0;
   for (let i = 0; i < N; i++) {
     const s = i * DS; while (cum[j + 1] < s) j++;
     const t = (s - cum[j]) / (cum[j + 1] - cum[j] || 1), j2 = (j + 1) % m;
-    X[i] = lerp(dx[j], dx[j2], t); Y[i] = lerp(dy[j], dy[j2], t); WR[i] = lerp(dwr[j], dwr[j2], t); WL[i] = lerp(dwl[j], dwl[j2], t);
+    X[i] = lerp(dx[j], dx[j2], t); Y[i] = lerp(dy[j], dy[j2], t); WR[i] = lerp(dwr[j], dwr[j2], t); WL[i] = lerp(dwl[j], dwl[j2], t); Z[i] = lerp(dz[j], dz[j2], t);
   }
   const smoothArr = (A, r, passes) => { for (let p = 0; p < passes; p++) { const B = Float32Array.from(A); for (let i = 0; i < N; i++) { let s = 0; for (let o = -r; o <= r; o++) { s += B[(i + o + N) % N]; } A[i] = s / (2 * r + 1); } } };
   smoothArr(WR, 6, 2); smoothArr(WL, 6, 2);
+  smoothArr(Z, 3, 2); // heights (GDD 12a): rounds off the corners of the straight pieces between the 5 m source points
+  const GR = new Float32Array(N); // grade dz/ds
+  for (let i = 0; i < N; i++) GR[i] = (Z[(i + 1) % N] - Z[(i - 1 + N) % N]) / (2 * DS);
   for (let i = 0; i < N; i++) { WR[i] = Math.max(WR[i], 6.2); WL[i] = Math.max(WL[i], 6.2); }
   const TX = new Float64Array(N), TY = new Float64Array(N), NX = new Float64Array(N), NY = new Float64Array(N), H = new Float64Array(N);
   for (let i = 0; i < N; i++) {
@@ -88,7 +96,7 @@ const T = {};
   for (let i = 0; i < N; i++) K[i] = angWrap(H[(i + 1) % N] - H[(i - 1 + N) % N]) / (2 * DS);
   smoothArr(K, 2, 2);
   const KS = Float32Array.from(K); smoothArr(KS, 7, 2);
-  Object.assign(T, { N, DS, L, X, Y, WR, WL, TX, TY, NX, NY, H, K, KS });
+  Object.assign(T, { N, DS, L, X, Y, WR, WL, TX, TY, NX, NY, H, K, KS, Z, GR });
   T.origS = origAt.map(k => { const s = cum[k]; return s; });
   T.rel = s => (s > L / 2 ? s - L : s);
   T.wrapS = s => ((s % L) + L) % L;
@@ -118,6 +126,11 @@ const T = {};
     return out;
   };
   T.pt = (i, d) => [X[i] + NX[i] * d, Y[i] + NY[i] * d];
+  // height of the road s metres along the lap (GDD 12a): the same across the track, camber left out
+  T.zAt = function (s) {
+    const f = T.wrapS(s) / DS, i = Math.floor(f) % N;
+    return lerp(Z[i], Z[(i + 1) % N], f - Math.floor(f));
+  };
 
   // corners (by index in the source data)
   const CORN = [['Abbey', 75], ['Farm', 118], ['Village', 176], ['The Loop', 200], ['Aintree', 236], ['Wellington Straight', 310], ['Brooklands', 404], ['Luffield', 448], ['Woodcote', 498], ['National Straight', 560], ['Copse', 612], ['Maggotts', 726], ['Becketts', 762], ['Chapel', 805], ['Hangar Straight', 900], ['Stowe', 1004], ['Vale', 1098], ['Club', 1145], ['Hamilton Straight', 1172]];
@@ -168,10 +181,21 @@ const T = {};
     const g = gD[s][i], t = tD[s][i];
     if (g > 4 && g >= t * 0.75) { RUN[s][i] = g; RT[s][i] = SURF.GRAVEL; } else if (t > 2) { RUN[s][i] = t; RT[s][i] = SURF.RUN; } else { RUN[s][i] = 0; RT[s][i] = SURF.GRASS; }
   }
-  // kerbs on both sides of corners
-  const kerbRaw = new Uint8Array(N);
-  for (let i = 0; i < N; i++) if (Math.abs(KS[i]) > 0.0052) kerbRaw[i] = 1;
-  for (let i = 0; i < N; i++) { let on = 0; for (let o = -6; o <= 6; o++) { if (kerbRaw[(i + o + N) % N]) on = 1; } if (on) { const ins = KS[i] > 0 ? 0 : 1; KERB[ins][i] = 1.6; KERB[1 - ins][i] = 1.25; } }
+  // --- racing line (curvature-minimising lateral offset) + speed profile
+  const lat = new Float64Array(N);
+  const relax = (k, it) => {
+    for (let r = 0; r < it; r++) for (let i = 0; i < N; i++) {
+      const a2 = (i - k + N) % N, b2 = (i + k) % N;
+      const ax = X[a2] + NX[a2] * lat[a2], ay = Y[a2] + NY[a2] * lat[a2], bx = X[b2] + NX[b2] * lat[b2], by = Y[b2] + NY[b2] * lat[b2];
+      const tgt = ((ax + bx) / 2 - X[i]) * NX[i] + ((ay + by) / 2 - Y[i]) * NY[i];
+      lat[i] = clamp(lerp(lat[i], tgt, 0.6), -(WL[i] - 1.4), WR[i] - 1.4);
+    }
+  };
+  relax(14, 90); relax(7, 140); relax(3, 120);
+  for (let p = 0; p < 3; p++) { const B = Float64Array.from(lat); for (let i = 0; i < N; i++) { let a = 0; for (let o = -5; o <= 5; o++) { a += B[(i + o + N) % N]; } lat[i] = clamp(a / 11, -(WL[i] - 1.2), WR[i] - 1.2); } }
+  // kerbs: placed to show the line through each corner (GDD 11z; both sides along every bend before)
+  kerbLay(KERB, KS, DS, lat, EDGE); // inside where the racing line meets the inside edge, outside where it runs out (GDD 11z)
+  for (let i = 0; i < N; i++) if (PIT.inZone(T.rel(i * DS))) { KERB[0][i] = 0; KERB[1][i] = 0; } // none in the pit zone, cleared before the ends narrow (no square end where a kerb runs into it)
   // kerb ends narrow to nothing over 8 m instead of ending square (GDD 1.11.3)
   for (let s = 0; s < 2; s++) {
     const K = KERB[s], B = Float32Array.from(K);
@@ -224,6 +248,45 @@ const T = {};
     }
   }
   Object.assign(T, { KERB, RUN, RT, WALL, EDGE });
+  // --- heights off the track (GDD 12a): the real ground of the estate (LAND_RAW), the track's height near the track
+  const [lh, lb] = LAND_RAW.split(';'), [lx0, ly0, lc, lw, lhh] = lh.split(',').map(Number);
+  const lbin = atob(lb || ''), LAND = { x0: lx0, y0: ly0, c: lc || 8, w: lw | 0, h: lhh | 0, H: new Float32Array((lw | 0) * (lhh | 0)) };
+  for (let k = 0; k < LAND.H.length; k++) { const v = lbin.charCodeAt(2 * k) | (lbin.charCodeAt(2 * k + 1) << 8); LAND.H[k] = (v > 32767 ? v - 65536 : v) / 100; }
+  const HFLAT = 40, HWALL = 10, HBLEND = 60; // flat out to 40 m past the edge or 10 m past the wall, then 60 m into the real ground
+  T.LAND = LAND;
+  T.landAt = function (x, y) { // the real ground, bilinear between cell centres, the edge cells beyond the grid; 0 without a grid
+    if (!LAND.w || !LAND.h) return 0;
+    const fx = clamp((x - LAND.x0) / LAND.c, 0, LAND.w - 1), fy = clamp((y - LAND.y0) / LAND.c, 0, LAND.h - 1);
+    const c0 = Math.min(Math.floor(fx), LAND.w - 2), r0 = Math.min(Math.floor(fy), LAND.h - 2), u = fx - c0, v = fy - r0, H = LAND.H, w = LAND.w;
+    return lerp(lerp(H[r0 * w + c0], H[r0 * w + c0 + 1], u), lerp(H[(r0 + 1) * w + c0], H[(r0 + 1) * w + c0 + 1], u), v);
+  };
+  const hFlat = (i, sd) => Math.max((sd === 0 ? WR : WL)[i] + HFLAT, WALL[sd][i] + HWALL);
+  let hFar = 0; for (let i = 0; i < N; i++) hFar = Math.max(hFar, hFlat(i, 0), hFlat(i, 1));
+  hFar += HBLEND;
+  // height of any point (GDD 12a): on the road the road's height; off it a weighted mean of the road heights of every
+  // track point in reach, weight (1 - f) / gap^2 (gap = distance beyond that point's road edge), so each road keeps its
+  // own height and the ground slopes evenly between two roads; f, the share of the real ground, is 0 out to 40 m past
+  // the edge or 10 m past the wall and rises to 1 over the next 60 m, the least f of all points counts. Every term
+  // fades out smoothly, so the height has no steps where the nearest track point changes.
+  T.hAt = function (x, y) {
+    let sw = 0, swz = 0, f = 1, bi = -1, bd = 1e18;
+    T.near(x, y, hFar, k => {
+      const ex = x - X[k], ey = y - Y[k], dd = Math.hypot(ex, ey);
+      if (dd < bd) { bd = dd; bi = k; }
+      const r = sstep(((ex * NX[k] + ey * NY[k]) / (dd || 1) + 0.2) / 0.4);
+      const fk = sstep((dd - lerp(hFlat(k, 1), hFlat(k, 0), r)) / HBLEND);
+      if (fk >= 1) return;
+      const g = Math.max(0.5, dd - lerp(WL[k], WR[k], r)), w = (1 - fk) / (g * g);
+      if (fk < f) f = fk;
+      sw += w; swz += w * Z[k];
+    });
+    if (bi >= 0) { // on the road: the road's height (the nearest track point, as T.project finds it)
+      const ex = x - X[bi], ey = y - Y[bi], d = ex * NX[bi] + ey * NY[bi];
+      if (Math.abs(d) <= (d >= 0 ? WR : WL)[bi]) return T.zAt(bi * DS + ex * TX[bi] + ey * TY[bi]);
+    }
+    if (sw === 0) return T.landAt(x, y);
+    return lerp(swz / sw, T.landAt(x, y), f);
+  };
   // pit lane outline as drawn: the lane ends merge into the track edge over 20 m instead of ending square (GDD 1.11.4)
   PIT.PX = 20;
   PIT.edge = function (k, sgn, inset) { // offset of a pit lane edge at point k (sgn -1 inner, +1 outer)
@@ -254,18 +317,7 @@ const T = {};
     return SURF.WALL;
   };
 
-  // --- racing line (curvature-minimising lateral offset) + speed profile
-  const lat = new Float64Array(N);
-  const relax = (k, it) => {
-    for (let r = 0; r < it; r++) for (let i = 0; i < N; i++) {
-      const a2 = (i - k + N) % N, b2 = (i + k) % N;
-      const ax = X[a2] + NX[a2] * lat[a2], ay = Y[a2] + NY[a2] * lat[a2], bx = X[b2] + NX[b2] * lat[b2], by = Y[b2] + NY[b2] * lat[b2];
-      const tgt = ((ax + bx) / 2 - X[i]) * NX[i] + ((ay + by) / 2 - Y[i]) * NY[i];
-      lat[i] = clamp(lerp(lat[i], tgt, 0.6), -(WL[i] - 1.4), WR[i] - 1.4);
-    }
-  };
-  relax(14, 90); relax(7, 140); relax(3, 120);
-  for (let p = 0; p < 3; p++) { const B = Float64Array.from(lat); for (let i = 0; i < N; i++) { let a = 0; for (let o = -5; o <= 5; o++) { a += B[(i + o + N) % N]; } lat[i] = clamp(a / 11, -(WL[i] - 1.2), WR[i] - 1.2); } }
+  // --- racing line: the lateral offset lat is solved before the kerbs (they follow it, GDD 11z); points and speeds here
   const RX = new Float64Array(N), RY = new Float64Array(N), RK = new Float32Array(N), RDS = new Float32Array(N);
   for (let i = 0; i < N; i++) { RX[i] = X[i] + NX[i] * lat[i]; RY[i] = Y[i] + NY[i] * lat[i]; }
   for (let i = 0; i < N; i++) {
@@ -284,13 +336,13 @@ const T = {};
     const drag = v => 0.5 * PHYS.rho * PHYS.CdA * v * v / m + PHYS.roll * G;
     for (let rep = 0; rep < 2; rep++) for (let k = 2 * N - 1; k >= 0; k--) { // braking (backward)
       const i = k % N, nx = (i + 1) % N, v = V[nx]; const alat = v * v * Math.abs(RK[i]);
-      const ab = Math.min(PHYS.brakeMax * 0.94, Math.sqrt(Math.max(0, gmax * gmax - alat * alat))) + drag(v);
-      V[i] = Math.min(V[i], Math.sqrt(v * v + 2 * ab * RDS[i]));
+      const ab = Math.min(PHYS.brakeMax * 0.94, Math.sqrt(Math.max(0, gmax * gmax - alat * alat))) + drag(v) + G * T.GR[i]; // uphill helps braking (GDD 12a)
+      V[i] = Math.min(V[i], Math.sqrt(Math.max(0, v * v + 2 * ab * RDS[i])));
     }
     for (let rep = 0; rep < 2; rep++) for (let k = 0; k < 2 * N; k++) { // traction (forward)
       const i = k % N, nx = (i + 1) % N, v = Math.max(V[i], 3); const alat = v * v * Math.abs(RK[i]);
       const aEng = Math.min(PHYS.wheelie, PHYS.pMax * 0.97 / (m * v), driveCapAt(Math.atan(alat / G), gmax)), aGrip = Math.sqrt(Math.max(0, gmax * gmax - alat * alat));
-      const aa = Math.max(0, Math.min(aEng, aGrip) - drag(v));
+      const aa = Math.max(0, Math.min(aEng, aGrip) - drag(v) - G * T.GR[i]); // gravity along the slope (GDD 12a)
       V[nx] = Math.min(V[nx], Math.sqrt(v * v + 2 * aa * RDS[i]));
     }
     let tt = 0; for (let i = 0; i < N; i++) tt += RDS[i] / ((V[i] + V[(i + 1) % N]) / 2);
@@ -327,6 +379,62 @@ const T = {};
 // ---------------------------------------------------------------------------
 // Riders, teams
 // ---------------------------------------------------------------------------
+// the corners for the kerbs (GDD 11z): runs of the smoothed curvature KS beyond thr (radius under about 190 m), split
+// where its sign changes (each part of an S), each with its apex p (the tightest point), its turn-in t (back from the
+// apex to where the curvature falls under half its peak) and its exit e (on to where it falls under a quarter), as
+// track point indices that may run past the end of the lap (taken modulo N), and its inside (0 right, 1 left)
+function kerbParts(KS, thr = 0.0052) { return kerbRuns(KS, thr).map(([a, b]) => kerbPart(KS, a, b)); }
+// the runs [a, b] of KS beyond thr with one sign, as track point indices from a point outside any corner (b may pass N)
+function kerbRuns(KS, thr) {
+  const N = KS.length, M = q => ((q % N) + N) % N, beyond = q => Math.abs(KS[M(q)]) > thr, runs = [];
+  let start = 0; while (start < N && beyond(start)) start++;
+  let a = start;
+  while (a < start + N) {
+    if (!beyond(a)) { a++; continue; }
+    let b = a; while (b + 1 < start + N && beyond(b + 1) && Math.sign(KS[M(b + 1)]) === Math.sign(KS[M(a)])) b++;
+    runs.push([a, b]); a = b + 1;
+  }
+  return runs;
+}
+// one corner part from the run a..b: apex p (the tightest point), turn-in t (back to half the peak), exit e (on to a
+// quarter), each at most 150 points from the apex and with the apex's sign; ins: its inside (0 right, 1 left)
+function kerbPart(KS, a, b) {
+  const N = KS.length, M = q => ((q % N) + N) % N, ak = q => Math.abs(KS[M(q)]), sg = q => Math.sign(KS[M(q)]);
+  let p = a; for (let q = a; q <= b; q++) if (ak(q) > ak(p)) p = q;
+  const k = ak(p), s = sg(p); let t = p, e = p;
+  while (p - t < 150 && ak(t - 1) >= k / 2 && sg(t - 1) === s) t--;
+  while (e - p < 150 && ak(e + 1) >= k / 4 && sg(e + 1) === s) e++;
+  return { t, p, e, ins: KS[M(p)] > 0 ? 0 : 1 };
+}
+// lays the kerbs into KERB[side] (widths in metres per track point) where they guide the racing line (lat: its offset
+// from the centre line, + to the right; EDGE: the track edges) through each corner part of kerbParts (GDD 11z):
+// - inside, 1.6 m: around the line's apex (where it comes nearest the inside edge), from the turn-in to a third of the
+//   turn-in distance past it, 10 m either side at least;
+// - outside, 1.25 m: where the line runs out to the outside edge after the apex (nearest it before the next corner's
+//   turn-in), from 30 m before to 20 m after; where it never comes within near, from the exit to 20 m past it.
+// the turn-in of the corner part after part n, as an index after part n's apex (the next lap's first part after the last)
+function kerbNextTurnIn(parts, n, N) {
+  const p = parts[n].p;
+  if (n + 1 >= parts.length) { return parts.length ? parts[0].t + N : p + N; }
+  const t = parts[n + 1].t;
+  return t < p ? t + N : t;
+}
+// near: metres between the racing line and an edge that count as "at the edge" (the line keeps 1.4 m)
+function kerbLay(KERB, KS, DS, lat, EDGE, near = 2.5) {
+  const N = KS.length, parts = kerbParts(KS), M = q => ((q % N) + N) % N, R = m => Math.round(m / DS);
+  const put = (s, a, b, w) => { for (let q = a; q <= b; q++) { const i = M(q); KERB[s][i] = Math.max(KERB[s][i], w); } };
+  parts.forEach((pt, n) => {
+    const { t, p, e, ins } = pt, next = kerbNextTurnIn(parts, n, N);
+    const gap = (side, q) => EDGE[side][M(q)] - (side === 0 ? 1 : -1) * lat[M(q)];
+    let a = p; for (let q = t - R(20); q <= e + R(20); q++) if (gap(ins, q) < gap(ins, a)) a = q;
+    pt.apex = a;
+    put(ins, Math.min(t, a - R(10)), a + Math.max(R(10), Math.round((a - t) / 3)), 1.6);
+    let x = null; for (let q = a; q < Math.min(next, e + R(250)); q++) if (gap(1 - ins, q) < near && (x === null || gap(1 - ins, q) < gap(1 - ins, x))) x = q;
+    pt.out = x;
+    if (x === null) { put(1 - ins, e, e + R(20), 1.25); } else { put(1 - ins, Math.max(a, x - R(30)), x + R(20), 1.25); }
+  });
+  return parts;
+}
 const TEAMS = [
   { name: 'Rosso Veloce Factory', c1: '#c8102e', c2: '#f4f4f4', c3: '#1b1b1b' , suit: '#f4f4f4', accent: '#c8102e', helmet: '#c8102e'},
   { name: 'Blu Tridente Racing', c1: '#1f4fd1', c2: '#0b1530', c3: '#e8e8e8' , suit: '#c0c8d0', accent: '#1f4fd1', helmet: '#0b1530'},
@@ -493,7 +601,7 @@ function stepBike(b, dt, W) {
   let kapEff = 0;
   if (v > 0.5) kapEff = v < 7 ? kap : aLat / (v * v);
   b.h = angWrap(b.h + v * kapEff * dt);
-  let acc = aDrive - aBrake - aDrag - aEB;
+  let acc = aDrive - aBrake - aDrag - aEB - G * gradeAt(b); // gravity along the slope (GDD 12a)
   b.v = Math.max(0, v + acc * dt);
   b.vs *= Math.exp(-dt * (3 + 6 * SF.mu));
   const ch = Math.cos(b.h), sh = Math.sin(b.h);
@@ -505,6 +613,16 @@ function stepBike(b, dt, W) {
   if (b.fuel > 0 && !W.infiniteFuel) b.fuel = Math.max(0, b.fuel - PHYS.fuelK * (0.1 + c.thr * Math.min(1, rpmE / PHYS.redline)) * dt);
   b.dist += b.v * dt;
   if (b.overrev > 0) { b.overrev -= dt; } if (b.shiftFlash > 0) b.shiftFlash -= dt;
+}
+
+// the slope of the ground along the bike's heading (rise per metre, GDD 12a): on the road the track's grade turned by the
+// angle between the bike and the track, off it the slope of T.hAt over 1 m either side
+function gradeAt(b) {
+  const i = b.i;
+  if (!Number.isInteger(i) || i < 0) return 0;
+  const ch = Math.cos(b.h), sh = Math.sin(b.h);
+  if (Math.abs(b.d) <= (b.d >= 0 ? T.WR : T.WL)[i]) return T.GR[i] * (ch * T.TX[i] + sh * T.TY[i]);
+  return (T.hAt(b.x + ch, b.y + sh) - T.hAt(b.x - ch, b.y - sh)) / 2;
 }
 
 function crashBike(b, W, why) {

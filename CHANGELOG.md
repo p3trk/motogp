@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.32.0 (2026-12-03)
+- Nose cam (GDD 11x): a new TV onboard camera on the bike's nose, after Rider in the C order. The picture tilts with the lean and a round gauge shows speed (km/h and mph), lean (it takes over the big number past 50°), a lean arc, rpm, throttle and gear. About 17 % cheaper per frame than the old Chase camera.
+- Track heights (GDD 12a): Silverstone's real rise and fall (11.3 m), measured from Environment Agency 1 m LIDAR. Gravity acts along the slope, so the speed guide, braking advice and AI follow the hills (downhill into Stowe and Vale is a little faster). In Rider and Nose cam the ground, walls, bikes and camera follow the hills; Behind and CLOSE stay flat.
+- Kerbs (GDD 11z): raised 5 cm 3D kerbs with a rounded top and 1 m red and white blocks, placed like real kerbs: on the inside at the apex and on the outside where the racing line runs out. Rider and Nose cam feel a small jolt over each block.
+- Go to track at the top of the menu (GDD 11): a second start button at the right end of the facts row, so a race starts without scrolling; smaller on phones so it stays on that line.
+- Cameras removed (GDD 11w, 11y): Chase and Top-down are no longer offered. C now goes Behind, CLOSE, Rider, Nose cam, then added and own cameras. A saved Chase choice moves to Rider and a saved Top-down choice to Behind.
+- Fix: speed vision (GDD 11s) fades the edges towards each part's own grey instead of one fixed grey, so dark edges (such as the kerbs) get darker, not lighter.
+- Tests: new browser tests nose_camera and hills; unit tests for every new function. menu_version checks the oldest of the 10 releases shown; the Chase frame cost limit is 1.7 times CLOSE.
+
 ## v1.31.0 (2026-12-02)
 - Rider camera (GDD 11u): the rider's own view over the cockpit (top yoke, fork caps, bars, switches, a working dash with gear, speed and rpm lights, clear screen), from a cockpit view set up in Blender; the tank in the team's colours. After Chase in the C order; its own tuning panel and Camera edit keys. The page grows to about 5.6 MB.
 - Rider camera motion (GDD 11u-b), measured from a real onboard video: the eye moves into corners and nearer the dash, tucks behind the screen on full-throttle straights above 200 km/h, sways and vibrates with speed; the horizon tilts a little (15 %). Sliders Body motion and Tuck.

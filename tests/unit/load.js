@@ -10,7 +10,7 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
 const SRC = path.join(ROOT, 'src');
 const read = n => fs.readFileSync(path.join(SRC, n), 'utf-8');
-const ORDER = ['core.js', 'world.js', 'replay.js', 'bike_art.js', 'rig_art.js', 'vendor/three.min.js', 'bike3dmodel.js', 'render.js', 'bike3dgl.js', 'track3d.js', 'scenery3d.js', 'trackside3d.js', 'estate3d.js', 'sky3d.js', 'chase3d.js', 'cockpit3d.js', 'rider3d.js', 'camown.js', 'ui.js'];
+const ORDER = ['core.js', 'world.js', 'replay.js', 'bike_art.js', 'rig_art.js', 'vendor/three.min.js', 'bike3dmodel.js', 'render.js', 'bike3dgl.js', 'track3d.js', 'scenery3d.js', 'trackside3d.js', 'estate3d.js', 'sky3d.js', 'chase3d.js', 'cockpit3d.js', 'rider3d.js', 'nose3d.js', 'camown.js', 'ui.js'];
 
 // ---------------------------------------------------------------------------
 // recording 2D context: known properties are plain, every other name is a method that logs [name, ...args]
@@ -211,14 +211,16 @@ const GLOBALS = ['window', 'document', 'localStorage', 'matchMedia', 'addEventLi
   'location', 'setTimeout', 'setInterval', 'clearTimeout', 'requestAnimationFrame', 'performance', 'URL', 'Blob', 'Path2D', 'DOMMatrix',
   'DeviceMotionEvent', 'fetch', 'indexedDB', 'btoa', 'atob', 'Math'];
 let SOURCE = null;
-function source() {
-  if (SOURCE) return SOURCE;
-  const parts = ORDER.map(read); parts[0] = parts[0].replace('__TRACK__', read('track.txt')).replace('__CHANGELOG__', JSON.stringify(fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf-8')));
+// track, land: the text of src/track.txt and src/land.txt to use instead of the files (GDD 12a tests)
+function source(track, land) {
+  if (SOURCE && track === undefined && land === undefined) return SOURCE;
+  const parts = ORDER.map(read); parts[0] = parts[0].replace('__TRACK__', () => track ?? read('track.txt')).replace('__LAND__', () => land ?? read('land.txt')).replace('__CHANGELOG__', () => JSON.stringify(fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf-8')));
+  if (track !== undefined || land !== undefined) return parts.join('');
   SOURCE = parts.join('');
   return SOURCE;
 }
 
-// opts: storage {key: value}, width, height, dpr, coarse (phone pointer), portrait, seed, boot (default true)
+// opts: storage {key: value}, width, height, dpr, coarse (phone pointer), portrait, seed, boot (default true), track and land (source texts)
 function load(opts = {}) {
   const o = Object.assign({ width: 1280, height: 800, dpr: 1, coarse: false, portrait: false, seed: 1, storage: {} }, opts);
   const doc = makeDocument();
@@ -282,7 +284,7 @@ function load(opts = {}) {
   let api = null;
   const names = inventoryNames();
   // the page globals the game uses are passed in as parameters (a with-scope made every lookup 3x slower)
-  const code = '(()=>{\n' + source() + '\n;__expose(n => eval(n), (__n, __v) => eval(__n + " = __v"));\n})();';
+  const code = '(()=>{\n' + source(o.track, o.land) + '\n;__expose(n => eval(n), (__n, __v) => eval(__n + " = __v"));\n})();';
   // the code run here is the game's own src/, joined like tools/build.py does; eval gives the tests its top-level names
   // eslint-disable-next-line sonarjs/code-eval
   const run = new Function(...GLOBALS, '__expose', code);

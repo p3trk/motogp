@@ -235,7 +235,7 @@ function buildGeometry() {
     GEO.runoff.push(strip(s, k => T.RT[s][k] === SURF.GRAVEL && T.RUN[s][k] > 1, k => E[k] - 0.2, (k) => E[k] + T.KERB[s][k] + 2.5));
   }
   // kerbs (alternating 2 m blocks)
-  GEO.kerbR = new Path2D(); GEO.kerbW = new Path2D();
+  GEO.kerbR = new Path2D(); GEO.kerbW = new Path2D(); GEO.kerbTop = new Path2D(); GEO.kerbEdge = new Path2D(); // top and outer drop of the raised kerb, drawn as lines (GDD 11z)
   for (let s = 0; s < 2; s++) {
     const sg = s ? -1 : 1, E = T.EDGE[s], K = T.KERB[s];
     for (let i = 0; i < N; i++) {
@@ -243,6 +243,8 @@ function buildGeometry() {
       const pth = (i % 2) ? GEO.kerbR : GEO.kerbW;
       const a = P(i, sg * (E[i] - 0.05)), b = P(j, sg * (E[j] - 0.05)), c = P(j, sg * (E[j] + K[j])), d = P(i, sg * (E[i] + K[i]));
       pth.moveTo(a[0], a[1]); pth.lineTo(b[0], b[1]); pth.lineTo(c[0], c[1]); pth.lineTo(d[0], d[1]); pth.closePath();
+      const t0 = P(i, sg * (E[i] + 0.7 * K[i])), t1 = P(j, sg * (E[j] + 0.7 * K[j])); GEO.kerbTop.moveTo(t0[0], t0[1]); GEO.kerbTop.lineTo(t1[0], t1[1]);
+      GEO.kerbEdge.moveTo(d[0], d[1]); GEO.kerbEdge.lineTo(c[0], c[1]);
     }
   }
   // white edge lines + racing line rubber
@@ -827,41 +829,27 @@ function stretchAt(x, y) {
   ctx.translate(x, y); ctx.rotate(-CAM.rot); ctx.scale(1, s); ctx.rotate(CAM.rot); ctx.translate(-x, -y);
 }
 
-// --- camera: 'behind' and 'close' = tilted chase views with their own values, 'low' = the Chase camera, a low 3D follow
-// shot (GDD 11o phase 6, chase3d.js), 'chase' = top-down rotating (GDD 11a)
+// --- camera: 'behind' and 'close' = tilted chase views with their own values, 'rider' = the Rider camera (GDD 11u),
+// 'low' = the Chase camera's 3D world that draws Rider (GDD 11o phase 6, chase3d.js; no longer offered, GDD 11w). The
+// Top-down camera ('chase') was removed (GDD 11y)
 const CAM = { x: 0, y: 0, rot: 0, v: 0, ppm: 10, mode: 'behind', id: 'behind', init: false, ax: 0.5, ay: 0.6, boost: 1, w: 0, dec: 0 }; // w: wider view at speed, dec: deceleration in m/s2 (GDD 11h)
-const CAM_ORDER = ['behind', 'close', 'low', 'rider', 'chase'], CAM_NAME = { behind: 'Behind', close: 'CLOSE', low: 'Chase', rider: 'Rider', chase: 'Top-down' }; // Rider: GDD 11u // C goes through them in this order
+const CAM_ORDER = ['behind', 'close', 'rider', 'nose'], // then the added and own cameras. Chase ('low') no longer offered (GDD 11w), its 3D world draws Rider and Nose cam (11x); Top-down removed (11y)
+   CAM_NAME = { behind: 'Behind', close: 'CLOSE', low: 'Chase', rider: 'Rider', nose: 'Nose cam' }; // Rider: GDD 11u; Nose cam: 11x // C goes through them in this order
 const camTilted = () => CAM.mode === 'behind' || CAM.mode === 'close';
-const camTuned = () => camTilted() || CAM.mode === 'low' || CAM.mode === 'rider' || CAM.mode === 'chase'; // the cameras with a tuning panel in the pause menu (GDD 11a; Top-down since 11q-f)
-const camMoves = () => camTilted() || CAM.mode === 'low' || CAM.mode === 'rider'; // the cameras Camera edit can move (GDD 11q)
-// Top-down's tuning (GDD 11q-f): zoom out at speed, from which speed, and Zoom; saved in localStorage 'sgp_cam_top'
-const TOP_SET = [CAM_SET.find(d => d.k === 'zs'), CAM_SET.find(d => d.k === 'zFrom'), CAM_SET.find(d => d.k === 'zoom')];
-const TOP_DEF = Object.freeze({ zs: 2.6, zFrom: 35, zoom: 1 }), TOP_KEY = 'sgp_cam_top';
-const TOP_VAL = Object.assign({}, TOP_DEF);
-try {
-  const s = JSON.parse(localStorage.getItem(TOP_KEY) || 'null');
-  if (s && typeof s === 'object') for (const d of TOP_SET) { const v = +s[d.k]; if (d.k in s && isFinite(v)) TOP_VAL[d.k] = clamp(v, d.min, d.max); }
-} catch { /* saved values unreadable or storage blocked: the defaults stay */ }
-// sets one Top-down value (display units), clamped, saved when asked; returns the value kept
-function topSet(d, v, save) {
-  v = +v; if (!isFinite(v)) { v = TOP_DEF[d.k]; }
-  TOP_VAL[d.k] = v = clamp(v, d.min, d.max);
-  if (save) { try { localStorage.setItem(TOP_KEY, JSON.stringify(TOP_VAL)); } catch { /* storage blocked: not saved */ } }
-  return v;
-}
-// Top-down back to its defaults, saved
-function topReset() { for (const d of TOP_SET) { topSet(d, TOP_DEF[d.k], true); } }
+const camTuned = () => camTilted() || cam3D(CAM.mode); // the cameras with a tuning panel in the pause menu (GDD 11a): all
+const camMoves = () => camTilted() || cam3D(CAM.mode); // the cameras Camera edit can move (GDD 11q)
 // Chase needs 3D graphics, WebGL and not a phone; where it cannot be used, Behind is chosen instead (GDD 11o phase 6)
 // CAM.id: the camera picked (built-in or own, GDD 11q); CAM.mode: how it is drawn (an own camera's base). force: load
 // the values again, also for the camera in use (after an own camera was replaced)
 function setCamMode(m, force) {
   const o = camEntry(m); let base = o ? o.base : m;
-  if ((base === 'low' || base === 'rider') && !lowAvail()) { m = base = 'behind'; }
+  if (cam3D(base) && !lowAvail()) { m = base = 'behind'; }
   if (!CAM_NAME[base] || (!force && CAM.id === m && CAM.mode === base)) { return; }
   CAM.id = m; CAM.mode = base;
   if (o && base in CAM_KEY) { CAM_VAL[m] = o.values; CAM_DEF[m] = o.saved; camLoad(m); } else if (base in CAM_KEY) { camLoad(base); }
   if (base === 'low') { lowLoad(o ? m : null); }
   if (base === 'rider') { riderLoad(o ? m : null); }
+  if (base === 'nose') { noseLoad(o ? m : null); }
   CAM.init = false; resize();
 }
 function updateCamera(dt) {
@@ -877,11 +865,8 @@ function updateCamera(dt) {
     CAM.ay = 1 - tiltBikeH() / RH;
     targetPpm = TILT.zoom * Math.min(TILT.zMax, Math.min(VW, VH * 1.25) / TILT_FIT[camBase(TILT_CAM)]) / speedZoom(camZoomV(v), TILT.zs, TILT.zFrom); // Zoom (GDD 11q-d), zoom out at speed (11q-f)
     tx = px; ty = py;
-  } else {
-    CAM.ay = 0.6;
-    targetPpm = TOP_VAL.zoom * Math.min(24, Math.min(VW, VH * 1.25) / 34) / speedZoom(v, TOP_VAL.zs, TOP_VAL.zFrom); // Top-down's tuning (GDD 11q-f)
-    const look = Math.min(55, v * 0.62, VH * 0.24 / targetPpm); // keeps the bike on screen at top speed
-    tx = px + Math.cos(h) * look; ty = py + Math.sin(h) * look;
+  } else { // the 3D cameras (Rider) place their own camera from the bike (lowEye, riderEye); the 2D camera just follows it
+    CAM.ay = 0.6; targetPpm = 20; tx = px; ty = py;
   }
   const tr = -h - Math.PI / 2;
   if (!CAM.init) { CAM.x = tx; CAM.y = ty; CAM.rot = tr; CAM.ppm = targetPpm; CAM.init = true; }
@@ -892,6 +877,7 @@ function updateCamera(dt) {
   CAM.boost = camTilted() ? Math.max(1, TILT.minLen / (2.5 * PHYS.VS * CAM.ppm)) : 1; // keep bikes readable when zoomed out
   if (CAM.mode === 'low') lowFollow(b, dt); // the Chase camera's lagged heading (GDD 11o phase 6)
   if (CAM.mode === 'rider') riderBody(b, dt); // the rider's body under the Rider camera (GDD 11u-b)
+  if (CAM.mode === 'nose') noseTick(dt); // the Nose cam's vibration clock (GDD 11x)
 }
 function worldToCanvas(x, y) {
   const dx = x - CAM.x, dy = y - CAM.y, c = Math.cos(CAM.rot), s = Math.sin(CAM.rot);
@@ -940,6 +926,7 @@ function drawStatic(vis, x0, y0, w, h) {
   ctx.strokeStyle = 'rgba(12,12,14,.16)'; ctx.lineWidth = 2.2; ctx.stroke(GEO.rubber);
   ctx.strokeStyle = 'rgba(12,12,14,.10)'; ctx.lineWidth = 4.5; ctx.stroke(GEO.rubber);
   ctx.fillStyle = '#d42a24'; ctx.fill(GEO.kerbR); ctx.fillStyle = '#f2f0ec'; ctx.fill(GEO.kerbW);
+  ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 0.18; ctx.stroke(GEO.kerbTop); ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.lineWidth = 0.14; ctx.stroke(GEO.kerbEdge); // lit top, dark drop: reads as raised (GDD 11z)
   ctx.strokeStyle = 'rgba(245,245,245,.92)'; ctx.lineWidth = 0.28; ctx.stroke(GEO.lines);
   ctx.strokeStyle = 'rgba(245,245,245,.85)'; ctx.lineWidth = 0.2; ctx.stroke(GEO.grid);
   drawTrackPaint(vis);
@@ -956,7 +943,7 @@ function drawStatic(vis, x0, y0, w, h) {
   drawBuildings(vis, true);
   drawTrees(vis);
 }
-// the walls, fences and pit wall as flat paint on the ground (Classic, Top-down, no WebGL)
+// the walls, fences and pit wall as flat paint on the ground (Classic graphics, no WebGL)
 function drawFlatWalls() {
   ctx.strokeStyle = '#222'; ctx.lineWidth = 1.4; ctx.stroke(GEO.walls);
   ctx.strokeStyle = '#0c0c0c'; ctx.lineWidth = 1.0; ctx.setLineDash([0.75, 0.12]); ctx.stroke(GEO.walls);
@@ -1051,12 +1038,12 @@ function drawWorld() {
 // --- speed vision (GDD 11s): at speed the rider's eyes lock onto a point far ahead on the track; the view narrows to
 // an oval around it and outside the picture goes soft, greyer and darker, with short streaks at the edges. Drawn on the
 // HUD canvas under the HUD, from a 1/4 copy of the finished frame (2D canvas and 3D canvas), so it covers every camera
-// but Top-down. The bikes stay sharp.
-const VIS_FIX = { look: 2.5, min: 40, ease: 0.3, w: 0.25, ry: 0.6, edge: 0.5, sat: 0.35, con: 0.15, dark: 0.2, streak: 12, apex: 10, grey: '#5a5a5a' };
-const VIS = { a: mkCanvas(1, 1), b: mkCanvas(1, 1), c: mkCanvas(1, 1), s: 0, at: null, scr: null };
-VIS.ga = VIS.a.getContext('2d', { alpha: false }); VIS.gb = VIS.b.getContext('2d'); VIS.gc = VIS.c.getContext('2d', { alpha: false });
+// (Behind, CLOSE, Rider). The bikes stay sharp.
+const VIS_FIX = { look: 2.5, min: 40, ease: 0.3, w: 0.25, ry: 0.6, edge: 0.5, sat: 0.35, con: 0.15, dark: 0.2, streak: 12, apex: 10, mean: [8, 5] };
+const VIS = { a: mkCanvas(1, 1), b: mkCanvas(1, 1), c: mkCanvas(1, 1), d: mkCanvas(...VIS_FIX.mean), s: 0, at: null, scr: null };
+VIS.ga = VIS.a.getContext('2d', { alpha: false }); VIS.gb = VIS.b.getContext('2d'); VIS.gc = VIS.c.getContext('2d', { alpha: false }); VIS.gd = VIS.d.getContext('2d', { alpha: false });
 // the strength 0..1: smoothstep from the camera's start to its full speed, times its Vision strength; 0 with the option
-// Off, on a slow machine (TILT.q below 1, for the session) and in Top-down
+// Off and on a slow machine (TILT.q below 1, for the session)
 function visionStrength() {
   if (UI.opts.blur === 'off' || TILT.q < 1) { return 0; }
   let V = null; if (camTilted()) { V = TILT; } else if (lowOn()) { V = lowV(); }
@@ -1104,6 +1091,16 @@ function visionSize(w, h) {
   VIS.a.width = VIS.b.width = w; VIS.a.height = VIS.b.height = h;
   VIS.c.width = Math.max(1, Math.ceil(w / 2)); VIS.c.height = Math.max(1, Math.ceil(h / 2));
 }
+// the scene's local brightness as grey: the soft copy shrunk to 8 x 5 and its colour taken out (luminosity kept). Drawn
+// over the soft picture it lowers contrast without lightening or darkening each part on average (a fixed grey lightened
+// dark edges, such as the kerbs on the right in Behind)
+function visionMean() {
+  const { gd, d } = VIS;
+  gd.setTransform(1, 0, 0, 1, 0, 0); gd.imageSmoothingEnabled = true; gd.globalAlpha = 1; gd.globalCompositeOperation = 'source-over';
+  gd.drawImage(VIS.c, 0, 0, d.width, d.height);
+  gd.globalCompositeOperation = 'saturation'; gd.fillStyle = '#808080'; gd.fillRect(0, 0, d.width, d.height); gd.globalCompositeOperation = 'source-over';
+  return d;
+}
 // draws speed vision on the HUD canvas g (under the HUD); dt eases the focus point. Returns the strength drawn, 0 for none
 function speedVision(g, dt) {
   const b = W.player; VIS.s = 0; if (!b) { return 0; }
@@ -1122,7 +1119,7 @@ function speedVision(g, dt) {
   }
   gb.setTransform(1, 0, 0, 1, 0, 0);
   gb.globalCompositeOperation = 'saturation'; gb.globalAlpha = VIS_FIX.sat * e; gb.fillStyle = '#808080'; gb.fillRect(0, 0, w, h); // less colour
-  gb.globalCompositeOperation = 'source-over'; gb.globalAlpha = VIS_FIX.con * e; gb.fillStyle = VIS_FIX.grey; gb.fillRect(0, 0, w, h); // less contrast: towards a grey about as bright as the scene, so it does not lighten it
+  gb.globalCompositeOperation = 'source-over'; gb.globalAlpha = VIS_FIX.con * e; gb.drawImage(visionMean(), 0, 0, w, h); // less contrast: towards each part's own grey, so it does not lighten dark parts
   gb.globalAlpha = 1;
   // the oval frame: x as is, y squeezed to 0.6 about the focus point, so circles there are the oval on screen
   const oval = () => gb.setTransform(Q, 0, 0, Q * VIS_FIX.ry, 0, fy * Q * (1 - VIS_FIX.ry)), big = [-2 * VW, -4 * VH, 5 * VW, 10 * VH];
@@ -1175,10 +1172,20 @@ function speedVib() { // amplitude in px: speed, kerbs above 50 km/h, braking ha
   const br = braking ? 0.5 : 0;
   return vib * Math.min(2, sstep((kmh - 180) / 165) + k + br);
 }
+// the bump of a kerb under the 3D cameras' eye (GDD 11z): metres up, a sawtooth rising over each 1 m block, up to 1 cm,
+// growing with speed from 50 km/h; 0 off the kerb, while the game is still or with Speed effects off
+const KERB_JOLT = { h: 0.01, block: 1, v0: 50, v1: 200 };
+function kerbJolt(b) {
+  if (!b || b.crashed || !fxLive()) { return 0; }
+  const kmh = b.v * 3.6; if (kmh <= KERB_JOLT.v0) { return 0; }
+  T.project(b.x, b.y, b.i ?? -1, VIBP);
+  if (T.surface(VIBP.i, VIBP.s, VIBP.d) !== SURF.KERB) { return 0; }
+  const f = (b.s / KERB_JOLT.block) % 1;
+  return KERB_JOLT.h * sstep((kmh - KERB_JOLT.v0) / (KERB_JOLT.v1 - KERB_JOLT.v0)) * f;
+}
 const SPL = { lines: [], acc: 0 };
-function speedOrigin() { // the point the lines streak out from: the horizon point straight ahead, or ahead of the bike in Top-down
+function speedOrigin() { // the point the lines streak out from: the horizon point straight ahead
   if (lowOn()) { return LOW.hz; }
-  if (!camTilted()) return [VW / 2, VH * 0.25];
   const P = tiltP(), uTop = RH * Math.cos(tiltA()) * P / (P + RH * Math.sin(tiltA())); return [VW / 2, Math.max(0, VH - uTop)];
 }
 function drawSpeedLines(dt) { // on the HUD layer, before the HUD

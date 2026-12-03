@@ -75,9 +75,8 @@ test('tiltBikeH: the bike row on the ground canvas, below the horizon', () => {
   assert.ok(h > G.TILT.bike * G.VH && h < G.RH);
   const P = G.tiltP(), a = G.tiltA(); near(h * Math.cos(a) * P / (P + h * Math.sin(a)), G.TILT.bike * G.VH, 1e-6, 'projects to the bike height');
 });
-test('resize: one layer top-down, near and far bands tilted', () => {
+test('resize: near and far bands in the tilted cameras', () => {
   const { G, env } = load({ width: 1000, height: 600, dpr: 2 });
-  G.setCamMode('chase'); assert.equal(G.LAYERS.length, 1); assert.equal(G.RW, 1000); assert.equal(G.cv.width, 1500, 'DPR capped at 1.5');
   G.setCamMode('behind'); assert.equal(G.LAYERS.length, 2); assert.equal(G.RW, Math.round(1000 * G.TILT.wk)); assert.equal(G.RH, Math.round(600 * G.TILT.hk));
   assert.equal(G.LAYERS[1].h, 600); assert.ok(G.LAYERS[0].hB > 0); assert.equal(G.hcv.width, 1500);
   env.win.innerWidth = 800; G.resize(); assert.equal(G.VW, 800);
@@ -337,8 +336,8 @@ test('drawRiderRear: boots on the pegs, back bent to the inside, helmet further 
 test('bikeView: the drawing for the camera in use', () => {
   const { G } = load(); for (const [m, v] of [['chase', 'top'], ['behind', 'behind'], ['close', 'close']]) { G.CAM.mode = m; assert.equal(G.bikeView(), v); }
 });
-test('bikeStretch: none in Top-down, 1 / (cos(tilt) x row scale) in Behind and CLOSE, more further up, at most 2.5', () => {
-  const { G, b } = riding(0, 'chase'); assert.equal(G.bikeStretch(b.x, b.y), 1);
+test('bikeStretch: 1 / (cos(tilt) x row scale) in Behind and CLOSE, more further up, at most 2.5', () => {
+  const { G, b } = riding(0);
   const row = (x, y) => { const P = G.tiltP(), yy = G.worldToCanvas(x, y)[1] - G.RH; return P / (P - yy * Math.sin(G.tiltA())); };
   for (const cam of ['behind', 'close']) {
     G.setCamMode(cam); G.CAM.w = 0; G.CAM.init = false; G.updateCamera(1 / 60);
@@ -348,21 +347,21 @@ test('bikeStretch: none in Top-down, 1 / (cos(tilt) x row scale) in Behind and C
   }
   G.setCamMode('close'); const s0 = G.bikeStretch(b.x, b.y); G.CAM.w = 1; assert.ok(G.bikeStretch(b.x, b.y) < s0, 'lower tilt at speed');
 });
-test('stretchAt: nothing in Top-down, a stretch along the camera direction around the point in the tilted cameras', () => {
-  const { G } = load(); G.setCamMode('chase'); let c = rec(G); G.stretchAt(5, 6); assert.equal(c.calls.length, 0);
+test('stretchAt: a stretch along the camera direction around the point in the tilted cameras', () => {
+  const { G } = load(); let c;
   G.setCamMode('close'); G.CAM.w = 0; G.CAM.rot = 0.4; G.CAM.x = 5; G.CAM.y = 6; c = rec(G); G.stretchAt(5, 6);
   assert.deepEqual(c.calls.map(o => o[0]), ['translate', 'rotate', 'scale', 'rotate', 'translate']);
   assert.deepEqual(ops(c, 'rotate').map(o => o[1]), [-0.4, 0.4]); near(ops(c, 'scale')[0][2], G.bikeStretch(5, 6), 1e-12); assert.ok(ops(c, 'scale')[0][2] > 1.7); assert.deepEqual(ops(c, 'translate')[1].slice(1), [-5, -6]);
 });
 
 // --- camera and projection --------------------------------------------------
-test('camTilted: every camera but Top-down', () => {
-  const { G } = load(); G.CAM.mode = 'close'; assert.equal(G.camTilted(), true); G.CAM.mode = 'chase'; assert.equal(G.camTilted(), false);
+test('camTilted: Behind and CLOSE', () => {
+  const { G } = load(); G.CAM.mode = 'close'; assert.equal(G.camTilted(), true); G.CAM.mode = 'rider'; assert.equal(G.camTilted(), false);
 });
 test('setCamMode: switches camera, its tuning and the layers', () => {
   const { G } = load(); G.setCamMode('close');
   assert.equal(G.CAM.mode, 'close'); assert.equal(G.TILT_CAM, 'close'); assert.equal(G.CAM.init, false); assert.equal(G.RH, Math.round(G.VH * 6));
-  G.setCamMode('chase'); assert.equal(G.TILT_CAM, 'close', 'Top-down keeps the last tilted values'); G.setCamMode('nonsense'); assert.equal(G.CAM.mode, 'chase');
+  G.setCamMode('nonsense'); assert.equal(G.CAM.mode, 'close', 'an unknown camera changes nothing'); G.setCamMode('chase'); assert.equal(G.CAM.mode, 'close', 'Top-down is gone (GDD 11y)');
 });
 test('updateCamera: follows the bike, zooms out with speed, widens above 200 km/h', () => {
   const slow = riding(100), fast = riding(340);
@@ -371,7 +370,6 @@ test('updateCamera: follows the bike, zooms out with speed, widens above 200 km/
   const off = riding(340); off.G.UI.opts.fx = 'off';
   for (let k = 0; k < 200; k++) off.G.updateCamera(1 / 60);
   assert.ok(off.G.CAM.w < 0.01);
-  const top = riding(200, 'chase'); assert.ok(Math.hypot(top.G.CAM.x - top.b.x, top.G.CAM.y - top.b.y) > 10, 'Top-down looks ahead');
   const { G } = riding(200); G.W.player.v = 0; G.updateCamera(0.1); assert.ok(G.CAM.dec > 5, 'deceleration tracked');
 });
 test('worldToCanvas, canvasToWorld: inverse transforms around the camera', () => {
@@ -379,11 +377,10 @@ test('worldToCanvas, canvasToWorld: inverse transforms around the camera', () =>
   assert.deepEqual(G.worldToCanvas(C.x, C.y), [G.RW * C.ax, G.RH * C.ay]);
   const [wx, wy] = G.canvasToWorld(...G.worldToCanvas(C.x + 13, C.y - 7)); near(wx, C.x + 13, 1e-9); near(wy, C.y - 7, 1e-9);
 });
-test('worldToScreen: the perspective of the tilted view; plain in Top-down', () => {
+test('worldToScreen: the perspective of the tilted view', () => {
   const { G, b } = riding(150); const T = G.T;
   const [sx, sy] = G.worldToScreen(b.x, b.y); near(sx, G.VW / 2, 1); near(G.VH - sy, G.TILT.bike * G.VH, 1, 'bike at its height on screen');
   const ahead = T.pt((b.i + 25) % T.N, 0); assert.ok(G.worldToScreen(...ahead)[1] < sy, 'further ahead is higher');
-  G.setCamMode('chase'); G.updateCamera(0.01); assert.deepEqual(G.worldToScreen(b.x, b.y), G.worldToCanvas(b.x, b.y));
 });
 
 // --- tiles and the world ----------------------------------------------------
@@ -473,7 +470,6 @@ test('drawBike: the drawing of the camera in use, stretched, brake light, the ri
   b.lean = 0.8; c = rec(G); G.drawBike(b, all); const p = G.riderPose(b);
   near(helmet(c)[2], p.base + p.hel, 1e-12, 'helmet to the inside'); assert.ok(c.calls.some(o => o[0] === '=fillStyle' && o[1] === '#e8e8e8'), 'knee slider out');
   b.lean = 0; c = rec(G); G.drawBike(b, all); assert.ok(!c.calls.some(o => o[0] === '=fillStyle' && o[1] === '#e8e8e8'), 'no knee upright');
-  G.setCamMode('chase'); c = rec(G); G.drawBike(b, all); assert.equal(ops(c, 'drawImage')[0][1], G.bikeSprite(b.team, b.num, 'top').c, 'top view, no stretch'); G.setCamMode('behind');
   G.crashBike(b, G.W, 'lowside'); c = rec(G); G.drawBike(b, all); assert.equal(ops(c, 'drawImage').length, 2);
   c = rec(G); G.drawBike(b, none); assert.equal(c.calls.length, 0);
 });
@@ -496,14 +492,13 @@ test('visionBikeSpots, visionChaseSpot: an ellipse around each bike, two for a c
 });
 
 // --- speed vision (GDD 11s) ------------------------------------------------------------------------------------
-test('visionStrength: 0 below the start speed (150 km/h), 1 at the full speed (330), times Vision strength; off, slow machine, Top-down: 0', () => {
+test('visionStrength: 0 below the start speed (150 km/h), 1 at the full speed (330), times Vision strength; off, slow machine: 0', () => {
   const { G } = riding(340); G.CAM.v = 340 / 3.6; assert.equal(G.visionStrength(), 1);
   G.CAM.v = 140 / 3.6; assert.equal(G.visionStrength(), 0); G.CAM.v = 240 / 3.6; near(G.visionStrength(), 0.5, 1e-9);
   G.CAM.v = 180 / 3.6; near(G.visionStrength(), 0.074, 0.001, 'light through fast corners');
   G.CAM.v = 340 / 3.6; G.camSet(def(G, 'vs'), 50, false); near(G.visionStrength(), 0.5, 1e-9); G.camSet(def(G, 'vs'), 0, false); assert.equal(G.visionStrength(), 0); G.camSet(def(G, 'vs'), 100, false);
   G.UI.opts.blur = 'off'; assert.equal(G.visionStrength(), 0); G.UI.opts.blur = 'on';
   G.TILT.q = 0.8; assert.equal(G.visionStrength(), 0, 'slow machine'); G.TILT.q = 1;
-  G.setCamMode('chase'); assert.equal(G.visionStrength(), 0, 'Top-down');
 });
 test('visionStrength: Chase uses its own vision sliders', () => {
   const { G } = riding(340, 'low'); stubRenderer(G); G.setCamMode('low'); G.CAM.v = 340 / 3.6; assert.equal(G.visionStrength(), 1);
@@ -538,6 +533,12 @@ test('visionRadius: the sharp oval covers the screen at 0 and is 25 % of the wid
   near(G.visionRadius(fx, fy, 0.5).r, (a.r0 + 0.25 * G.VW) / 2, 1e-9);
   assert.ok(c.r < a.r, 'narrower at full strength');
 });
+test('visionMean: the soft copy shrunk to 8 x 5 and turned grey (luminosity kept), drawn in speedVision instead of a fixed grey', () => {
+  const { G } = riding(340); const d = G.visionMean(); assert.equal(d, G.VIS.d); assert.deepEqual([d.width, d.height], [8, 5]);
+  const gd = G.VIS.gd.calls; assert.ok(gd.some(o => o[0] === 'drawImage' && o[1] === G.VIS.c), 'from the soft copy');
+  assert.ok(gd.some(o => o[0] === '=globalCompositeOperation' && o[1] === 'saturation'), 'colour taken out');
+  G.VIS.gb.calls.length = 0; G.speedVision(G.hudCtx, 1 / 60); assert.ok(G.VIS.gb.calls.some(o => o[0] === 'drawImage' && o[1] === G.VIS.d), 'the local grey lowers the contrast');
+});
 test('visionSize, speedVision: on the HUD canvas at speed from a 1/4 copy, oval and bikes cut out; nothing when slow or off', () => {
   const { G } = riding(340); const g = G.hudCtx; g.calls.length = 0;
   assert.equal(G.speedVision(g, 1 / 60), 1); assert.equal(G.VIS.s, 1);
@@ -562,12 +563,11 @@ test('speedVib: none at rest, grows with speed, more on kerbs, at most 2 x vib',
   const r = riding(0); assert.equal(r.G.speedVib(), 0);
   const f = riding(340); const a = f.G.speedVib(); assert.ok(a > 0 && a <= 2 * f.G.TILT.vib);
   f.G.W.paused = true; assert.equal(f.G.speedVib(), 0);
-  const k = riding(340); const c = k.G.T.corners.find(q => q.name === 'Copse'), side = k.G.T.KERB[0][c.i] > 0 ? 1 : -1;
-  placeAt(k.G, k.b, c.i * k.G.T.DS, side * (k.G.T.EDGE[side > 0 ? 0 : 1][c.i] + 0.5)); near(k.G.speedVib(), k.G.TILT.vib * (k.G.sstep((340 - 180) / 165) + 1), 1e-9, 'kerb adds a full vib');
+  const k = riding(340), KT = k.G.T; let ci = KT.corners.find(q => q.name === 'Copse').i; while (!(KT.KERB[0][ci] > 1.2 || KT.KERB[1][ci] > 1.2)) ci = (ci + 1) % KT.N; // a full-width kerb
+  const side = KT.KERB[0][ci] > 1.2 ? 1 : -1; placeAt(k.G, k.b, ci * KT.DS, side * (KT.EDGE[side > 0 ? 0 : 1][ci] + 0.5)); near(k.G.speedVib(), k.G.TILT.vib * (k.G.sstep((340 - 180) / 165) + 1), 1e-9, 'kerb adds a full vib');
 });
-test('speedOrigin: the horizon point ahead, or ahead of the bike in Top-down', () => {
+test('speedOrigin: the horizon point ahead', () => {
   const { G } = riding(300); const [x, y] = G.speedOrigin(); assert.equal(x, G.VW / 2); assert.ok(y >= 0 && y < G.VH / 2);
-  G.setCamMode('chase'); assert.deepEqual(G.speedOrigin(), [G.VW / 2, G.VH * 0.25]);
 });
 test('drawSpeedLines: lines at top speed in the outer screen, none below 280 km/h', () => {
   const { G } = riding(340); const c = rec(G); G.SPL.lines = []; G.SPL.acc = 0;
@@ -634,4 +634,14 @@ test('perfNo3D: switches the 3D bikes off and on', () => {
   const { G } = load();
   G.perfNo3D(); assert.equal(G.PERF.no3d, true);
   G.perfNo3D(); assert.equal(G.PERF.no3d, false);
+});
+
+test('kerbJolt: a sawtooth bump of up to 1 cm over each 1 m block on a kerb, from 50 km/h; none elsewhere or when still', () => {
+  const k = riding(200), G = k.G, T = G.T; let ci = T.corners.find(q => q.name === 'Copse').i; while (!(T.KERB[0][ci] > 1.2 || T.KERB[1][ci] > 1.2)) ci = (ci + 1) % T.N;
+  const side = T.KERB[0][ci] > 1.2 ? 1 : -1; placeAt(G, k.b, ci * T.DS, side * (T.EDGE[side > 0 ? 0 : 1][ci] + 0.5)); k.b.v = 200 / 3.6;
+  const vals = []; for (let f = 0; f < 1; f += 0.25) { k.b.s = Math.floor(k.b.s) + f; vals.push(G.kerbJolt(k.b)); }
+  near(vals[0], 0, 1e-9, 'block start'); assert.ok(vals[3] > vals[2] && vals[2] > vals[1], 'rising over the block'); near(vals[3], 0.0075, 1e-6, 'up to 1 cm at full speed');
+  k.b.v = 40 / 3.6; assert.equal(G.kerbJolt(k.b), 0, 'below 50 km/h'); k.b.v = 200 / 3.6;
+  G.W.paused = true; assert.equal(G.kerbJolt(k.b), 0, 'paused'); G.W.paused = false;
+  placeAt(G, k.b, 800 * T.DS, 0); k.b.v = 200 / 3.6; assert.equal(G.kerbJolt(k.b), 0, 'on the asphalt'); assert.equal(G.kerbJolt(null), 0);
 });

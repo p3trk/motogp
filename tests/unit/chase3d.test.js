@@ -37,11 +37,11 @@ test('lowAvail, lowOn: Chase needs 3D graphics, WebGL and a pointer that is not 
 test('setCamMode: Chase falls back to Behind where it cannot be used; it is not a tilted camera', () => {
   const { G } = load(); G.setCamMode('close'); G.setCamMode('low'); assert.equal(G.CAM.mode, 'behind', 'no WebGL here');
   stubRenderer(G); G.setCamMode('low'); assert.equal(G.CAM.mode, 'low'); assert.equal(G.camTilted(), false);
-  assert.deepEqual(G.CAM_ORDER, ['behind', 'close', 'low', 'rider', 'chase']); assert.equal(G.CAM_NAME.low, 'Chase'); assert.equal(G.CAM_NAME.rider, 'Rider');
+  assert.deepEqual(G.CAM_ORDER, ['behind', 'close', 'rider', 'nose'], 'Chase not offered (GDD 11w); setCamMode still takes it'); assert.equal(G.CAM_NAME.low, 'Chase'); assert.equal(G.CAM_NAME.rider, 'Rider'); assert.equal(G.CAM_NAME.nose, 'Nose cam');
 });
-test('camTuned, camMoves: every camera has a tuning panel (Top-down since GDD 11q-f); Camera edit moves all but Top-down', () => {
+test('camTuned, camMoves: every camera has a tuning panel and Camera edit moves it (Top-down removed, GDD 11y)', () => {
   const { G } = load(); stubRenderer(G);
-  for (const [m, on] of [['behind', true], ['close', true], ['low', true], ['chase', false]]) { G.setCamMode(m); assert.equal(G.camTuned(), true, m); assert.equal(G.camMoves(), on, m); }
+  for (const [m, on] of [['behind', true], ['close', true], ['low', true], ['rider', true], ['nose', true]]) { G.setCamMode(m); assert.equal(G.camTuned(), true, m); assert.equal(G.camMoves(), on, m); }
 });
 test('lowSet: clamped, kept and saved in the browser', () => {
   const { G, env } = load();
@@ -54,8 +54,75 @@ test('lowReset: back to the defaults, saved', () => {
   assert.deepEqual({ ...G.LOW_VAL }, { ...G.LOW_DEF }); assert.equal(JSON.parse(env.ls.getItem('sgp_cam_low')).dist, G.LOW_DEF.dist);
   assert.deepEqual({ ...G.LOW_DEF }, { dist: 4.5, height: 1.6, down: 6, fov: 60, lag: 0.25, wd: 100, side: 0, range: 600, haze: 40, zoom: 1, zs: 1, zFrom: 100, vv0: 150, vv1: 330, vs: 100 }, 'Petr: as recommended; Side offset 0 (GDD 11q); 600 m, haze from 40 % (GDD 11q-b); Zoom 1x (GDD 11q-d); no zoom out at speed (GDD 11q-f); speed vision 150 to 330 km/h (GDD 11s)');
 });
-test('lowMap: the game\'s y turned round, height up', () => {
-  const { G } = load(); assert.deepEqual(G.lowMap(3, 4, 5), [3, -4, 5]);
+test('lowMap: the game\'s y turned round, height up, raised by the hills once they are live', () => {
+  const { G } = load(); assert.deepEqual(G.lowMap(3, 4, 5), [3, -4, 5]); // before the grid is built: flat
+  G.hillStep(Infinity); const p = G.lowMap(G.T.X[100], G.T.Y[100], 0.5);
+  near(p[2], 0.5 + G.T.Z[100], 0.02, 'on the road'); assert.equal(p[1], -G.T.Y[100]);
+});
+// --- hills (GDD 12a phase C) ---------------------------------------------------
+test('hillStep, hillLive: the grid is built a few rows at a time, then once more is a no-op; live unless switched off', () => {
+  const { G } = load(), L = G.T.LAND;
+  assert.equal(G.hillStep(10), false); assert.equal(G.HILL.row, 10); assert.equal(G.hillLive(), false);
+  assert.equal(G.hillStep(Infinity), true); assert.equal(G.HILL.grid.w, L.w); assert.equal(G.hillLive(), true);
+  const c = 37, r = 81; near(G.HILL.grid.H[r * L.w + c], G.T.hAt(L.x0 + c * L.c, L.y0 + r * L.c), 0.006, 'T.hAt at the cell centre, to the cm');
+  const g = G.HILL.grid; assert.equal(G.hillStep(5), true); assert.equal(G.HILL.grid, g);
+  assert.ok(G.HILL.U.hillTex.value); assert.deepEqual(G.HILL.U.hillG.value, [L.x0, L.y0, L.c, 0]);
+  G.HILL.off = true; assert.equal(G.hillLive(), false); assert.equal(G.hillZ(G.T.X[5], G.T.Y[5]), 0);
+});
+test('hillBackground: keeps building in the background until done; nothing on phones', () => {
+  const g = load(); const { G, env } = g;
+  const before = env.timers.length; assert.equal(G.hillBackground(), true); assert.ok(env.timers.length > before, 'next step queued');
+  G.hillStep(Infinity); assert.equal(G.hillBackground(), false);
+  const p = load({ coarse: true }); assert.equal(p.G.hillBackground(), false); assert.equal(p.G.HILL.H, null);
+});
+test('hillZ: bilinear on the grid, equal to T.hAt on the road and at the cell centres, the edge beyond the grid', () => {
+  const { G } = load(); G.hillStep(Infinity); const T = G.T, L = T.LAND, H = G.HILL.grid.H;
+  for (const i of [0, 900, 2200]) near(G.hillZ(T.X[i], T.Y[i]), T.Z[i], 0.12, 'road ' + i);
+  const c = 20, r = 30, a = H[r * L.w + c], b = H[r * L.w + c + 1];
+  near(G.hillZ(L.x0 + c * L.c, L.y0 + r * L.c), a, 1e-6); near(G.hillZ(L.x0 + (c + 0.5) * L.c, L.y0 + r * L.c), (a + b) / 2, 1e-6);
+  assert.equal(G.hillZ(L.x0 - 500, L.y0 - 500), H[0], 'beyond the corner');
+});
+test('hillTexture: one pixel a cell, centimetres + 32768 in red (high) and green (low), not flipped, nearest', () => {
+  const { G } = load();
+  const t = G.hillTexture({ w: 3, h: 2, H: Float32Array.from([0, 1.5, -2, 327.67, -327.68, 0.01]) });
+  assert.equal(t.flipY, false); assert.equal(t.generateMipmaps, false); assert.equal(t.minFilter, 1003); assert.equal(t.magFilter, 1003);
+  const put = t.image.getContext('2d').calls.find(c => c[0] === 'putImageData')[1].data;
+  const cm = k => put[4 * k] * 256 + put[4 * k + 1] - 32768;
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(cm), [0, 150, -200, 32767, -32768, 1]); assert.equal(put[3], 255);
+});
+test('hillShader: the vertex raised in world metres by the grid while hillOn; a ground tile stitched to coarser neighbours', () => {
+  const { G } = load();
+  const sh = { uniforms: {}, vertexShader: 'void main() {\n#include <begin_vertex>\n#include <project_vertex>\n}' };
+  G.hillShader(sh); assert.equal(sh.uniforms.hillOn, G.HILL.U.hillOn); assert.equal(sh.uniforms.hillTex, G.HILL.U.hillTex);
+  assert.ok(!sh.vertexShader.includes('#include <project_vertex>')); assert.ok(/hwp = modelMatrix \* hwp/.test(sh.vertexShader));
+  assert.ok(/if \(hillOn > 0\.5\) \{ hwp\.z \+= hillAt\(vec2\(hwp\.x, -hwp\.y\)\); \}/.test(sh.vertexShader)); assert.ok(!sh.vertexShader.includes('hillStitch'));
+  const tl = { uniforms: {}, vertexShader: '#include <project_vertex>' }; G.hillShader(tl, true);
+  assert.ok(tl.vertexShader.includes('attribute vec2 hillGi; uniform vec4 hillEdge;')); assert.ok(tl.vertexShader.includes('hwp.z += hillStitch(hillGi);'));
+  assert.ok(tl.vertexShader.includes('g.x / 16.0 - 0.5, 0.5 - g.y / 16.0'), 'the tile grid of HILL_FIX.sub cells');
+});
+test('hillTileGeometry: a grid over the unit square, its (column, row) for the stitching, rows from the least game y', () => {
+  const { G } = load(), S = 4, g = G.hillTileGeometry(S), p = g.attributes.position.array, gi = g.attributes.hillGi.array;
+  const n = (S + 1) ** 2; assert.equal(g.attributes.position.count, n); assert.equal(g.index.count, 6 * S * S);
+  assert.deepEqual([p[0], p[1], gi[0], gi[1]], [-0.5, 0.5, 0, 0]); // Chase y = -game y: row 0 at the top of the plane is the least game y
+  assert.deepEqual([p[3 * (n - 1)], p[3 * (n - 1) + 1], gi[2 * (n - 1)], gi[2 * (n - 1) + 1]], [0.5, -0.5, S, S]);
+});
+test('hillEdges: the coarser neighbour beyond each edge (left, right, least y, most y) as cells per its cell', () => {
+  const { G } = load();
+  // 20 m tiles (level 0) at (4, 4), (5, 4), (4, 5), inside the 40 m tile (2, 2); left of them the 40 m tile (1, 2), above
+  // them the 80 m tile (1, 0) (40 m tiles x 2-3, y 0-1); the 40 m tile (3, 2) right of them, under the same 80 m tile
+  const list = [{ k: 0, tx: 4, ty: 4 }, { k: 0, tx: 5, ty: 4 }, { k: 0, tx: 4, ty: 5 }, { k: 1, tx: 1, ty: 2 }, { k: 2, tx: 1, ty: 0 }, { k: 1, tx: 3, ty: 2 }];
+  const e = G.hillEdges(list);
+  assert.deepEqual(e[0], [2, 1, 4, 1]); assert.deepEqual(e[1], [1, 2, 4, 1]); assert.deepEqual(e[2], [2, 1, 1, 1]);
+  assert.deepEqual(e[3], [1, 1, 1, 1], 'the 40 m tile (1, 2): above it (1, 1) is under the 80 m tile (0, 0), not listed');
+  assert.deepEqual(e[5], [1, 1, 2, 1], 'the 40 m tile (3, 2): the 80 m tile above it'); assert.deepEqual(e[4], [1, 1, 1, 1]);
+});
+test('lowTileUV: the grid\'s texture position mapped into a part of the image, written only when it changes', () => {
+  const { G } = load(), g = G.hillTileGeometry(2), uv = g.attributes.uv.array;
+  assert.equal(uv.length, 2 * 9);
+  assert.equal(G.lowTileUV(g, 0, 0, 1, 1), false, 'already the whole image');
+  assert.equal(G.lowTileUV(g, 0.5, 0.25, 1, 0.5), true); assert.equal(G.lowTileUV(g, 0.5, 0.25, 1, 0.5), false);
+  assert.deepEqual([uv[0], uv[1]], [0.5, 0.5]); // top-left of the grid: u0, v1
+  const last = 2 * 8; assert.deepEqual([uv[last], uv[last + 1]], [1, 0.25]); // bottom-right: u1, v0
 });
 test('lowFollow: the heading eases towards the bike\'s over the lag; a new start or a jump snaps it', () => {
   const { G, b } = chase(); const h0 = b.h;
@@ -187,6 +254,16 @@ test('lowDraw: sky, then the ground, the scenery and the bikes on the 3D layer; 
   assert.equal(G.GL3D.scene.fog, null); assert.ok(G.mainCtx.calls.some(k => k[0] === 'createLinearGradient'), 'the sky');
   const m = G.GL3D.meshes.get(b)[0].matrixWorld.elements; near(m[12], b.x, 0.7); near(m[13], -b.y, 0.7);
 });
+test('lowDraw, lowProject: the hills on while the 3D world draws and off after it (the tilted cameras stay flat); overlays and bikes on the raised ground', () => {
+  const { G, b, log } = chase(); const on = []; const r = G.GL3D.renderer.render;
+  G.GL3D.renderer.render = (sc, cam) => { on.push(G.HILL.U.hillOn.value); r(sc, cam); };
+  assert.equal(G.lowDraw([b]), true); assert.ok(log.length > 0);
+  assert.ok(G.HILL.grid, 'the grid finished for the first 3D frame'); assert.deepEqual(on, [1, 1, 1]); assert.equal(G.HILL.U.hillOn.value, 0);
+  const m = G.GL3D.meshes.get(b)[0].matrixWorld.elements; near(m[14], G.hillZ(b.x, b.y), 0.5, 'the bike stands on the road');
+  const i = G.T.idx(b.s + 40), a = G.lowProject(G.T.X[i], G.T.Y[i]), z = G.hillZ(G.T.X[i], G.T.Y[i]);
+  assert.deepEqual(a, G.lowProjectPt(G.T.X[i], -G.T.Y[i], z)); assert.ok(z > 1, 'the Hangar Straight is a few metres up');
+  G.HILL.off = true; assert.equal(G.lowDraw([b]), true); assert.deepEqual(on.slice(3), [0, 0, 0], 'switched off: flat');
+});
 test('drawWorld: Chase draws its 3D view and no tilted ground layers', () => {
   const { G, log } = chase(); log.length = 0; G.drawWorld();
   assert.ok(log.some(k => k[0] === 'render' && k[1] === G.LOW.scene)); assert.equal(G.GL3D.shown, true);
@@ -194,7 +271,7 @@ test('drawWorld: Chase draws its 3D view and no tilted ground layers', () => {
 test('UI.camRows: the tilted camera\'s sliders or Chase\'s; Chase\'s set its values', () => {
   const { G, env } = chase(); const $ = id => env.doc.getElementById(id); G.W.paused = true;
   G.UI.camIn(true); assert.equal($('camTitle').textContent, 'Camera tuning (Chase)');
-  assert.equal(G.UI.camRows('low').length, G.LOW_SET.length); assert.equal(G.UI.camRows('top').length, 3); assert.equal(G.UI.camRows('tilt').length, G.CAM_SET.length);
+  assert.equal(G.UI.camRows('low').length, G.LOW_SET.length); assert.equal(G.UI.camRows('tilt').length, G.CAM_SET.length);
   const rg = $('camlow_height'); rg.value = '2.2'; rg.fire('input'); assert.equal(G.LOW_VAL.height, 2.2);
   $('pauseCam').querySelectorAll('button').at(-1).click(); assert.equal(G.LOW_VAL.height, 1.6, 'Reset to defaults');
   G.setCamMode('close'); G.UI.camIn(true); assert.equal($('camTitle').textContent, 'Camera tuning (CLOSE)'); assert.equal($('camlow_height'), null);

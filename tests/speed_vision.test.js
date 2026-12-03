@@ -3,7 +3,7 @@
 // it the picture goes soft, greyer and darker, while the focus spot and the bike stay sharp. Puts the player on the
 // Hangar Straight held at a set speed (no input, the game loop driven by the test) and compares frames (game canvas,
 // 3D canvas and HUD canvas together) with Speed vision On and Off, in Behind and Chase at 1470 x 830 @2x. Also: no
-// effect below the start speed, in Top-down, with Vision strength 0; and the frame cost limit (20 %).
+// effect below the start speed or with Vision strength 0; and the frame cost limit (20 %).
 // Usage: node tests/speed_vision.test.js [path/to/index.html]   (needs Playwright + Chromium)
 const path = require('path');
 const { chromium } = require('playwright');
@@ -94,13 +94,10 @@ function frameCost(page, cam) {
 
   for (const cam of ['behind', 'low']) { await checkCam(page, cam, check); }
 
-  // none below the start speed, in Top-down, or with Vision strength 0
+  // none below the start speed or with Vision strength 0
   await page.evaluate(() => window.__place('behind', 140));
   const slow = await page.evaluate(() => { window.__frame(); return window.__sgp.VIS.s; });
   check(slow === 0, 'below 150 km/h: nothing drawn', `strength ${slow}`);
-  await page.evaluate(() => window.__place('chase', 330));
-  const top = await page.evaluate(() => { window.__frame(); return window.__sgp.VIS.s; });
-  check(top === 0, 'Top-down: nothing drawn', `strength ${top}`);
   await page.evaluate(() => { window.__place('behind', 330); window.__sgp.camSetX('vs', 0); window.__frame(); });
   const zero = await page.evaluate(() => window.__sgp.VIS.s);
   check(zero === 0, 'Vision strength 0: nothing drawn', `strength ${zero}`);

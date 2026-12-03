@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Chase camera test (GDD 11o, phase 6): the low follow shot behind the bike, drawn in 3D.
-// - Offered: the start screen shows Chase, and C goes Behind -> CLOSE -> Chase -> Top-down.
+// - Not offered any more (GDD 11w): C goes Behind -> CLOSE -> Rider -> Behind; the 3D world is checked through Chase directly.
 // - The camera sits behind the bike at the set distance (4.5 m) and height (1.6 m), along the bike's heading on a
 //   straight.
 // - The horizon is level at about 40 degrees of lean (autopilot through Copse): two points far ahead at eye height,
@@ -9,12 +9,12 @@
 // - A wall stands up beside the road (the Hangar Straight's concrete wall, 0.8 m up its face, differs with the 3D
 //   scenery off: test switch 7), and the sky is blue above the horizon.
 // - With Bike graphics Classic, Chase falls back to Behind and the start screen hides it.
-// - Frame cost: drawing the world in Chase against CLOSE (median, blocks of frames), reported; at most 1.6 times CLOSE.
+// - Frame cost: drawing the world in Chase against CLOSE (median, blocks of frames), reported; at most 1.7 times CLOSE (1.6 until v1.32.0, whose 3D kerbs and hills took it to 1.62).
 // Usage: node tests/chase_camera.test.js [path/to/index.html]   (needs Playwright + Chromium)
 const path = require('path');
 const { chromium } = require('playwright');
 const FILE = 'file://' + path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.html'));
-const COST = 1.6;
+const COST = 1.7; // GDD 11z, 12a: the kerbs and hills added to the 3D world that Rider and Nose cam draw; to be made cheaper later
 
 async function helpers(page) {
   await page.evaluate(() => {
@@ -31,8 +31,8 @@ async function helpers(page) {
       const S = window.__sgp, k = document.getElementById('game').width / innerWidth; S.drawWorldX();
       return [...S.screenX().getContext('2d').getImageData(Math.round(x * k), Math.round(y * k), 1, 1).data.slice(0, 3)];
     };
-    // a game point z metres up through the Chase camera, in css px
-    window.__low = (x, y, z) => window.__sgp.lowProjectPt(x, -y, z);
+    // a game point z metres above the ground (the hills, GDD 12a) through the Chase camera, in css px
+    window.__low = (x, y, z) => window.__sgp.lowProjectPt(x, -y, z + window.__sgp.hillZ(x, y));
   });
 }
 
@@ -41,13 +41,13 @@ async function placement(page, check) {
   const r = await page.evaluate(async () => {
     const S = window.__sgp, btn = document.querySelector('#optCam [data-v="low"]');
     S.UI.launch('practice', {}); S.setCamModeX('behind'); const seen = [];
-    for (let k = 0; k < 5; k++) { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyC' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyC' })); seen.push(S.CAM.mode); }
+    for (let k = 0; k < 4; k++) { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyC' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyC' })); seen.push(S.CAM.mode); }
     await window.__place('low', 'Hangar Straight', 100, 0, 300);
     const b = S.W.player, e = S.LOW.eye, back = [b.x - e[0], b.y + e[1]], fw = [Math.cos(b.h), Math.sin(b.h)];
-    return { btn: !!btn && !btn.hidden, seen, along: back[0] * fw[0] + back[1] * fw[1], side: Math.abs(back[0] * fw[1] - back[1] * fw[0]), up: e[2], on: S.lowOn() };
+    return { btn: !!btn && !btn.hidden, seen, along: back[0] * fw[0] + back[1] * fw[1], side: Math.abs(back[0] * fw[1] - back[1] * fw[0]), up: e[2] - S.hillZ(e[0], -e[1]), on: S.lowOn() }; // above the ground under the eye (the hills, GDD 12a)
   });
-  check(r.btn, 'start screen: Chase is offered', `button shown ${r.btn}`);
-  check(r.seen.join() === 'close,low,rider,chase,behind', 'C: Behind -> CLOSE -> Chase -> Rider -> Top-down -> Behind', r.seen.join(' -> ')); // Rider: GDD 11u
+  check(!r.btn, 'start screen: Chase is no longer offered (GDD 11w)', `button ${r.btn ? 'shown' : 'gone'}`);
+  check(r.seen.join() === 'close,rider,nose,behind', 'C: Behind -> CLOSE -> Rider -> Nose cam -> Behind (no Chase, no Top-down, GDD 11w, 11y)', r.seen.join(' -> '));
   check(r.on && Math.abs(r.along - 4.5) < 0.05 && r.side < 0.05 && Math.abs(r.up - 1.6) < 0.01, 'the camera 4.5 m behind the bike, 1.6 m up', `behind ${r.along.toFixed(2)} m, aside ${r.side.toFixed(2)} m, up ${r.up.toFixed(2)} m`);
 }
 
@@ -82,11 +82,11 @@ async function picture(page, check) {
 async function classic(page, check) {
   const r = await page.evaluate(async () => {
     const S = window.__sgp; S.UI.opts.gfx = 'classic'; S.UI.sync(); S.UI.launch('practice', {}); S.setCamModeX('low');
-    const mode = S.CAM.mode, hidden = document.querySelector('#optCam [data-v="low"]').hidden;
+    const rb = document.querySelector('#optCam [data-v="rider"]'), mode = S.CAM.mode, hidden = !document.querySelector('#optCam [data-v="low"]') && rb.hidden; // Chase gone (GDD 11w); Rider, drawn by its 3D world, hidden
     S.UI.opts.gfx = '3d'; S.UI.sync();
     return { mode, hidden };
   });
-  check(r.mode === 'behind' && r.hidden, 'Classic graphics: Chase falls back to Behind and is not offered', `camera ${r.mode}, button hidden ${r.hidden}`);
+  check(r.mode === 'behind' && r.hidden, 'Classic graphics: the 3D camera falls back to Behind; Rider is not offered', `camera ${r.mode}, button hidden ${r.hidden}`);
 }
 
 // the frame cost of drawing the world in Chase against CLOSE

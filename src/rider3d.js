@@ -113,18 +113,25 @@ function riderEye(b, sx = 0, sy = 0) {
     return { eye: e, dir: [r.x - e[0], -r.y - e[1], 0.5 - e[2]], up: [0, 0, 1], fov };
   }
   const f = gl3DBikeFrame(b, lowMap, 1), E = COCKPIT.eye;
-  const o = RIDER.body.off, eye = riderPoint(f, [E[0] + V.fwd / 100 + o[0], E[1] - V.side / 100 + o[1], E[2] + V.up / 100 + o[2]]); // the body's offset (GDD 11u-b)
+  const o = RIDER.body.off, eye = riderPoint(f, [E[0] + V.fwd / 100 + o[0], E[1] - V.side / 100 + o[1], E[2] + V.up / 100 + o[2] + kerbJolt(b)]); // the body's offset (GDD 11u-b), the kerb's bump (11z)
+  const out = riderLook(f, V, eye, riderSway(b, fov), sx, sy); out.fov = fov;
+  return out;
+}
+// the view from eye (Chase frame) on the bike frame f with the values V (Look down, Horizon roll): the view V.down
+// below the bike's forward axis; roll 0: the camera's up is the world's (level horizon), 1: the bike's (the world
+// tilts); sway [up, across, roll] in radians turns it a little; sx, sy (metres) shake the eye. Returns { eye, dir, up }
+function riderLook(f, V, eye, sway, sx = 0, sy = 0) {
   const X = riderUnit(f.X), Z = riderUnit(f.Z), d = V.down * Math.PI / 180, cd = Math.cos(d), sd = Math.sin(d);
   const h = riderUnit([X[0], X[1], 0]), pitch = Math.asin(clamp(X[2], -1, 1)), dl = d - pitch; // level: below the horizontal heading
   const dir0 = [h[0] * Math.cos(dl), h[1] * Math.cos(dl), -Math.sin(dl)], dir1 = X.map((k, i) => k * cd - Z[i] * sd);
   const w = V.roll / 100, dir0w = riderUnit(dir0.map((k, i) => k + (dir1[i] - k) * w)), up0 = riderUnit([Z[0] * w, Z[1] * w, 1 - w + Z[2] * w]);
   const cross = (a, c) => [a[1] * c[2] - a[2] * c[1], a[2] * c[0] - a[0] * c[2], a[0] * c[1] - a[1] * c[0]];
-  const r0 = riderUnit(cross(dir0w, up0)), [su, sa, sr] = riderSway(b, fov); // sway and vibration (GDD 11u-b): small turns of the view
+  const r0 = riderUnit(cross(dir0w, up0)), [su, sa, sr] = sway; // sway and vibration (GDD 11u-b): small turns of the view
   const dir = riderUnit(dir0w.map((k, i) => k + up0[i] * su + r0[i] * sa));
   let up = up0.map((k, i) => k + r0[i] * sr); const dot = up[0] * dir[0] + up[1] * dir[1] + up[2] * dir[2];
   up = riderUnit(up.map((k, i) => k - dir[i] * dot));
   const right = riderUnit(cross(dir, up));
-  return { eye: eye.map((k, i) => k + right[i] * sx + up[i] * sy), dir, up, fov };
+  return { eye: eye.map((k, i) => k + right[i] * sx + up[i] * sy), dir, up };
 }
 // the vertical field of view (deg) of the camera for fov degrees across the screen, through Zoom and zoom out at speed
 function riderFov(fov) { return lowZoomFov(2 * Math.atan(Math.tan(fov * Math.PI / 360) / (VW / VH)) * 180 / Math.PI, CAM.v); }

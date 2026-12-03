@@ -87,6 +87,55 @@ test('T.pt: point at a lateral offset along the normal', () => {
   near(Math.hypot(x - T.X[42], y - T.Y[42]), 2, 1e-9);
   near((x - T.X[42]) * T.NX[42] + (y - T.Y[42]) * T.NY[42], 2, 1e-9);
 });
+// --- track heights (GDD 12a) ------------------------------------------------
+const SRC_TXT = n => require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'src', n), 'utf-8');
+test('T.zAt: the road heights of the 5th column, at the source points, wrapped, its slope in T.GR', () => {
+  const raw = SRC_TXT('track.txt').trim().split(';').map(r => r.split(',').map(Number)), n = raw.length, START = 22;
+  assert.ok(raw.every(r => r.length === 5), 'every row has a height');
+  let worst = 0;
+  for (let k = 0; k < n; k++) worst = Math.max(worst, Math.abs(T.zAt(T.origS[k]) - raw[(k + START) % n][4]));
+  assert.ok(worst <= 0.02, 'within 2 cm of the file, worst ' + worst);
+  near(Math.min(...T.Z), 0, 0.05, 'lowest point'); near(Math.max(...T.Z), 11.29, 0.1, 'range 11.3 m');
+  near(T.zAt(123.4), T.zAt(123.4 + T.L), 1e-9); near(T.zAt(-10), T.zAt(T.L - 10), 1e-9);
+  const i = 1000; near(T.zAt((i + 0.25) * T.DS), T.Z[i] * 0.75 + T.Z[i + 1] * 0.25, 1e-6, 'linear between samples');
+  near(T.GR[i], (T.Z[i + 1] - T.Z[i - 1]) / (2 * T.DS), 1e-9);
+  assert.ok(Math.min(...T.GR) < -0.03 && Math.max(...T.GR) < 0.025, 'steepest down -3.8 %, up under 2.5 %');
+  const vale = T.corners.find(c => c.name === 'Vale'), loop = T.corners.find(c => c.name === 'The Loop');
+  assert.ok(T.zAt(loop.s) - T.zAt(0) > 9, 'the Loop is about 10 m above the start');
+  assert.ok(T.zAt(vale.s) < T.zAt(vale.s - 300), 'the road drops into Vale');
+});
+test('T.landAt: the land grid decoded, bilinear between cell centres, edge cells beyond the grid', () => {
+  const [hd, b64] = SRC_TXT('land.txt').split(';'), [x0, y0, c, w, h] = hd.split(',').map(Number), buf = Buffer.from(b64, 'base64');
+  assert.equal(buf.length, w * h * 2); assert.equal(T.LAND.w, w); assert.equal(T.LAND.h, h);
+  for (const [r, q] of [[0, 0], [10, 20], [h >> 1, w >> 1], [h - 1, w - 1]]) near(T.landAt(x0 + q * c, y0 + r * c), buf.readInt16LE(2 * (r * w + q)) / 100, 1e-4, `cell ${r},${q}`);
+  const a = T.landAt(x0 + 10 * c, y0 + 10 * c), b = T.landAt(x0 + 11 * c, y0 + 10 * c);
+  near(T.landAt(x0 + 10.5 * c, y0 + 10 * c), (a + b) / 2, 1e-4, 'half way between two cells');
+  near(T.landAt(x0 - 1000, y0 - 1000), T.landAt(x0, y0), 1e-9, 'beyond the corner');
+  near(T.landAt(T.X[500], T.Y[500]), T.Z[500], 0.25, 'under the track the land is the road');
+});
+test('T.hAt: the road height on the track, the land far away, no steps, between two roads in between', () => {
+  for (const i of [0, 777, 2100]) for (const d of [0, 0.95 * T.WR[i], -0.95 * T.WL[i]]) near(T.hAt(...T.pt(i, d)), T.Z[i], 1e-9, 'on the road');
+  const far = [T.bbox.minx - 400, T.bbox.miny - 400]; near(T.hAt(...far), T.landAt(...far), 1e-9, 'far away');
+  // beside the Hangar Straight, no other road near: the road's height out to the flat edge
+  const hs = T.idx(T.corners.find(c => c.name === 'Hangar Straight').s);
+  near(T.hAt(...T.pt(hs, T.WR[hs] + 20)), T.Z[hs], 0.05); near(T.hAt(...T.pt(hs, -T.WL[hs] - 20)), T.Z[hs], 0.05);
+  // no steps along lines across the estate (largest change in 0.5 m: a slope, not a cliff)
+  let worst = 0;
+  for (const y of [-900, -300, 0, 330]) { let p = T.hAt(-200, y); for (let x = -199.5; x < 1100; x += 0.5) { const q = T.hAt(x, y); worst = Math.max(worst, Math.abs(q - p) - Math.abs(T.landAt(x, y) - T.landAt(x - 0.5, y))); p = q; } }
+  assert.ok(worst < 0.1, 'largest step beyond the land\'s own ' + worst);
+  // half way between Brooklands and the Loop's walls the ground lies between the two road heights
+  const a = 936, [wx, wy] = T.pt(a, T.WALL[0][a]), P = T.project(wx + T.NX[a] * 30, wy + T.NY[a] * 30, -1, {});
+  assert.ok(Math.abs(P.i - a) > 75, 'another part of the track behind the wall');
+  const h = T.hAt(wx, wy), lo = Math.min(T.Z[a], T.Z[P.i]), hi = Math.max(T.Z[a], T.Z[P.i]);
+  assert.ok(hi - lo > 0.5 && h > lo + 0.1 && h < hi - 0.1, `${h} between ${lo} and ${hi}`);
+});
+test('T.zAt, T.landAt, T.hAt: a track without heights and no land grid loads flat', () => {
+  const four = SRC_TXT('track.txt').trim().split(';').map(r => r.split(',').slice(0, 4).join(',')).join(';');
+  const { G: F } = load({ track: four, land: '' }), FT = F.T;
+  assert.ok(FT.Z.every(v => v === 0) && FT.GR.every(v => v === 0));
+  assert.equal(FT.zAt(500), 0); assert.equal(FT.landAt(0, 0), 0); assert.equal(FT.hAt(FT.X[10] + 80, FT.Y[10]), 0); assert.equal(FT.hAt(5000, 5000), 0);
+  assert.equal(FT.N, T.N, 'the same track');
+});
 test('T.cornerAt: names the section ahead, corners sorted along the lap', () => {
   for (let k = 1; k < T.corners.length; k++) assert.ok(T.corners[k].s >= T.corners[k - 1].s);
   const stowe = T.corners.find(c => c.name === 'Stowe');
@@ -117,7 +166,8 @@ test('T.PIT.edge: lane edges, the inner one never over the white line', () => {
 });
 test('T.surface: asphalt, kerb, run-off, grass, wall and pit lane', () => {
   assert.equal(T.surface(800, 800 * T.DS, 0), SURF.ASPH);
-  const c = T.corners.find(q => q.name === 'Copse'), i = c.i, side = T.KERB[0][i] > 0 ? 0 : 1, sg = side ? -1 : 1;
+  const c = T.corners.find(q => q.name === 'Copse'); let i = c.i; while (!(T.KERB[0][i] > 0 || T.KERB[1][i] > 0)) i = (i + 1) % T.N; // the nearest point with a kerb (GDD 11z: one side, where the line goes)
+  const side = T.KERB[0][i] > 0 ? 0 : 1, sg = side ? -1 : 1;
   assert.equal(T.surface(i, i * T.DS, sg * (T.EDGE[side][i] + 0.1)), SURF.KERB);
   assert.equal(T.surface(i, i * T.DS, sg * (T.WALL[side][i] + 1)), SURF.WALL);
   const sm = (T.PIT.flatIn + T.PIT.flatOut) / 2, k = T.idx(sm);
@@ -309,6 +359,48 @@ test('leanRiderRate: a heavier rider rolls the bike faster, from the momentum th
 // lean behaviour in the physics (GDD 11m): the lean moves no faster than leanRate, a swing takes the time that rate
 // gives, and the lean stays under the speed cap. The speed is held fixed so only the lean is measured.
 const holdSpeed = v => (b => { b.v = v; });
+// --- gravity along the slope (GDD 12a phase B) --------------------------------
+const FLAT_TRACK = () => SRC_TXT('track.txt').trim().split(';').map(r => r.split(',').slice(0, 4).join(',')).join(';');
+// a lone practice bike at the steepest drop of the lap (into Vale), on a track with heights or a flat copy of it
+function slopeBike(flat, o) {
+  const g = load(flat ? { track: FLAT_TRACK() } : {});
+  g.G.setupSession('practice', g.G.UI.sessionOpts({ train: null }));
+  const b = g.G.W.player, i = T.GR.indexOf(Math.min(...T.GR));
+  Object.assign(b, { trainHold: false, held: false, auto: false, assist: true, gear: 3 }, o);
+  placeAt(g.G, b, i * T.DS, 0);
+  return { ...g, b, i };
+}
+test('gradeAt: the road grade along the bike, turned by its angle to the track; the ground slope off the road', () => {
+  const { G: g, b, i } = slopeBike(false), GT = g.T;
+  near(g.gradeAt(b), GT.GR[i], 1e-9, 'along the track');
+  assert.ok(GT.GR[i] < -0.03, 'steepest drop of the lap, into Vale');
+  b.h += Math.PI; near(g.gradeAt(b), -GT.GR[i], 1e-9, 'the other way: uphill');
+  b.h += Math.PI / 2; near(g.gradeAt(b), 0, 1e-6, 'across the track: level');
+  const ok = { ...b }; b.h = GT.H[i]; placeAt(g, b, i * GT.DS, GT.WR[i] + 25); b.h = GT.H[i];
+  near(g.gradeAt(b), (GT.hAt(b.x + Math.cos(b.h), b.y + Math.sin(b.h)) - GT.hAt(b.x - Math.cos(b.h), b.y - Math.sin(b.h))) / 2, 1e-9, 'off the road');
+  near(g.gradeAt(b), GT.GR[i], 0.01, 'beside the road the ground falls with it');
+  assert.equal(g.gradeAt({ ...ok, i: undefined }), 0, 'no track point yet');
+  assert.equal(slopeBike(true).G.gradeAt(slopeBike(true).b), 0, 'flat track');
+});
+test('stepBike: gravity along the slope, faster downhill and slower uphill than on a flat track', () => {
+  const coast = (flat, back) => {
+    const r = slopeBike(flat, { v: 30 });
+    if (back) { r.b.h += Math.PI; }
+    run(r.G, r.b, 0.5, bb => { bb.ctl.thr = 0; bb.ctl.brk = 0; });
+    return r.b.v;
+  };
+  const g = -G.G * Math.min(...T.GR) * 0.5; // the speed gravity adds in 0.5 s
+  const down = coast(false) - coast(true), up = coast(true, true) - coast(false, true);
+  assert.ok(Math.abs(down - g) < 0.03, `downhill ${down} vs ${g}`);
+  assert.ok(Math.abs(up - g) < 0.03, `uphill ${up} vs ${g}`);
+});
+test('T.speedProfile: the hills change the ideal speeds (downhill Hangar Straight faster) but the lap only a little', () => {
+  const F = load({ track: FLAT_TRACK() }).G.T, hs = T.corners.find(c => c.name === 'Hangar Straight'), st = T.corners.find(c => c.name === 'Stowe');
+  let a = 0, f = 0; for (let i = hs.i; i < st.i; i++) { a = Math.max(a, T.VP[i]); f = Math.max(f, F.VP[i]); }
+  assert.ok(a > f + 0.1, `top speed before Stowe ${a * 3.6} vs flat ${f * 3.6} km/h`);
+  assert.ok(Math.abs(T.refLap - F.refLap) < 0.3, `lap ${T.refLap} vs flat ${F.refLap}`);
+  assert.notEqual(T.refLap, F.refLap);
+});
 test('stepBike: at low speed the lean never moves faster than the roll rate, and a full swing takes about 1.2 s', () => {
   const v = 60 / 3.6, { G, b } = soloBike({ v, gear: 2 }); b.lean = 0.95; b.ctl.leanT = -0.95; // 60 km/h: the full lean cap
   let worst = 0, t = 0, t1 = null;
@@ -381,4 +473,31 @@ test('stepBike: without aids, full throttle at big lean spins the rear and a hel
 });
 test('T.speedProfile: the traction pass uses the drive cap at the racing line lean, so the ideal lap is slower (GDD 5b)', () => {
   const p = T.speedProfile(PHYS.mu * 0.97); assert.ok(p.lapTime > 130 && p.lapTime < 134, 'ideal lap ' + p.lapTime);
+});
+
+// --- kerbs placed to guide the line (GDD 11z) ---------------------------------------------------------------------
+test('kerbParts, kerbRuns, kerbPart: each corner part with its turn-in, apex and exit; an S splits into two parts', () => {
+  const N = 400, KS = new Float32Array(N);
+  for (let i = 100; i < 140; i++) KS[i] = 0.02 * Math.sin((i - 100) / 40 * Math.PI); // a right-hander
+  for (let i = 140; i < 180; i++) KS[i] = -0.02 * Math.sin((i - 140) / 40 * Math.PI); // straight into a left-hander
+  const P = G.kerbParts(KS);
+  assert.equal(P.length, 2, 'an S: two parts'); assert.deepEqual(P.map(p => p.ins), [0, 1], 'right then left');
+  assert.equal(P[0].p, 120, 'apex at the tightest point'); assert.ok(P[0].t < 120 && P[0].t > 100, 'turn-in before it'); assert.ok(P[0].e > 120 && P[0].e < 140, 'exit after it');
+  assert.ok(Math.abs(KS[P[0].t]) >= 0.01 - 1e-6 && Math.abs(KS[P[0].t - 1]) < 0.01, 'turn-in at half the peak');
+  assert.deepEqual(G.kerbParts(new Float32Array(50)), [], 'a straight: none');
+});
+test('kerbLay, kerbNextTurnIn: the inside kerb around the line\'s apex, the outside kerb where the line runs out; the real track', () => {
+  const N = 400, KS = new Float32Array(N), lat = new Float64Array(N), E = [new Float32Array(N).fill(6), new Float32Array(N).fill(6)];
+  for (let i = 100; i < 160; i++) KS[i] = 0.02 * Math.sin((i - 100) / 60 * Math.PI);
+  lat.fill(4.6, 116, 135); lat.fill(-4.6, 151, 180); // the line: at the inside (right) edge, then out to the left
+  const K = [new Float32Array(N), new Float32Array(N)], P = G.kerbLay(K, KS, 2, lat, E);
+  assert.equal(P.length, 1); const p = P[0];
+  assert.ok(Math.abs(K[0][p.apex] - 1.6) < 1e-6 && p.apex > 115 && p.apex < 135, 'inside kerb at the line\'s apex');
+  assert.ok(p.out > 150 && K[1][p.out] === 1.25, 'outside kerb where the line runs out'); assert.equal(K[1][p.t], 0, 'no outside kerb at the entry');
+  assert.equal(K[1][p.out + 11], 0, 'it ends 20 m after'); assert.equal(K[1][p.out - 15], 1.25, 'from 30 m before');
+  const lat2 = new Float64Array(N); const K2 = [new Float32Array(N), new Float32Array(N)], P2 = G.kerbLay(K2, KS, 2, lat2, E);
+  assert.equal(P2[0].out, null, 'the line never reaches the outside'); assert.equal(K2[1][P2[0].e + 5], 1.25, 'the exit kerb after the exit instead');
+  const on = s => Array.from(T.KERB[s], k => k > 0), r = on(0), l = on(1);
+  const one = r.filter((v, i) => v !== l[i]).length, both = r.filter((v, i) => v && l[i]).length;
+  assert.ok(one * T.DS > 1500 && both * T.DS < 100, `the track: ${one * T.DS} m on one side, ${both * T.DS} m on both`);
 });

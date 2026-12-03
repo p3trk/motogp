@@ -1,6 +1,6 @@
 # Silverstone GP — Game Design Document
 
-**Version:** 1.31.0 · **Last updated:** 2026-12-02 · **Owner:** Petr
+**Version:** 1.32.0 · **Last updated:** 2026-12-03 · **Owner:** Petr
 
 This document is the source of truth for how the game should work. Every
 change starts here: update the GDD on a feature branch first, then change the
@@ -59,7 +59,7 @@ Before 1.16.0 normal practice started in the pit box, and the player had to ride
 | Space | Steering Set lean: stand the bike up (§5c) |
 | O / L | Shift up / down (ignored in automatic) |
 | M | Mute / unmute sound |
-| C | Switch camera: Behind → CLOSE → Top-down → Behind (§11a) |
+| C | Switch camera: Behind → CLOSE → Rider → Nose cam → own cameras → Behind (§11a, §11u, §11x; Chase and Top-down removed, §11w, §11y) |
 | R | Practice only: back to the start at once, ghosts re-synced. With Curve training On, to the training spot (§11d); otherwise, since 1.16.0, to the chosen grid slot (§2a) |
 | Space, ←/→, ↓/↑, [ ], Tab | Replay viewer only: play/pause, jump 5 s, speed, lap, followed bike (§11e) |
 | Esc | Pause menu (resume, restart, end qualifying, quit). In Practice it also shows the Curve training map (§11d) |
@@ -401,6 +401,7 @@ Stored in `localStorage` key `sgp_records`, format `{v:1, laps, best, trace, tra
 - Screens: menu, loading, pause, results.
   - **Version on the menu (since 1.19.6):** the version number shows next to the menu title, "Silverstone GP", as a small label (for example `v1.19.6`). The number is read from the newest `## vX.Y.Z` heading in `CHANGELOG.md` when `tools/build.py` writes `index.html`, so there is one source of truth and no version to edit by hand. It is shown on the menu only, not in play, pause or results.
   - **Release note on the menu:** beside the title, a one or two sentence summary of the newest release. It is built from the changelog by `releaseSummary` in `src/ui.js`: the first note that is not a test note, without its `(GDD ...)` references, up to two sentences. Nothing is written by hand, so the release steps do not change. Clicking it opens the full changelog for the last 10 releases (the `- ` notes); click again to close. The changelog is embedded by `tools/build.py`.
+  - **Go to track at the top:** the menu has a second **Go to track** button at the right end of the facts row (5.891 km lap, 18 turns, 22 riders ...), aligned right, so a race starts without scrolling past the options. It looks the same as the bottom button (yellow, italic) and does the same thing; the bottom button stays. The title bar is not changed. On phones held sideways the button gets smaller so it stays on the facts line: 960 px wide or less, a smaller button (16 px text); 780 px or less, the facts text also gets smaller (14 px, numbers 18 px). The facts and button fit on one line from 667 px (iPhone SE) up. Only below that does the button wrap to its own line under the facts, aligned right.
   - **Zoom and selection during play (since 1.19.7):** bug before 1.19.7 (suspected cause, found by reading the code, not reproduced here: the headless test browser is not iPhone WebKit): the touch layer only cancels `pointerdown`. iPhone WebKit still runs its long-press selection and double-tap zoom unless `touchstart`/`touchend` are cancelled with a non-passive listener.
   - **Zoom and selection on menus (since 1.19.5):** the overlay layer and the page body allow double-tap zoom and text selection. Bug before 1.19.5 (suspected cause, found by reading the CSS, not yet reproduced on a phone): `.overlay` sets `touch-action: pan-y`, which lets double-tap zoom through, and no rule stops text selection outside the game surface.
   - **Race result order (since 1.19.4):** the results table ranks finishers by laps completed first, then by finish order (the order they crossed the line). Every rider on the winner's lap count is listed above every rider a lap down, so all `+NN.MMM` rows come before all `+N lap` rows.
@@ -1634,6 +1635,7 @@ Asked by Petr (2026-12-02): "improve blur effect, it should simulate that rider 
 3. Less colour and slight darkening at the edges, not only softness? **Recommended: yes, mild** (35 % colour, 20 % darkening at most); say if you want softness only.
 4. Chase gets it too? **Recommended: yes.**
 5. Saved blur slider values reset to the new defaults? **Recommended: yes**; the sliders mean something different now.
+- **Fix (2026-12-03, `fix/speed-vision-grey`):** less contrast now fades each part of the picture towards its own grey (the soft copy shrunk to 8 × 5 with its colour taken out, `visionMean`) instead of one fixed grey (`#5a5a5a`). The fixed grey lightened dark edges: after the 3D kerbs (§11z) the Behind view's right edge went from 54.6 to 56.2 brightness instead of darker (browser test `speed_vision`). Now 54.6 → 52.9; frame cost unchanged (+15 %).
 
 ## 11t. Wheels that read as wheels: turning rims, blur at speed, tyre sheen (approved 2026-12-02, questions as recommended; version set at Release)
 
@@ -1825,9 +1827,184 @@ Asked by Petr (2026-12-02): "redesign top HUD showing times... in rider mode whe
 3. Show the lap just finished in the strip for 3 s after the line? **Recommended: yes** (it replaces the big lap flash).
 4. Hide the RECOMMENDED speed panel and corner countdown in Compact (they are training aids)? **Recommended: yes**; Full brings them back.
 
+## 11w. Chase camera removed from the game (approved 2026-12-03, questions as recommended; merged into dev 2026-12-03; version set at Release)
+
+Asked by Petr (2026-12-03): "remove chase and b2 camera". "b2" is one of Petr's own cameras in his browser (Petr: "don't worry about b2 it's probably just custom one in my browser"), deleted there with Delete in the pause menu; nothing to change in the game for it.
+
+*What goes:* the **Chase** camera (inside the code `low`, §11o phase 6) is no longer offered:
+- not in the C order: Behind → CLOSE → Rider → (added and own cameras) → Top-down;
+- not on the start screen's Camera option;
+- not in the replay's camera cycling.
+
+*What stays:*
+- **Chase's 3D world** (ground tiles, walls, trackside, trees, stands, sky, haze: `src/chase3d.js`): the Rider camera (§11u) is drawn by it. The code stays and is renamed nowhere; only the camera choice goes.
+- **Chase's own settings** (`sgp_cam_low`) are left in the browser, unused.
+- The browser tests that check the 3D world through Chase (`chase_camera.test.js`, `far_view.test.js`) keep switching to it directly (`setCamModeX('low')`), as a test tool; their C-order checks change to the new order.
+
+*What happens to what refers to Chase:*
+- A start-screen choice saved as Chase moves to **Rider** (the nearest view; Behind where Rider cannot be used).
+- **Own and added cameras made from Chase** (base `low`) are no longer offered either (hidden from C and the start screen); they stay saved in the browser, so nothing is lost if Chase comes back. Pasting a camera line made from Chase (§11q-e) gives "Not a camera code".
+- In Camera edit, C goes on to the next camera in the new order, as now.
+
+*Tests (§13b).* Unit tests: the C order and start-screen buttons have no Chase; a saved Chase choice becomes Rider (Behind without 3D); own cameras made from Chase are hidden and stay saved; a Chase camera line is refused; `setCamMode('low')` still works for the tests. Browser tests: the C-order checks in camera_tuning, chase_camera and rider_camera updated.
+
+*Questions*
+1. A saved Chase choice becomes Rider? **Recommended: yes** (Behind is the alternative).
+2. Own cameras made from Chase hidden but kept in the browser, rather than deleted? **Recommended: hidden, kept.**
+
+## 11x. Nose cam: the TV onboard look with a round gauge (approved 2026-12-03, questions as recommended, name Nose cam; merged into dev 2026-12-03; version set at Release)
+
+Asked by Petr (2026-12-03): "Create cheaper camera look based on video, it's supposed to be alternative to rider showing only speedmeter, lean, km/h, rpms as shown in referenced video".
+
+*The video* (`shots/reference/Screen Recording 2026-12-03 at 9.18.10.mov`, not in git; frames in `shots/reference/dash/`, `d01.jpg` and `sheet.jpg`): 14 s of TV onboard footage, portrait 880 × 1106.
+- **Camera:** on the nose of the bike, low (about knee height), looking straight down the road. **No part of the bike is in view.** It is fixed to the bike: **the whole picture tilts with the lean** (at 55° of lean the horizon is at 55°).
+- **One round gauge**, about 45 % of the picture's width, centred low in the picture (its centre at about 77 % of the height), over the road, screen-fixed (it does not tilt):
+  - an outer thin ring on a dark see-through disc, with short white ticks at 9, 12 and 6 o'clock;
+  - a **horizon line** across the whole gauge and a **needle** at right angles to it: they show the true level and the true vertical, so they turn by the lean while the picture tilts the other way;
+  - a **lean arc** at the top, filling from 12 o'clock towards the side of the lean: green, then yellow, orange and red near the limit;
+  - in the black centre: the **speed** large (`272` km/h) with `169` mph under it; past about 50° of lean the large number becomes the **lean** (`55°` LEAN ANGLE) with the km/h under it;
+  - a green bar from the centre to the right (the throttle);
+  - the **gears** 2–6 around the bottom of the inner ring, the one in use large and yellow;
+  - beside it on the right, the rider's race number on a dark tab.
+
+*Proposal: a new camera, **Nose cam**, in the C order after Rider* (inside the code: `nose`). It is Rider's 3D world without the cockpit, with the gauge on the HUD.
+
+**1. Camera**
+- Drawn by Chase's 3D world (§11o phase 6), as Rider, from an eye **on the nose of the bike: 0.55 m ahead of its centre, 0.80 m above the road**, looking **4° down**, **80° across**. Fixed to the bike: lean, pitch under braking and acceleration, wheelies.
+- **Horizon roll 100 %** by default: the picture tilts with the bike, as in the video (Rider's slider; 0 % keeps the horizon level).
+- **No cockpit pass, and the player's bike and rider are not drawn** (the eye is ahead of them). No body motion and no tuck (the camera is bolted to the bike); the speed vibration of §11u-b stays (Vibration slider).
+- In a crash the camera stays and watches the rider, as Chase and Rider.
+
+**2. The gauge (drawn on the 2D HUD layer)**
+- **Size and place:** 250 px across on a 830 px screen (30 % of the height), centred across the screen, its bottom 16 px above the screen's bottom edge. It scales with the screen height (200 px at the least).
+- **Parts**, as in the video: dark see-through disc and thin outer ring with ticks at 9, 12 and 6 o'clock; the horizon line and needle turned by the lean; the **lean arc** at the top (0° to 64°, the game's limit), green to 45°, yellow to 52°, orange to 58°, red above, and red while the tyres slide (`b.slip`, as the dashboard's SLIDE);
+  the **speed in km/h** large and **mph** under it; from **50° of lean** the large number is the lean (`55°` LEAN ANGLE) with km/h under it;
+  the **rpm**, which Petr asked for and the video does not show: an arc around the bottom of the inner ring, from 4,000 rpm to the redline, green, yellow from 14,000, red from 16,500, flashing blue at the shift point (17,300, as the dashboard's lights);
+  the **throttle** bar to the right of the centre (green) and the **brake** bar to the left (red);
+  the **gears** 1–6 around the bottom, the one in use large and yellow (`N` in neutral, `A` beside it with the automatic gearbox).
+- **The race number tab** on the right of the gauge: the player's number in team colour 1 on a dark tab (fictional numbers and teams, GDD 15).
+- **Cheap to draw:** the disc, ring and ticks are drawn once into a small canvas (again when the screen size changes) and copied each frame; the moving parts are a few lines, arcs and texts.
+
+**3. The rest of the HUD in Nose cam**
+- **Hidden:** the dashboard bottom left (speed, rpm, gear, lean: all in the gauge now) and the status panel bottom right (fuel, damage, aids). Fuel warnings still come as HUD messages.
+- **Top HUD Auto** gives Compact in Nose cam, as in Rider (§11v). The timing tower and track map stay.
+- **Steering Auto** gives Set lean in Nose cam, as in Rider (§5c-c).
+
+**4. Tuning panel and Camera edit**
+- Rider's sliders without Body motion and Tuck: **Eye forward / up / side**, **Look down**, **Field of view**, **Horizon roll**, **Vibration**, and the shared ones of Chase (View distance, Haze start, Zoom, Zoom out at speed, Speed vision). The eye sliders move ±40 cm (the nose camera sits further from Rider's eye). Saved in `sgp_cam_nose`.
+- Camera edit keys as Rider's (§11u 3). Own cameras and Copy camera work for it.
+- Offered where Chase is (3D graphics, WebGL, not on phones); elsewhere C skips it.
+
+**5. Cost**
+- Against Chase at the same place: no player bike (about 8,000 triangles), no cockpit (35,457 triangles and a pass), plus the gauge (a copied canvas and a few dozen 2D strokes). **Limit: a frame in Nose cam at most 5 % slower than Chase** (1470 × 830 Retina, Hangar Straight and Becketts, in the browser test; 5 % is the noise of that measurement). Rider stays as it is.
+- No new model: the page grows by a few kB.
+
+**Steps**
+1. The camera (eye, roll, the bike hidden), the gauge, the HUD changes. Screenshots beside the video's frames.
+2. Tuning panel, Camera edit, own cameras; tests and the frame cost check.
+
+*Merged after §11w* (Chase removed from the C order, built in parallel): the C order is Behind, CLOSE, Rider, Nose cam, Top-down. Chase's 3D world still draws the Nose cam, and the frame cost test still compares it with Chase, as Rider's does.
+
+*Built (2026-12-03).* `src/nose3d.js`; Rider's view maths moved into `riderLook` (`src/rider3d.js`), shared by both cameras. Screenshots: `shots/nose_cam/straight_272.png`, `becketts_45.png`, `becketts_55.png`; video frames for comparison in `shots/reference/dash/`.
+- **Gauge** 249 px across at 1470 × 830, as proposed. The lean arc has 16 bars a side (empty ones show on both sides); the rpm arc has 30 bars around the bottom of the black centre, with the gears 1–6 outside it in the darker lower band.
+- **Horizon:** at 45° of lean the picture tilts 45.1° and the gauge's horizon line 45.0° (browser test).
+- **The player's bike** is never built in the Nose cam (its meshes don't exist), so it has no shadow either.
+- **Frame cost** (`tests/nose_camera.test.js`, 1470 × 830 @2x, 200 km/h): **−17 %** against Chase on the Hangar Straight and at Becketts, well within the +5 % limit.
+- **Other tests** changed for the new C order (Rider → Nose cam → Top-down): `chase_camera`, `camera_tuning`, `camera_edit`, `camera_code`, and the unit tests for the camera order, Top HUD and steering. 607 unit tests.
+
+*Implementation sketch.* New `src/nose3d.js` after `rider3d.js` in `tools/build.py`: `NOSE_SET`, `NOSE_DEF`, `NOSE_VAL`, `noseLoad`, `noseSave`, `noseSet`, `noseReset`, `noseEye(b, sx, sy)` (Rider's eye maths at the nose, with the body offset and sway turned off, the speed vibration kept), `noseGaugeBase(r)` (the static canvas), `drawNoseGauge(b)` (on the HUD). `lowOn` and `lowV` take `nose`; `lowDraw` hides the player's bike in `nose` and draws no cockpit; `CAM_ORDER` gets `nose` after `rider`, `CAM_NAME.nose = 'Nose cam'`; `OWN_BASES`, `cam3D`, `hudMode`, `steerMode` and the camera edit tables take `nose`; `drawHUD` draws the gauge instead of the dashboard and status panel in `nose`.
+
+*Tests (§13b).* Unit tests: the eye 0.55 m ahead and 0.80 m up on a bike at rest; the horizon tilts by the full lean at roll 100 %; the player's bike not in the drawn list and no cockpit drawn; the gauge's big number is km/h under 50° and the lean from 50°, mph under km/h; the lean arc's colour by lean and red while sliding; the rpm arc's share and colours; the gear in use highlighted; the static canvas made once per screen size; the dashboard and status panel not drawn in Nose cam; C goes Rider → Nose cam → Top-down and skips Nose cam without 3D; Top HUD and Steering Auto; the sliders and own cameras. Browser test (`tests/nose_camera.test.js`): the gauge in the lower middle of the screen, the horizon tilted by the lean, no page errors, and the frame cost limit against Chase.
+
+*Questions*
+1. The picture tilts with the bike (Horizon roll 100 %), as in the video, rather than a level horizon as in Rider? **Recommended: tilt**, it is the TV look; the slider keeps the other.
+2. Add the rpm arc (you asked for rpm; the video's gauge has none) around the bottom of the inner ring, with the gears on it? **Recommended: yes.**
+3. Keep the throttle and brake bars and the race number tab from the video? **Recommended: yes**, they are small; or leave them out for a cleaner gauge.
+4. Hide the fuel and damage panel in Nose cam (fuel warnings still pop up)? **Recommended: hide**, the gauge is meant to be the only instrument; the tower and track map stay.
+5. Name it TV? Other options: Onboard (the name of the unmerged §11p), Nose cam. **Petr: Nose cam.**
+
+## 11y. Top-down camera removed from the game (approved 2026-12-03; Petr: "approved, as recommended, remove the code"; merged into dev 2026-12-03; version set at Release)
+
+Asked by Petr (2026-12-03): "Remove top-down camera".
+
+*What goes:* the **Top-down** camera (inside the code `chase`, the rotating top-down view of §11a) is no longer offered: not in the C order, not on the start screen, not in the replay. C then goes **Behind → CLOSE → Rider → (added and own cameras) → Behind**.
+
+*What stays:*
+- The **drawing code**: the tilted cameras draw their ground from the same top-down tiles, so nothing of the 2D world is removed; only the camera choice goes (as for Chase, §11w). Top-down's own tuning values (`sgp_cam_top`) stay in the browser, unused.
+- **Where Rider cannot be used** (Classic graphics, no WebGL, phones) the cameras left are Behind and CLOSE. Phones start in Behind as today.
+- The browser tests that use Top-down as a test view keep switching to it directly (`setCamModeX('chase')`); their C-order checks change to the new order.
+
+*What refers to it:*
+- A start-screen choice saved as Top-down becomes **Behind**.
+- Own and added cameras go at the end of the C order (they were before Top-down).
+- Camera edit: C after the last camera goes back to Behind and edit mode carries on (it ended at Top-down before, since Top-down cannot be edited).
+
+*Built (2026-12-03): the code is removed too* (Petr, answering question 2: "remove the code"):
+- Removed: the camera entry (`chase` in `CAM_ORDER`, `CAM_NAME`), the start-screen button, Top-down's tuning (`TOP_SET`, `TOP_DEF`, `TOP_VAL`, `topSet`, `topReset`, the `top` rows of the pause panel, `sgp_cam_top` no longer read), its zoom and look-ahead in `updateCamera`, the Top-down origin of the speed lines, and the end of Camera edit at Top-down. `setCamMode('chase')` now does nothing (an unknown camera).
+- Kept, because the other cameras use it: the top-down tiles and the 2D drawing the tilted cameras project, the top view of the 2D bike sprites (the track map and Classic graphics), and a plain 2D camera follow in `updateCamera` for the 3D camera (Rider places its own camera).
+- C after the last own camera goes back to Behind. Without 3D (Classic, phones, no WebGL) C goes Behind ↔ CLOSE.
+- **Merged with the Nose cam (§11x, built in parallel and merged into dev first; both sections were numbered 11x, this one became 11y):** C goes **Behind → CLOSE → Rider → Nose cam → added and own cameras → Behind**; the Nose cam's tests now expect Behind after it instead of Top-down.
+- Tests: unit test for Top-down's panel removed; the Top-down checks in camera_shake, speed_feel, speed_zoom, speed_vision and camera_tuning removed; the C-order checks updated. 594 unit tests.
+
+*Tests (§13b).* Unit tests: the C order and the start-screen buttons have no Top-down; a saved Top-down choice becomes Behind; own cameras at the end of the order; C wraps from the last camera to Behind; `setCamMode('chase')` still works for tests. Browser tests: the C-order checks in camera_tuning, chase_camera and rider_camera updated.
+
+*Questions*
+1. A saved Top-down choice becomes Behind? **Recommended: yes.**
+2. Keep the Top-down drawing code (only the choice goes), as for Chase? **Recommended: yes**; the tilted cameras need most of it anyway.
+
+## 11z. Kerbs that read as kerbs: a raised profile, and placed where they guide (approved 2026-12-03, questions as recommended; merged into dev 2026-12-03; version set at Release)
+
+Asked by Petr (2026-12-03), with a screenshot from the Nose cam: "Kerbs are flat... can you design them realistically - it should look like a bump and also it should provide a guidance about corner".
+
+*Today* (measured): kerbs are flat red and white paint in the ground tiles, 1 block per 2 m track point. They are laid wherever the track curves (radius under about 190 m), **on both sides at once**, from 12 m before to 12 m after: 2,152 m of the 5,888 m lap, in 17 stretches, always both sides (inside 1.6 m wide, outside 1.25 m). In the 3D cameras (Rider, Nose cam) they lie flat on the road and the low eye sees them as thin lines; and since they are on both sides along the whole bend, they say nothing about where to turn in, where the apex is or where the exit is.
+
+*Proposal*
+
+**1. Placed like real kerbs: they show the line through the corner.** From the track's curvature (the apex is the tightest point, `T.corners`):
+- **Inside kerb, at the apex:** on the inside of the corner from the **turn-in** (where the curvature first reaches half its peak) to just past the **apex** (25 % of the corner's length after it), 1.6 m wide, widest at the apex. Riding onto it at the apex is where the line goes.
+- **Outside kerb, at the exit:** on the outside from the apex to the **exit** (where the curvature falls back below a quarter of its peak) plus 20 m, 1.25 m wide: the line runs out onto it.
+- **No kerb on the outside before the apex** (the entry), except where the track's edge itself bends back (chicanes: Village–Loop, Maggotts–Becketts–Chapel), where each part of the S gets its own inside and exit kerbs.
+- **Kerb ends** narrow to nothing over 8 m, as today.
+- *Estimate:* about 1,300 m of kerb in all instead of 2,152 m, on one side at a time; to be measured.
+
+**2. A raised profile, drawn in 3D**
+- **Shape across:** flush with the track at its inner edge, rising to **5 cm** at the outer edge with a rounded top, then a short drop to the run-off, like a real FIM kerb. Along it, the red and white **blocks 1 m long** (2 m today), each block's front edge a little higher, so the kerb shows a low **sawtooth ripple** in the light.
+- **Drawn in 3D** in every camera that draws a 3D world: Rider, Nose cam, and the 3D ground of Behind and CLOSE (§11o), with the world's sun, so the rounded top is lit on one side and dark on the other. One static mesh built at load (about 1,300 m × 2 sides at most, roughly **25,000 triangles**), only the part in view drawn.
+- **Classic graphics and the 2D tiles:** the flat paint stays, with a thin light line along the top and a dark line along the outer drop, so it still reads as raised.
+
+**3. The bump you feel (visual)**
+- In the 3D cameras, riding over a kerb above 50 km/h jolts the view **up by 1 cm at each block** (the ripple), stronger at speed, on top of the kerb vibration that is already there (§11h, §11u-b). The 2D tilted cameras keep their kerb rattle.
+- **Physics unchanged:** the kerb's grip and the track-limit rules (§6a) work as today (a kerb is still track); only the places where there is kerb change (section 1).
+
+**4. Effects of moving the kerbs (not only visual)**
+- The kerb surface has less grip than asphalt (§5) and counts as track for track limits (§6a): where a kerb goes, the grip and the limits follow. The AI's line and lap times are checked before and after (practice on autopilot, 3 laps, same seed): within 0.3 s.
+- The 2D ground tiles are drawn again from the new kerb places (no other change).
+
+*Built (2026-12-03).* Screenshots: `shots/kerbs_close_sheet.jpg` (Nose cam and Rider right beside the Village and Stowe kerbs), `shots/kerbs_3d_sheet.jpg` (Nose cam, Rider, Behind, Club), `shots/kerbs_layout.png` (the placement at six corners, from above).
+- **Placement follows the game's racing line, not only the curvature (found while building).** Laid from the curvature alone (turn-in, apex, exit as proposed), the inside kerb held the line's apex in 15 of 20 corner parts, and the exit kerbs mostly missed: the line meets the outside edge 100–200 m after the apex, far past "exit + 20 m". So `kerbLay` uses the racing line (`T.lat`, now solved before the kerbs; it depends only on the track's width): **inside kerb** around the point where the line comes nearest the inside edge (from the turn-in to a third of the turn-in distance past it, 10 m either side at least); **outside kerb** where the line runs out to within 2.5 m of the outside edge before the next corner's turn-in (30 m before to 20 m after). Where the line never runs out (14 of 20 parts) the exit kerb goes from the exit to 20 m past it, as proposed. `kerbParts` still finds the corners from the curvature.
+- **Measured:** the line's apex is on the inside kerb in 19 of 20 corner parts; the exit kerb is where the line runs out in 6 (the others after the exit). **1,712 m of kerb in all** (1,112 m right, 600 m left; the estimate of 1,300 m was low), on both sides at once for 36 m (today: 2,152 m on both sides, 4,304 m in all).
+- **3D kerbs:** `kerbSegment` builds them into the wall pieces (their own mesh in each, the walls' material, lit by the sun, cut and hazed with the walls): about **23,000 triangles** in 825 segments. They show in Rider, Nose cam and the 3D ground of Behind and CLOSE (5 cm scaled 1.35× there, like the walls). Frame cost with the kerbs against without (headless Chromium, 1470 × 830 @2x, 150 km/h): Nose cam +3.1 % at Village, +2.9 % at Becketts; Behind +1.6 %.
+- **2D kerbs** (Classic, the tiles under the 3D ones): a light line along 70 % of the width and a dark line on the outer edge.
+- **Bump:** `kerbJolt` lifts the Rider and Nose cam eye up to 1 cm in a sawtooth over each 1 m block on a kerb, from 50 km/h (full at 200 km/h); none while paused or with Speed effects off.
+- **Lap times:** autopilot (same seed, 3 laps) 141.217 / 136.242 / 136.383 s before, 141.267 / 136.300 / 136.442 s after: 0.05–0.06 s slower, within 0.3 s.
+- **Found while testing:** the pit zone cleared the kerbs after their ends had narrowed, so Club's exit kerb, now 20 m longer, ended square at the pit entry (0.94 m step in the outline test). The pit zone is now cleared before the ends narrow (largest step 0.40 m).
+- Browser tests: track3d, track_limits, gravel_exit, track_edges, tilt_seam and nose_camera pass. rider_camera's frame cost (limit 30 %, §11u) failed at +36 % on the Hangar Straight with the kerbs and at +30.4 % on dev without them at the same time, with Brave using the graphics chip: the check sits at its limit already (§11u follow-up), the kerbs add 2–3 %.
+- **Chase frame cost limit (release v1.32.0):** `chase_camera`'s check (Chase against CLOSE at Abbey, the 3D world Rider and Nose cam draw) measured 1.62–1.63 times with the kerbs and hills, over its 1.6 limit. Petr: raise to 1.7, make the 3D world cheaper later.
+- **Real dimensions, checked 2026-12-03:** FIA Appendix O 2026 gives no kerb dimensions (each circuit's kerb designs are approved with its licence); the FIM circuit standards are not public. Commonly quoted figures (about 50 mm high, about 1–1.5 m wide, 1–1.5 m colour blocks) match the game's, but are not confirmed by a document. Petr: "that's ok".
+- 611 unit tests.
+
+*Tests (§13b).* Unit tests: the inside kerb starts at the turn-in and ends 25 % past the apex, the outside kerb runs from the apex to the exit plus 20 m, no outside kerb at the entry; chicanes get a kerb pair per part; the kerb profile (0 at the inner edge, 5 cm at the outer, 1 m blocks); the mesh is built once and only the part in view is drawn; the view jolt on a kerb above 50 km/h only; Classic draws the flat kerb with its edge lines. Browser test: in the Nose cam at Village, the inside kerb shows raised (lit and shaded sides differ) and the frame cost rises less than 5 %; autopilot laps within 0.3 s.
+
+*Questions*
+1. Move the kerbs to inside-at-the-apex and outside-at-the-exit (fewer, one side at a time), changing where kerb grip and track limits apply? **Recommended: yes**, it is what makes them guide.
+2. 5 cm high with a rounded top and a 1 m sawtooth ripple? **Recommended: yes.**
+3. A small view jolt on the kerb in the 3D cameras, physics unchanged? **Recommended: yes.**
+4. Keep the red and white colours (fictional circuit, GDD 15)? **Recommended: yes.**
+
 ## 12. Track and graphics
 
 - Centreline from the TUMFTM racetrack-database (LGPL-3.0), resampled every ~2 m (5 888 m, 2 944 points); start line at the real finish line.
+- Heights (§12a): Environment Agency LIDAR Composite DTM 1 m, © Environment Agency copyright and/or database right 2026, Open Government Licence v3.0; the centreline was placed on the map by fitting it to © OpenStreetMap contributors (ODbL).
 - Racing line from curvature relaxation; ideal speed profile from forward/backward acceleration passes (ideal lap ≈ 2:08).
 - Track: asphalt texture, white lines, red/white kerbs, tarmac run-off, gravel traps, grass, walls, start grid boxes, braking boards and corner names.
 - Kerb ends (since 1.11.3): kerbs run along corners on both sides of the track. Each kerb narrows to nothing over its first and last 8 m, instead of ending square. Before, both kerbs ended on the same line across the track and the run-off and gravel edges next to them jumped sideways by the kerb width, which looked like a horizontal cut through the screen. The kerb surface (grip, braking) follows the same narrowing.
@@ -1837,6 +2014,107 @@ Asked by Petr (2026-12-02): "redesign top HUD showing times... in rider mode whe
 - Effects: tyre marks, smoke, sparks, debris, dust on grass and gravel; speed blur of the surroundings at top speed in the tilted cameras (§11f, since 1.17.0); wider view, speed lines and camera vibration at speed (§11h, since 1.23.0).
 - Trackside details for the sense of speed (since 1.24.0, §11h): mowing stripes on the grass, distance posts along the straights, asphalt joints.
 - Sound: synthesised engine (rpm and gear), shifts, impacts, pit.
+
+## 12a. Track heights: the real rise and fall of Silverstone (approved 2026-12-03, questions as recommended; phases A, B and C built; version set at Release)
+
+Asked by Petr (2026-12-03): "Research how to find elevations on track and incorporate them into track model".
+
+Today the whole game is flat: `src/track.txt` has x, y and the two widths (TUMFTM), and every road, wall and bike sits at height 0. The real lap rises and falls by 11.3 m.
+
+*Research: where track heights can come from*
+
+| Source | Resolution | What it measures | Verdict |
+|---|---|---|---|
+| **Environment Agency LIDAR Composite DTM** (England) | **1 m**, ±0.15 m height | bare ground: trees, buildings and bridges removed | **Used.** Free, Open Government Licence v3.0, served by a WCS (download one box as GeoTIFF). |
+| EU-DEM 25 m (Copernicus), through OpenTopoData | 25 m, a few m | surface, from satellites | Cross-check only: reads about 1.4 m high, too coarse for crests. |
+| SRTM / Copernicus GLO-30 | 30 m | surface (radar) | Too coarse; picks up trees and stands. |
+| OSM `ele` tags, published circuit maps | a few points | — | Too few points; no lap profile. |
+| GPS / onboard telemetry logs | 1–10 Hz | the bike's path | Not public for MotoGP; GPS height is ±5 m. |
+
+*The method* (`tools/track_elevation.py`, run by hand, writes the data once; numpy and Pillow only, no GIS libraries):
+1. **Place the TUMFTM centreline on the map.** TUMFTM gives local metres with no position. The tool fits it to the OpenStreetMap raceway ways (the main OSM API, read once) in British National Grid metres, the LIDAR's grid. The fit is a shift, a rotation and a scale (trimmed ICP).
+   **Result:** median distance to OSM 0.98 m, 90 % within 2.8 m. The rotation found (−0.78°) and scale (0.9991) are exactly the National Grid's convergence and scale factor at Silverstone, so the TUMFTM data is true north-up metres. The fit is stored in the tool, so OSM is only needed again with `--refit`.
+2. **Download the terrain**: the 1 m DTM for the circuit's box plus 80 m (1186 × 1880 m, 12 MB, cached in `shots/elevation/raw/`, not in git).
+3. **Sample each of the 1178 TUMFTM points** across the asphalt: 9 heights over 80 % of the width, median (kerbs and drains don't count). Points more than 0.4 m off a 60 m running median would be tunnels or bridge gaps; **there are none**. Smoothed along the lap with a 15 m Gaussian.
+4. **Check**: against EU-DEM at 100 points: correlation 0.966, EU-DEM 1.4 ± 0.9 m higher (its known surface bias). The track's sideways camber is about 1 % (0.11 m over the width).
+
+*What the data says* (`shots/elevation/profile.png`, `profile.csv`):
+- **144.9 m to 156.2 m above sea level, range 11.3 m.** The start/finish on the Hamilton Straight is the lowest point.
+- **Climb** from the Wing through Abbey (+5 m) and Farm to the Loop (155.2 m), flat along Wellington, down to Brooklands (152.0), a bump at Luffield, Woodcote 150.9 m.
+- **Climb** along the National Straight through Copse to the top of the lap before Maggotts (**156.2 m**), down through Becketts and Chapel.
+- **Hangar Straight runs downhill** (about −0.7 %, 152 → 148 m), a hollow before Stowe, Stowe on a rise (152 m), then **the steepest stretch of the lap: down into Vale, −3.8 %**, Club 145.8 m.
+- Grades stay within −3.8 % and +1.8 %; 95 % of the lap is within ±1.6 %. Crest and dip radii are 1.5–2 km or more.
+
+*Proposal, in three phases*
+
+**Phase A: heights in the track model (data only, nothing changes in play).**
+- `src/track.txt` gets a **5th column: the height in metres** (2 decimals) above the lowest point of the lap, written by `tools/track_elevation.py --write`. `buildTrack` ignores missing 5th columns (heights 0), so old tracks still load.
+- `buildTrack` resamples it like the widths (every 2 m) and lightly smooths it: **`T.Z`** (height at each track point) and **`T.GR`** (grade, dz/ds). New `T.zAt(s)`: the road's height s metres along the lap, the same across the track (camber left out).
+- **Land heights:** the tool also writes a height grid of the estate (8 m cells, the track box plus 500 m, in `src/land.txt` as base64 int16 centimetres): the real ground beyond the track, LIDAR bare earth, so the spectator banks are in it. Within 40 m of the track edge the land follows the track's height (flat across the run-off, gravel, walls and pit lane, so no wall or board stands on a slope), blending into the real ground over the next 60 m. **`T.hAt(x, y)`** gives the height anywhere. This replaces the noise height map planned in §11o phase 7.
+- Credits (README, §12, `core.js` header): "Track heights: Environment Agency LIDAR Composite DTM 1 m, © Environment Agency copyright and/or database right 2026, Open Government Licence v3.0. Placement fitted to © OpenStreetMap contributors (ODbL)."
+
+*Phase A built (2026-12-03).* Nothing changes in play: no code reads the heights yet.
+- `tools/track_elevation.py --write` wrote the 5th column of `src/track.txt` (the first four columns are unchanged) and **`src/land.txt`: 253 × 341 cells, 230 KB** (the "about 100 KB" estimate counted the track box only). The land runs from 23.9 m below to 15.9 m above the lowest point of the lap. Under the centreline it matches the road within 0.17 m (mean 0.00 m). `tools/build.py` and the unit test loader put it in the page as `LAND_RAW`. The page grows from 5.64 MB to 5.87 MB.
+- `buildTrack`: `T.Z` and `T.GR` (2 m points, 0 to 11.29 m, grades −3.8 % to +1.8 %), `T.zAt(s)`, `T.LAND`, `T.landAt(x, y)` (bilinear on the grid, edge cells beyond it), `T.hAt(x, y)`.
+- **`T.hAt`, changed from the proposal.** "Use the nearest track point's height" put steps of 1 to 5 m in the ground wherever the nearest point jumps: halfway between two roads at different heights (Brooklands and the Loop, 1.2 m apart), and inside long curves (Vale, Chapel). So now:
+  - **On the road**, the road's height.
+  - **Off the road**, a weighted mean of the road heights of every track point within reach, weight (1 − f) / gap². The gap is the distance beyond that point's road edge.
+  - **f**, the share of the real ground, is 0 out to 40 m past the edge or 10 m past the wall, rises to 1 over the next 60 m, and the least f of all points counts.
+  - **Result:** each road keeps exactly its own height, and the ground slopes evenly between two roads. There are no steps: over the whole estate, at 0.25 m spacing, the steepest ground is the 15 % slope of the blend into the real ground. A call costs about 7 µs.
+- **Walls on a slope:** where one wall stands between two roads at different heights, the ground under it must lie between them. 419 of the 5,888 wall points are more than 0.1 m off their own road's height and 59 more than 0.3 m, at most 0.77 m (Brooklands). That's 1–2 % across 30–50 m; Phase C puts each wall's foot on the ground under it.
+- Credits added to the README, §12 and the `core.js` header.
+- Tests (§13b): `T.zAt` (the file's heights within 2 cm at the source points, wrap, linear between points, `T.GR` its slope, the Loop about 10 m above the start, the drop into Vale), `T.landAt` (decoded values, half way between cells, beyond the edge, the road under the track), `T.hAt` (the road on the track, the land far away, flat 20 m beside the Hangar Straight, no steps on four lines across the estate, the wall between Brooklands and the Loop between the two road heights), and a track with 4 columns and no land grid loads flat (the loader takes `track` and `land` texts for this). 611 unit tests.
+
+**Phase B: hills in the physics.**
+- **Gravity along the slope:** every bike gets `−G · T.GR` along its path (the grade at its track point; off the track, the grade of `T.hAt`). On the −3.8 % into Vale that is +0.37 m/s²; on the Hangar Straight's −0.7 % under 0.1 m/s². At 300 km/h drag is about 5 m/s², so top speed changes by a few km/h where the road tilts.
+- The **ideal speed profile** (`T.speedProfile`) adds the same term to its braking and traction passes, so the speed guide, the braking boards' advice, the AI and the corner countdown follow the hills.
+- Rider aids, gearbox, fuel: unchanged. Over a closed lap the climbs and drops cancel; expected lap time change under ±0.3 s (to be measured).
+- **Not in this phase:** load changes on crests and dips (lighter over a crest, heavier in a compression). At 300 km/h they would be 0.2–0.5 g, but that number depends on the smoothing (10 m vs 25 m changes it by half) and it changes grip in corners, which is about feel (§5c was reverted after riding). Question 3.
+
+*Phase B built (2026-12-03, branch `feature/track-physics`, on top of phase A, which Petr kept unmerged).*
+- **`gradeAt(b)`**: the slope along the bike's heading. On the road it is `T.GR` at the bike's track point times the cosine of the angle between the bike and the track (riding across the track it is level, the wrong way it is uphill). Off the road it is the slope of `T.hAt` over 1 m either side (two calls, about 14 µs, only while off the road). `stepBike` subtracts `G · gradeAt(b)` from the acceleration, for every bike, the player and the AI.
+- **`T.speedProfile`**: the same term in both passes (uphill shortens braking, downhill lengthens it; the climbs take drive, the drops add it). The speed guide, braking advice, AI pace and corner countdown follow it, since they all read `T.VP`.
+- **Measured** (ideal profile, the same track with and without heights):
+  - **Lap:** 132.006 s flat, 131.976 s with hills (**−0.03 s**): the climbs and drops nearly cancel.
+  - **Top speed:** 321.9 to 322.8 km/h.
+  - **Largest changes:** +2.0 km/h arriving at Stowe after the downhill Hangar Straight (that sector 0.02 s quicker), −1.0 km/h on the Wellington Straight.
+  - **Coasting** down the steepest drop (into Vale, −3.8 %) gains 0.19 m/s in 0.5 s over the flat track; the same climb loses it.
+  - The hills are a small effect on this circuit. They are real, but expect to notice them mostly in top speeds and in the braking into Stowe and Vale.
+- The AI's own braking-distance check (`aiControl`) still uses flat-ground deceleration. At ±3.8 % that is 2.5 % of the braking force, and the AI aims at `T.VP`, which has the hills.
+- No crest and dip load (question 3).
+- Tests (§13b): `gradeAt` (along, reversed, across, off the road against `T.hAt`, no track point, flat track), `stepBike` (coasting at the steepest drop, faster downhill and slower uphill than on the flat copy of the track, by g · grade · t), `T.speedProfile` (faster before Stowe than on the flat track, lap within 0.3 s). 614 unit tests.
+
+**Phase C: hills in the picture.**
+- **Rider and Nose cam** (Chase's 3D world, in world metres with Z up, §11o phase 6): the ground tiles become grids (8 × 8 cells per tile, finer near the camera as today's tile split) with each point at `T.hAt`; walls, posts, boards, gantries, trees, stands, buildings and the Wing are raised to the height under their foot when they are built (no cost per frame); bikes, shadows, tyre marks, effects and the camera sit at the height under them; the bike pitches with the grade. From 0.8–1.6 m up, the rise to Copse and the drop into Vale fill the view.
+- **Behind and CLOSE** (28 m up, the tilted ground plane): **stay flat in the picture** (question 4). From that height 11 m spread over kilometres shows as a few pixels, and their ground is a single plane under the camera, not a world mesh.
+- **Track map:** an optional small lap profile under the map with a dot for the player (question 5).
+- Cost limit: a frame in Rider and Nose cam at most 5 % slower than today (the same browser test as §11x).
+
+*Phase C built (2026-12-03, branch `feature/track-hills`, on top of phase B; neither is merged, on Petr's word).*
+- **One height grid for the picture:** `HILL.grid` holds `T.hAt` at the 8 m cell centres of the land grid (253 × 341). It is built in the background a few rows every 0.4 s from 1 s after the start (about 220 ms in all), or at once if the 3D world is drawn first; not on phones (no 3D world there). `hillZ(x, y)` reads it bilinearly.
+- **Raised in the vertex shader, not when built** (changed from the proposal, which raised each object once by the height under its foot): the grid goes to the GPU as a small texture (centimetres in two 8-bit channels, as the trimmed three.js build has no float textures). Every vertex of the ground tiles and of the walls scene (walls, posts, boards, gantries, trees, stands, buildings, the Wing) gets the height under it, so nothing needs rebuilding.
+  - **Only in the Rider and Nose cam world:** the shader's switch `hillOn` is 1 only while `lowDraw` draws. Behind and CLOSE share the walls scene and stay exactly flat (browser test: no pixel changes).
+  - On a 1–4 % slope a tall object leans by that much at its top and a roof slopes by it: not visible.
+- **The ground tiles** become grids of 16 × 16 cells (any tile size), drawn with depth so a crest hides what is behind it.
+  - Where a tile meets a coarser one, the edge points the coarse tile lacks take its straight edge's height (`hillEdges`), so no crack opens.
+  - Edge skirts were tried first: they made the Nose cam 11–14 % slower (their hidden fill), so they went.
+- **Bikes, shadows, the camera and the 2D overlays** (track names, markers) are raised through `lowMap` and `lowProject` by `hillZ`, the same numbers as the shader. The bike frame takes its axes from three raised points, so the bike and the camera pitch with the road and the shadow lies on the slope. The crash camera looks at the rider on the ground.
+- **The bikes share the walls' haze patch** (`walls3DFog` with `GL3D.fogU`). The first build raised them in the shader as well as through `lowMap`, so every bike floated twice the ground's height up and out of view (found by the Chase test's bike check). Now only the walls scene's materials get the hills.
+- **Looks** (`shots/hills/`, with and without hills, and at 5 × height to check for cracks and floating objects): the effect shows most before Vale, where the road tips over the crest and drops away and the land rises on the left.
+- **Frame cost** (`tests/hills.test.js`, 1470 × 830 @2x, hills on against off, Hangar Straight and Becketts): Rider −3.7 % to −2.8 %, Nose cam −1.3 % to +0.2 %, within the 5 % limit (noise either way). The page grows by 10 kB.
+- The track map profile (question 5): not built.
+- Tests (§13b): unit tests for `hillStep`, `hillLive`, `hillBackground`, `hillZ`, `hillTexture`, `hillShader`, `hillTileGeometry`, `hillEdges`, `lowTileUV`; `lowMap` and `lowDraw`/`lowProject` with the hills (on only while the 3D world draws, the bike on the road's height); `walls3DFog` (the walls raised, the bikes not). `tests/chase_camera.test.js`, `bike_shadow` and `wheels` measure the camera height and project their check points from the ground under them (they assumed height 0). The whole browser suite passes; `far_view`'s Chase 4000 m cost is 1.43 times 600 m (phase B build: 1.40). Browser test `tests/hills.test.js`, now in `npm run test:browser`: the picture changes before Vale in both cameras, the eye rides on the road's height, Behind unchanged, the frame cost. `T.hAt` no longer calls `T.project` (it found the nearest point itself), 40 % faster. 624 unit tests.
+
+*Tests (§13b).* Unit tests: `buildTrack` reads 4 and 5 column rows; `T.Z` matches the file's heights at the source points within 2 cm; `T.GR` is the slope of `T.Z`; `T.zAt` and `T.hAt` equal on the track; `T.hAt` flat across the track, run-off and walls (a whole-lap check that the height under every wall, board and post equals the road's height at that point); the gravity term's sign (faster downhill, slower uphill) on a test track with a slope; `speedProfile` slower up a grade; the land grid decodes to the tool's values. Tool: running it twice gives the same file. Browser: lap time of the ideal profile before and after (reported); Rider and Nose cam frame cost.
+
+*Steps:* A (data, tool, credits), then B, then C, each on its own branch and each tried by Petr before merging into `dev`.
+
+*Questions*
+1. Use the EA 1 m LIDAR as the source of the heights (with its credit line in the README and the game's sources)? **Recommended: yes**; it is the best data there is for this circuit and free to use with the credit.
+2. Ship the real ground of the estate (8 m grid) rather than the planned noise hills of §11o phase 7? **Recommended: yes, real ground**; or track heights only, land flat.
+3. Load changes on crests and dips in Phase B? **Recommended: not now**: gravity along the slope only; add crest and dip load later, after riding Phase B, with its own strength slider.
+4. Hills in Behind and CLOSE too? **Recommended: no, only in Rider and Nose cam** for now; they are where you see them.
+5. A small lap profile under the track map? **Recommended: no** for now; it can come with Phase C if you want it.
 
 ## 13. Technical design
 

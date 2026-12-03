@@ -150,7 +150,7 @@ tr.me td.pos{color:var(--accent)}
       <div class="opt" id="optTiltWrap"><span class="lbl">Tilt sensitivity</span><div class="seg" id="optTilt"><button data-v="verylow" aria-pressed="false">Very low</button><button data-v="low" aria-pressed="true">Low</button><button data-v="high" aria-pressed="false">High</button></div><span class="hint">Turn the phone this far for full lean: Very low 75&deg;, Low 60&deg;, High 35&deg;. The bike stays straight for the first 12&deg;.</span></div>
       <div class="opt"><span class="lbl">Rider aids (traction &amp; lean control)</span><div class="seg" id="optAids"><button data-v="on" aria-pressed="true">On</button><button data-v="off" aria-pressed="false">Off</button></div></div>
       <div class="opt"><span class="lbl">Opponents</span><div class="seg" id="optAI"><button data-v="rookie" aria-pressed="false">Rookie</button><button data-v="pro" aria-pressed="true">Pro</button><button data-v="legend" aria-pressed="false">Legend</button></div></div>
-      <div class="opt"><span class="lbl">Camera</span><div class="seg" id="optCam"><button data-v="behind" aria-pressed="true">Behind</button><button data-v="close" aria-pressed="false">CLOSE</button><button data-v="rider" aria-pressed="false">Rider</button><button data-v="chase" aria-pressed="false">Top-down</button></div></div>
+      <div class="opt"><span class="lbl">Camera</span><div class="seg" id="optCam"><button data-v="behind" aria-pressed="true">Behind</button><button data-v="close" aria-pressed="false">CLOSE</button><button data-v="rider" aria-pressed="false">Rider</button><button data-v="nose" aria-pressed="false">Nose cam</button><button data-v="chase" aria-pressed="false">Top-down</button></div></div>
       <div class="opt"><span class="lbl">Steering</span><div class="seg" id="optSteer"><button data-v="auto" aria-pressed="true">Auto</button><button data-v="set" aria-pressed="false">Set lean</button><button data-v="hold" aria-pressed="false">Hold</button></div><span class="hint">Hold: the bike leans while you hold A or D and stands up when you let go. Set lean: A and D lean the bike more left or right and it stays there; Space stands it up. Auto: Set lean in the Rider camera, Hold in the others.</span></div>
       <div class="opt" id="optSteerRateWrap"><label for="optSteerRate">Steering speed <span id="optSteerRateV" style="color:var(--fg)"></span></label><input id="optSteerRate" type="range" min="40" max="180" step="10" value="90"><span class="hint">How fast A and D change the lean in Set lean.</span></div>
       <div class="opt" id="optSteerSmoothWrap"><label for="optSteerSmooth">Steering smoothing <span id="optSteerSmoothV" style="color:var(--fg)"></span></label><input id="optSteerSmooth" type="range" min="0" max="0.2" step="0.01" value="0.07"><span class="hint">How softly the bike follows a change of the set lean in Set lean: 0 is at once.</span></div>
@@ -1080,7 +1080,7 @@ const SET_LEAN = { stop: 5 / 3.6 };
 function steerMode() {
   const o = UI.opts.steer;
   if (o === 'set' || o === 'hold') { return o; }
-  return CAM.mode === 'rider' ? 'set' : 'hold';
+  return CAM.mode === 'rider' || CAM.mode === 'nose' ? 'set' : 'hold';
 }
 // c.leanSet is the set lean (the yellow dot on the gauge); c.leanT, the target the physics follows, eases towards it
 // (setLeanSmooth, GDD 5c-b)
@@ -6932,11 +6932,11 @@ function stretchAt(x, y) {
 // --- camera: 'behind' and 'close' = tilted chase views with their own values, 'low' = the Chase camera, a low 3D follow
 // shot (GDD 11o phase 6, chase3d.js), 'chase' = top-down rotating (GDD 11a)
 const CAM = { x: 0, y: 0, rot: 0, v: 0, ppm: 10, mode: 'behind', id: 'behind', init: false, ax: 0.5, ay: 0.6, boost: 1, w: 0, dec: 0 }; // w: wider view at speed, dec: deceleration in m/s2 (GDD 11h)
-const CAM_ORDER = ['behind', 'close', 'rider', 'chase'], // Chase ('low') is no longer offered (GDD 11w); its 3D world draws Rider
-   CAM_NAME = { behind: 'Behind', close: 'CLOSE', low: 'Chase', rider: 'Rider', chase: 'Top-down' }; // Rider: GDD 11u // C goes through them in this order
+const CAM_ORDER = ['behind', 'close', 'rider', 'nose', 'chase'], // Chase ('low') is no longer offered (GDD 11w); its 3D world draws Rider and the Nose cam (11x)
+   CAM_NAME = { behind: 'Behind', close: 'CLOSE', low: 'Chase', rider: 'Rider', nose: 'Nose cam', chase: 'Top-down' }; // Rider: GDD 11u; Nose cam: 11x // C goes through them in this order
 const camTilted = () => CAM.mode === 'behind' || CAM.mode === 'close';
-const camTuned = () => camTilted() || CAM.mode === 'low' || CAM.mode === 'rider' || CAM.mode === 'chase'; // the cameras with a tuning panel in the pause menu (GDD 11a; Top-down since 11q-f)
-const camMoves = () => camTilted() || CAM.mode === 'low' || CAM.mode === 'rider'; // the cameras Camera edit can move (GDD 11q)
+const camTuned = () => camTilted() || cam3D(CAM.mode) || CAM.mode === 'chase'; // the cameras with a tuning panel in the pause menu (GDD 11a; Top-down since 11q-f)
+const camMoves = () => camTilted() || cam3D(CAM.mode); // the cameras Camera edit can move (GDD 11q)
 // Top-down's tuning (GDD 11q-f): zoom out at speed, from which speed, and Zoom; saved in localStorage 'sgp_cam_top'
 const TOP_SET = [CAM_SET.find(d => d.k === 'zs'), CAM_SET.find(d => d.k === 'zFrom'), CAM_SET.find(d => d.k === 'zoom')];
 const TOP_DEF = Object.freeze({ zs: 2.6, zFrom: 35, zoom: 1 }), TOP_KEY = 'sgp_cam_top';
@@ -6959,12 +6959,13 @@ function topReset() { for (const d of TOP_SET) { topSet(d, TOP_DEF[d.k], true); 
 // the values again, also for the camera in use (after an own camera was replaced)
 function setCamMode(m, force) {
   const o = camEntry(m); let base = o ? o.base : m;
-  if ((base === 'low' || base === 'rider') && !lowAvail()) { m = base = 'behind'; }
+  if (cam3D(base) && !lowAvail()) { m = base = 'behind'; }
   if (!CAM_NAME[base] || (!force && CAM.id === m && CAM.mode === base)) { return; }
   CAM.id = m; CAM.mode = base;
   if (o && base in CAM_KEY) { CAM_VAL[m] = o.values; CAM_DEF[m] = o.saved; camLoad(m); } else if (base in CAM_KEY) { camLoad(base); }
   if (base === 'low') { lowLoad(o ? m : null); }
   if (base === 'rider') { riderLoad(o ? m : null); }
+  if (base === 'nose') { noseLoad(o ? m : null); }
   CAM.init = false; resize();
 }
 function updateCamera(dt) {
@@ -6995,6 +6996,7 @@ function updateCamera(dt) {
   CAM.boost = camTilted() ? Math.max(1, TILT.minLen / (2.5 * PHYS.VS * CAM.ppm)) : 1; // keep bikes readable when zoomed out
   if (CAM.mode === 'low') lowFollow(b, dt); // the Chase camera's lagged heading (GDD 11o phase 6)
   if (CAM.mode === 'rider') riderBody(b, dt); // the rider's body under the Rider camera (GDD 11u-b)
+  if (CAM.mode === 'nose') noseTick(dt); // the Nose cam's vibration clock (GDD 11x)
 }
 function worldToCanvas(x, y) {
   const dx = x - CAM.x, dy = y - CAM.y, c = Math.cos(CAM.rot), s = Math.sin(CAM.rot);
@@ -9107,10 +9109,10 @@ function lowReset() {
 // Chase can be used: 3D graphics, not a phone (until it shows 60 fps on one), WebGL running
 function lowAvail() { return useBike3D() && !coarseMQ.matches && gl3DInit(); }
 // the Chase camera is in use
-function lowOn() { return (CAM.mode === 'low' || CAM.mode === 'rider') && lowAvail(); } // the Rider camera (GDD 11u) is drawn by the same 3D world
-// the values of the 3D camera in use: Rider's (GDD 11u) or Chase's; the view distance, haze, zoom, zoom out and speed
+function lowOn() { return cam3D(CAM.mode) && lowAvail(); } // the Rider camera (GDD 11u) and the Nose cam (11x) are drawn by the same 3D world
+// the values of the 3D camera in use: Rider's (GDD 11u), the Nose cam's (11x) or Chase's; the view distance, haze, zoom, zoom out and speed
 // vision settings have the same names in both
-function lowV() { return CAM.mode === 'rider' ? RIDER_VAL : LOW_VAL; }
+function lowV() { return { rider: RIDER_VAL, nose: NOSE_VAL }[CAM.mode] || LOW_VAL; }
 // a game point (metres, y down the top-down screen, z up) in the Chase frame
 function lowMap(x, y, z) { return [x, -y, z]; }
 
@@ -9145,7 +9147,7 @@ function lowZoomFov(fov, v = 0) { const V = lowV(); return Math.min(150, 2 * Mat
 // horizon point straight ahead (for the sky and the speed lines)
 function lowCamera(b, sx, sy) {
   if (!LOW.cam) { LOW.cam = new THREE.PerspectiveCamera(LOW_VAL.fov, 1, LOW_FIX.near, LOW_VAL.range * 1.5); }
-  const cam = LOW.cam, { eye, dir, fov, up } = CAM.mode === 'rider' ? riderEye(b, sx, sy) : lowEye(b, sx, sy), n = Math.hypot(...dir) || 1;
+  const cam = LOW.cam, { eye, dir, fov, up } = ({ rider: riderEye, nose: noseEye }[CAM.mode] || lowEye)(b, sx, sy), n = Math.hypot(...dir) || 1;
   cam.fov = fov; cam.far = lowV().range * 1.5; cam.aspect = VW / VH; cam.updateProjectionMatrix();
   cam.position.set(...eye); cam.up.set(...(up || [0, 0, 1])); cam.lookAt(eye[0] + dir[0] / n, eye[1] + dir[1] / n, eye[2] + dir[2] / n); cam.updateMatrixWorld();
   LOW.eye = eye; LOW.yaw = Math.atan2(-dir[1], dir[0]); // the view's heading in game terms
@@ -9329,10 +9331,10 @@ function lowScenery(r, ex, ey) {
 function lowDraw(list) {
   const b = W.player;
   if (!b || !gl3DInit()) { gl3DShow(false); return false; }
-  const rider = CAM.mode === 'rider'; if (rider) { list = list.filter(k => k !== b); } // Rider: the eye is inside the player's bike, its cockpit is drawn instead (GDD 11u)
+  const rider = CAM.mode === 'rider', inBike = rider || CAM.mode === 'nose'; if (inBike) { list = list.filter(k => k !== b); } // Rider: the eye is inside the player's bike, its cockpit is drawn instead (GDD 11u); Nose cam: the eye is ahead of it, nothing of it in view (11x)
   lowInit(); lowHaze(); gl3DPrune(list); gl3DShow(true); gl3DSize(); tileWallsSync(!PERF.noWalls);
   let sx = 0, sy = 0; if (HUD.shake > 0.01) { sx = (Math.random() - 0.5) * 8 * HUD.shake; sy = (Math.random() - 0.5) * 8 * HUD.shake; }
-  const A = rider ? 0 : speedVib(); if (A > 0) { sx += (Math.random() - 0.5) * 2 * A; sy += (Math.random() - 0.5) * 2 * A; } // Rider: its own sway and vibration instead (GDD 11u-b)
+  const A = inBike ? 0 : speedVib(); if (A > 0) { sx += (Math.random() - 0.5) * 2 * A; sy += (Math.random() - 0.5) * 2 * A; } // Rider and Nose cam: their own sway and vibration instead (GDD 11u-b, 11x)
   const k = 0.004;
   const cam = lowCamera(b, sx * k, sy * k); // px of the tilted cameras' shake as a few millimetres
   let t = performance.now();
@@ -9481,17 +9483,24 @@ function riderEye(b, sx = 0, sy = 0) {
   }
   const f = gl3DBikeFrame(b, lowMap, 1), E = COCKPIT.eye;
   const o = RIDER.body.off, eye = riderPoint(f, [E[0] + V.fwd / 100 + o[0], E[1] - V.side / 100 + o[1], E[2] + V.up / 100 + o[2]]); // the body's offset (GDD 11u-b)
+  const out = riderLook(f, V, eye, riderSway(b, fov), sx, sy); out.fov = fov;
+  return out;
+}
+// the view from eye (Chase frame) on the bike frame f with the values V (Look down, Horizon roll): the view V.down
+// below the bike's forward axis; roll 0: the camera's up is the world's (level horizon), 1: the bike's (the world
+// tilts); sway [up, across, roll] in radians turns it a little; sx, sy (metres) shake the eye. Returns { eye, dir, up }
+function riderLook(f, V, eye, sway, sx = 0, sy = 0) {
   const X = riderUnit(f.X), Z = riderUnit(f.Z), d = V.down * Math.PI / 180, cd = Math.cos(d), sd = Math.sin(d);
   const h = riderUnit([X[0], X[1], 0]), pitch = Math.asin(clamp(X[2], -1, 1)), dl = d - pitch; // level: below the horizontal heading
   const dir0 = [h[0] * Math.cos(dl), h[1] * Math.cos(dl), -Math.sin(dl)], dir1 = X.map((k, i) => k * cd - Z[i] * sd);
   const w = V.roll / 100, dir0w = riderUnit(dir0.map((k, i) => k + (dir1[i] - k) * w)), up0 = riderUnit([Z[0] * w, Z[1] * w, 1 - w + Z[2] * w]);
   const cross = (a, c) => [a[1] * c[2] - a[2] * c[1], a[2] * c[0] - a[0] * c[2], a[0] * c[1] - a[1] * c[0]];
-  const r0 = riderUnit(cross(dir0w, up0)), [su, sa, sr] = riderSway(b, fov); // sway and vibration (GDD 11u-b): small turns of the view
+  const r0 = riderUnit(cross(dir0w, up0)), [su, sa, sr] = sway; // sway and vibration (GDD 11u-b): small turns of the view
   const dir = riderUnit(dir0w.map((k, i) => k + up0[i] * su + r0[i] * sa));
   let up = up0.map((k, i) => k + r0[i] * sr); const dot = up[0] * dir[0] + up[1] * dir[1] + up[2] * dir[2];
   up = riderUnit(up.map((k, i) => k - dir[i] * dot));
   const right = riderUnit(cross(dir, up));
-  return { eye: eye.map((k, i) => k + right[i] * sx + up[i] * sy), dir, up, fov };
+  return { eye: eye.map((k, i) => k + right[i] * sx + up[i] * sy), dir, up };
 }
 // the vertical field of view (deg) of the camera for fov degrees across the screen, through Zoom and zoom out at speed
 function riderFov(fov) { return lowZoomFov(2 * Math.atan(Math.tan(fov * Math.PI / 360) / (VW / VH)) * 180 / Math.PI, CAM.v); }
@@ -9626,16 +9635,214 @@ function riderCockpit(r, b, cam, glass = false) {
   r.render(RIDER.scene, c);
   return true;
 }
+// --- the Nose cam (GDD 11x): the TV onboard look, a camera bolted to the bike's nose with no part of the bike in view,
+// the picture tilting with the lean (Horizon roll 100 %), and one round gauge on the HUD (speed, lean, rpm, gears)
+// instead of the dashboard (Petr's video, shots/reference/dash/). Drawn by Chase's 3D world, as Rider, but with no
+// cockpit pass and without the player's bike, so it costs less than Chase. Inside the code the camera is 'nose'.
+const NOSE_SET = [
+  { k: 'fwd', lbl: 'Eye forward', unit: 'cm', min: -40, max: 40, step: 1 },
+  { k: 'up', lbl: 'Eye up', unit: 'cm', min: -40, max: 40, step: 1 },
+  { k: 'side', lbl: 'Eye side', unit: 'cm', min: -40, max: 40, step: 1 }, // to the bike's right (+) or left (-)
+  { k: 'down', lbl: 'Look down', unit: '\u00B0', min: 0, max: 30, step: 0.5 },
+  { k: 'fov', lbl: 'Field of view (across)', unit: '\u00B0', min: 50, max: 110, step: 0.5 },
+  { k: 'roll', lbl: 'Horizon roll', unit: '%', min: 0, max: 100, step: 5 }, // 100: the world tilts with the bike; 0: the horizon level
+  { k: 'vib', lbl: 'Vibration', unit: 'px', min: 0, max: 4, step: 0.5 },
+  ...LOW_SET.filter(d => ['range', 'haze', 'zoom', 'zs', 'zFrom', 'vv0', 'vv1', 'vs'].includes(d.k)), // shared with Chase (GDD 11q-b to 11s)
+];
+const NOSE_DEF = Object.freeze({ fwd: 0, up: 0, side: 0, down: 4, fov: 80, roll: 100, vib: 1.5, range: 600, haze: 40, zoom: 1, zs: 1, zFrom: 100, vv0: 150, vv1: 330, vs: 100 });
+const NOSE_KEY = 'sgp_cam_nose';
+// NOSE_VAL: the values in use, the Nose cam's own (NOSE_MINE, saved in 'sgp_cam_nose') or an own or added camera made
+// from it (NOSE_CUR is its id, as RIDER_CUR for Rider)
+const NOSE_VAL = Object.assign({}, NOSE_DEF);
+try {
+  const s = JSON.parse(localStorage.getItem(NOSE_KEY) || 'null');
+  if (s && typeof s === 'object') for (const d of NOSE_SET) { const v = +s[d.k]; if (d.k in s && isFinite(v)) NOSE_VAL[d.k] = clamp(v, d.min, d.max); }
+} catch { /* saved values unreadable or storage blocked: the defaults stay */ }
+const NOSE_MINE = Object.assign({}, NOSE_VAL);
+let NOSE_CUR = null;
+// eye: the camera on the nose in bike metres (forward, left, up); vib: the vibration's size as Rider's (RIDER_BODY.vib)
+// gauge: its share of the screen height, its least size (css px) and the gap under it; lean: the lean arc's full scale
+// and colour steps (deg); rpm: the rpm arc's start, colour steps and shift light (as the dashboard's)
+const NOSE_FIX = {
+  eye: [0.55, 0, 0.80],
+  gauge: { share: 0.3, min: 200, pad: 16 },
+  lean: { full: 64, steps: [[45, '#3ad17a'], [52, '#ffcf1f'], [58, '#ff8a1f'], [Infinity, '#e3312a']], big: 50 },
+  rpm: { from: 4000, steps: [[14000, '#3ad17a'], [16500, '#ffcf1f'], [Infinity, '#e3312a']], shift: 17300 },
+};
+// t: the vibration's clock (s); tilt: the horizon's tilt on screen now (radians, + its right end down); base: the
+// gauge's still parts, drawn once per size
+const NOSE = { t: 0, tilt: 0, base: null };
+
+// puts the values of the Nose cam (id null) or of own or added camera id made from it into NOSE_VAL; returns NOSE_VAL
+function noseLoad(id) {
+  const o = id ? camEntry(id) : null; NOSE_CUR = o ? id : null;
+  return Object.assign(NOSE_VAL, o ? o.values : NOSE_MINE);
+}
+// where the values of the Nose cam in use are kept
+function noseStore() { const o = NOSE_CUR && camEntry(NOSE_CUR); return o ? o.values : NOSE_MINE; }
+// saves them; false when the storage is blocked or full
+function noseSave() {
+  if (NOSE_CUR && camEntry(NOSE_CUR)) { return camKeep(NOSE_CUR); }
+  try { localStorage.setItem(NOSE_KEY, JSON.stringify(NOSE_MINE)); return true; } catch { return false; }
+}
+// sets one tuning value (display units), clamped, saved when asked; returns the value kept
+function noseSet(d, v, save) {
+  v = +v; if (!isFinite(v)) { v = NOSE_DEF[d.k]; }
+  v = clamp(v, d.min, d.max); NOSE_VAL[d.k] = v; noseStore()[d.k] = v; visPair(d.k, v, NOSE_VAL, noseStore());
+  if (save) { noseSave(); }
+  return v;
+}
+// back to the defaults (an own camera: to its saved values; an added one: to the values as added), saved
+function noseReset() {
+  const o = NOSE_CUR && camEntry(NOSE_CUR);
+  Object.assign(noseStore(), o ? o.saved : NOSE_DEF); Object.assign(NOSE_VAL, noseStore()); noseSave();
+}
+// the Nose cam is in use
+function noseOn() { return CAM.mode === 'nose' && lowAvail(); }
+// the vibration's clock runs on dt seconds
+function noseTick(dt) { NOSE.t += dt; return NOSE.t; }
+// the camera's vibration now (radians: up, across, roll) for bike b: Rider's fine vibration above 10 Hz (GDD 11u-b),
+// growing with speed to full at 250 km/h, 1.5 times on a kerb, scaled by the Vibration slider; no slow sway (the
+// camera is bolted to the bike); none while the game is still or with Speed effects off
+function noseSway(b, vfov) {
+  if (!fxLive() || b.crashed) { return [0, 0, 0]; }
+  const P = RIDER_BODY, kmh = b.v * 3.6, k = sstep(kmh / P.full) * NOSE_VAL.vib / 1.5;
+  T.project(b.x, b.y, b.i ?? -1, VIBP);
+  const kerb = kmh > 50 && T.surface(VIBP.i, VIBP.s, VIBP.d) === SURF.KERB ? P.kerb : 1, f = vfov * Math.PI / 180;
+  const ch = (m, ph) => riderNoise(NOSE.t, P.vib.hz, ph) * m / 0.41;
+  return [k * kerb * ch(P.vib.amp * f, 3), k * kerb * ch(P.vib.amp * f, 4), k * kerb * ch(P.vib.roll * Math.PI / 180, 5)];
+}
+// the eye, the view and the camera's up for bike b in the Chase frame (sx, sy: shake in metres): on the nose
+// (NOSE_FIX.eye moved by the Eye sliders), fixed to the bike, the view and roll as Rider's (riderLook). While the
+// rider is down the camera stays and watches the rider. Keeps the horizon's tilt on screen for the gauge
+function noseEye(b, sx = 0, sy = 0) {
+  const V = NOSE_VAL, fov = riderFov(V.fov);
+  if (b.crashed && b.crash && LOW.eye) {
+    const e = LOW.eye, r = b.crash.rd; NOSE.tilt = 0;
+    return { eye: e, dir: [r.x - e[0], -r.y - e[1], 0.5 - e[2]], up: [0, 0, 1], fov };
+  }
+  const f = gl3DBikeFrame(b, lowMap, 1), E = NOSE_FIX.eye;
+  const eye = riderPoint(f, [E[0] + V.fwd / 100, E[1] - V.side / 100, E[2] + V.up / 100]);
+  const out = riderLook(f, V, eye, noseSway(b, fov), sx, sy); out.fov = fov;
+  const d = out.dir, u = out.up; // the camera's right (dir x up): its rise is the horizon's tilt on screen
+  NOSE.tilt = Math.asin(clamp(d[0] * u[1] - d[1] * u[0], -1, 1));
+  return out;
+}
+
+// --- the gauge (GDD 11x 2), on the HUD layer
+// the gauge's radius (css px) for a screen vh px tall
+function noseGaugeR(vh) { return Math.max(NOSE_FIX.gauge.min, vh * NOSE_FIX.gauge.share) / 2; }
+// the colour of a step list ([[upTo, colour], ...]) at value v
+function noseStepCol(steps, v) { return steps.find(s => v <= s[0])[1]; }
+// the lean arc's colour for deg degrees of lean; red while the tyres slide
+function noseLeanCol(deg, slip) { return slip > 0.08 ? '#e3312a' : noseStepCol(NOSE_FIX.lean.steps, deg); }
+// the rpm arc's share lit (0..1) at rpm, from 4,000 to the redline
+function noseRpmShare(rpm) { return clamp((rpm - NOSE_FIX.rpm.from) / (PHYS.redline - NOSE_FIX.rpm.from), 0, 1); }
+// the gauge's still parts for radius R (css px) at pixel ratio dpr: the see-through disc, the grey band, the thin outer
+// ring, the ticks at 9, 12 and 6 o'clock and the black centre; a canvas 2.3 R across, made again only when R or dpr change
+function noseGaugeBase(R, dpr) {
+  const key = R + '|' + dpr;
+  if (NOSE.base && NOSE.base.key === key) { return NOSE.base; }
+  const S = Math.ceil(2.3 * R * dpr), c = mkCanvas(S, S), g = c.getContext('2d'), m = S / 2 / dpr;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const ring = (r, w, col) => { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.arc(m, m, r, 0, TAU); g.stroke(); };
+  g.fillStyle = 'rgba(14,18,22,.55)'; g.beginPath(); g.arc(m, m, R, 0, TAU); g.fill();
+  ring(R * 0.93, R * 0.05, 'rgba(190,196,202,.35)'); ring(R, 1.5, 'rgba(235,240,245,.75)');
+  g.strokeStyle = '#f4f6f8'; g.lineWidth = 2.5; g.beginPath();
+  for (const [x, y] of [[-1, 0], [0, -1], [0, 1]]) { g.moveTo(m + x * R * 0.96, m + y * R * 0.96); g.lineTo(m + x * R * 1.13, m + y * R * 1.13); }
+  g.stroke();
+  g.fillStyle = 'rgba(42,47,52,.7)'; g.beginPath(); g.arc(m, m, R * 0.86, 0, Math.PI); g.fill(); // the darker lower band behind the gears
+  g.fillStyle = 'rgba(5,7,9,.9)'; g.beginPath(); g.arc(m, m, R * 0.5, 0, TAU); g.fill();
+  NOSE.base = { key, c, size: S / dpr };
+  return NOSE.base;
+}
+// one bar of an arc around the gauge's centre (cx, cy): radius r, width w, from angle a0 to a1, in colour col
+function noseSeg(cx, cy, r, w, a0, a1, col) { ctx.strokeStyle = col; ctx.lineWidth = w; ctx.beginPath(); ctx.arc(cx, cy, r, Math.min(a0, a1), Math.max(a0, a1)); ctx.stroke(); }
+// the lean arc for bike b: 16 bars a side from 12 o'clock towards the lean's side, each lit in the colour of the lean it
+// stands for (red while sliding); the empty bars faint on both sides
+function noseLeanArc(b, cx, cy, R) {
+  const L = NOSE_FIX.lean, deg = Math.abs(b.lean || 0) * 180 / Math.PI, side = (b.lean || 0) < 0 ? -1 : 1;
+  const n = 16, step = Math.PI / 2 / n, lit = Math.round(Math.min(deg, L.full) / L.full * n);
+  for (let k = 0; k < n; k++) {
+    for (const sd of [-1, 1]) {
+      const a = -Math.PI / 2 + sd * k * step, on = sd === side && k < lit;
+      noseSeg(cx, cy, R * 0.8, R * 0.13, a + sd * step * 0.12, a + sd * step * 0.88, on ? noseLeanCol((k + 1) / n * L.full, b.slip) : 'rgba(255,255,255,.07)');
+    }
+  }
+  return lit;
+}
+// the rpm arc for bike b around the bottom of the centre, left to right, 30 bars in the dashboard's colours, flashing
+// blue at the shift point (now: ms); returns the bars lit
+function noseRpmArc(b, cx, cy, R, now) {
+  const F = NOSE_FIX.rpm, rpm = b.rpmVis || b.rpm || 0, nr = 30, lit = Math.ceil(noseRpmShare(rpm) * nr), flash = rpm > F.shift && (now / 70 | 0) % 2;
+  for (let k = 0; k < nr; k++) {
+    const a = Math.PI - (k + 0.1) / nr * Math.PI, at = F.from + (k + 1) / nr * (PHYS.redline - F.from);
+    let col = 'rgba(255,255,255,.08)'; if (k < lit) { col = flash ? '#4cc3ff' : noseStepCol(F.steps, at); }
+    noseSeg(cx, cy, R * 0.56, R * 0.07, a, a - 0.8 / nr * Math.PI, col);
+  }
+  return lit;
+}
+// the gears 1 to 6 around the bottom, the one in use large and yellow; N in neutral, A with the automatic gearbox
+function noseGears(b, cx, cy, R) {
+  for (let g = 1; g <= 6; g++) {
+    const a = (90 + (3.5 - g) * 19) * Math.PI / 180, on = g === b.gear, r = R * 0.73;
+    txt(String(g), cx + Math.cos(a) * r, cy + Math.sin(a) * r, on ? R * 0.2 : R * 0.1, on ? gearCol(b) : 'rgba(220,190,60,.55)', on ? 800 : 600, 'center');
+  }
+  if (b.gear < 1) { txt('N', cx, cy + R * 0.73, R * 0.2, '#ffcf1f', 800, 'center'); }
+  if (b.auto) { txt('A', cx + R * 0.5, cy + R * 0.8, R * 0.09, '#8d9aa4', 700, 'center'); }
+}
+// the horizon line and the needle at right angles to it, turned by the horizon's tilt t: the true level and vertical
+// in the picture; the throttle (right, green) and brake (left, red) bars of controls ctl on the centre's middle line
+function noseLevel(t, ctl, cx, cy, R) {
+  const c = Math.cos(t), s = Math.sin(t);
+  ctx.strokeStyle = 'rgba(235,240,245,.85)'; ctx.lineWidth = 1.5; ctx.beginPath();
+  for (const k of [-1, 1]) { ctx.moveTo(cx + k * c * R * 0.5, cy + k * s * R * 0.5); ctx.lineTo(cx + k * c * R * 1.15, cy + k * s * R * 1.15); }
+  ctx.stroke();
+  ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(cx + s * R * 0.5, cy - c * R * 0.5); ctx.lineTo(cx + s * R * 1.18, cy - c * R * 1.18); ctx.stroke();
+  const bw = R * 0.44, bh = Math.max(2, R * 0.035), thr = clamp(ctl.thr || 0, 0, 1), brk = clamp(ctl.brk || 0, 0, 1);
+  ctx.fillStyle = '#7ed321'; ctx.fillRect(cx, cy - bh / 2, bw * thr, bh);
+  ctx.fillStyle = '#e3312a'; ctx.fillRect(cx - bw * brk, cy - bh / 2, bw * brk, bh);
+}
+// the centre for bike b: km/h large and mph under it; from 50 deg of lean the lean large (in the lean arc's colour)
+// with LEAN ANGLE and km/h under it
+function noseCentre(b, cx, cy, R) {
+  const deg = Math.abs(b.lean || 0) * 180 / Math.PI, kmh = Math.round(b.v * 3.6), big = deg >= NOSE_FIX.lean.big;
+  const rows = big ? [Math.round(deg) + '\u00B0', 'LEAN ANGLE', String(kmh), 'km/h'] : [String(kmh), 'km/h', String(Math.round(kmh / 1.609344)), 'mph'];
+  txt(rows[0], cx, cy - R * 0.22, R * 0.27, big ? noseLeanCol(deg, b.slip) : '#fff', 800, 'center');
+  txt(rows[1], cx, cy - R * 0.06, R * 0.075, '#e9edf0', 700, 'center');
+  txt(rows[2], cx, cy + R * 0.17, R * 0.17, '#fff', 700, 'center');
+  txt(rows[3], cx, cy + R * 0.3, R * 0.065, '#c9d2d8', 600, 'center');
+  return rows;
+}
+// the race number tab on the right of the gauge, the number of bike b in team colour 1 (fictional numbers and teams, GDD 15)
+function noseTab(b, cx, cy, R) {
+  const tx = cx + R * 1.06, tw = R * 0.62, th = R * 0.34, Tm = TEAMS[clamp(b.team | 0, 0, TEAMS.length - 1)];
+  ctx.fillStyle = 'rgba(30,34,38,.85)'; ctx.fillRect(tx, cy - th / 2 + R * 0.12, tw, th);
+  ctx.fillStyle = '#dfe6ec'; ctx.fillRect(tx + tw + 3, cy - th / 2 + R * 0.08, 3, th + R * 0.08);
+  txt(String(b.num ?? ''), tx + tw / 2, cy + R * 0.12, th * 0.75, Tm.c1, 800, 'center', true);
+}
+// the gauge for bike b, centred across the screen, its bottom 16 px above the screen's edge: the still parts, then the
+// moving ones (lean arc, rpm arc, gears, horizon line and needle with the pedal bars, centre, number tab). Returns its
+// centre and radius
+function drawNoseGauge(b) {
+  const R = noseGaugeR(VH), cx = VW / 2, cy = VH - NOSE_FIX.gauge.pad - R * 1.13, base = noseGaugeBase(R, DPR);
+  ctx.drawImage(base.c, cx - base.size / 2, cy - base.size / 2, base.size, base.size);
+  noseLeanArc(b, cx, cy, R); noseRpmArc(b, cx, cy, R, performance.now());
+  ctx.textBaseline = 'middle';
+  noseGears(b, cx, cy, R); noseLevel(NOSE.tilt, b.ctl || {}, cx, cy, R); noseCentre(b, cx, cy, R); noseTab(b, cx, cy, R);
+  ctx.textBaseline = 'alphabetic';
+  return { cx, cy, R };
+}
 // --- own cameras and Camera edit (GDD 11q). An own camera is a copy of Behind, CLOSE or Chase (its base) with its own
 // values, saved under a name in localStorage 'sgp_cams_own' and picked like the built-in cameras (C, start screen,
 // replay). Camera edit moves the camera in use with the keys, with the game frozen (Space plays it on autopilot).
-const OWN_KEY = 'sgp_cams_own', OWN_MAX = 6, OWN_NAME_MAX = 14, OWN_BASES = ['behind', 'close', 'low', 'rider'];
+const OWN_KEY = 'sgp_cams_own', OWN_MAX = 6, OWN_NAME_MAX = 14, OWN_BASES = ['behind', 'close', 'low', 'rider', 'nose'];
 const OWN = { list: [] }; // { id: 'own1', name, base, values, saved }, values in the base's slider units
 
 // the sliders of a camera base: Chase's or the tilted cameras'
-function ownSet(base) { return { low: LOW_SET, rider: RIDER_SET }[base] || CAM_SET; }
+function ownSet(base) { return { low: LOW_SET, rider: RIDER_SET, nose: NOSE_SET }[base] || CAM_SET; }
 // a base's default values (display units)
-function ownDefaults(base) { return { low: LOW_DEF, rider: RIDER_DEF }[base] || CAM_DEF[base]; }
+function ownDefaults(base) { return { low: LOW_DEF, rider: RIDER_DEF, nose: NOSE_DEF }[base] || CAM_DEF[base]; }
 // values for a base from src: each setting clamped to its slider, missing or unreadable ones taken from fill
 function ownValues(base, src, fill) {
   const out = {}, s = src && typeof src === 'object' ? src : {};
@@ -9716,6 +9923,7 @@ function camValues(id) {
   const o = camEntry(id); if (o) { return o.values; }
   if (id === 'low') { return LOW_CUR ? LOW_MINE : LOW_VAL; }
   if (id === 'rider') { return RIDER_CUR ? RIDER_MINE : RIDER_VAL; }
+  if (id === 'nose') { return NOSE_CUR ? NOSE_MINE : NOSE_VAL; }
   return CAM_VAL[id] || null;
 }
 // saves the values of camera id as an own camera named name. replace: the id of the own camera it overwrites (same
@@ -9786,7 +9994,8 @@ const CAMED_KEYS = {
   low: { KeyW: ['dist', -1], ArrowUp: ['dist', -1], KeyS: ['dist', 1], ArrowDown: ['dist', 1], KeyR: ['height', 1], KeyF: ['height', -1], KeyA: ['side', -1], ArrowLeft: ['side', -1], KeyD: ['side', 1], ArrowRight: ['side', 1], KeyT: ['zoom', 1], KeyG: ['zoom', -1], KeyY: ['down', 1], KeyH: ['down', -1], KeyZ: ['fov', -1], KeyX: ['fov', 1], KeyQ: ['range', -1], KeyE: ['range', 1], KeyI: ['haze', 1], KeyK: ['haze', -1], KeyU: ['zs', -1], KeyJ: ['zs', 1] },
   rider: { KeyW: ['fwd', 1], ArrowUp: ['fwd', 1], KeyS: ['fwd', -1], ArrowDown: ['fwd', -1], KeyR: ['up', 1], KeyF: ['up', -1], KeyA: ['side', -1], ArrowLeft: ['side', -1], KeyD: ['side', 1], ArrowRight: ['side', 1], KeyT: ['zoom', 1], KeyG: ['zoom', -1], KeyY: ['down', 1], KeyH: ['down', -1], KeyZ: ['fov', -1], KeyX: ['fov', 1], KeyQ: ['range', -1], KeyE: ['range', 1], KeyI: ['haze', 1], KeyK: ['haze', -1], KeyU: ['zs', -1], KeyJ: ['zs', 1] }, // GDD 11u
 };
-const CAMED_HELP = [['W S', { tilt: 'camera distance', low: 'closer, further', rider: 'eye forward, back' }], ['R F', { tilt: 'tilt', low: 'up, down', rider: 'eye up, down' }], ['A D', { tilt: 'bike lower, higher', low: 'left, right', rider: 'eye left, right' }], ['T G', 'zoom in, out'], ['Y H', { low: 'look down', rider: 'look down' }], ['Z X', { tilt: 'ground narrower, wider', low: 'view narrower, wider', rider: 'view narrower, wider' }], ['Q E', { tilt: 'ground depth', low: 'view distance', rider: 'view distance' }], ['I K', { tilt: 'haze thinner, thicker', low: 'haze later, sooner', rider: 'haze later, sooner' }], ['U J', 'zoom out at speed less, more']];
+CAMED_KEYS.nose = CAMED_KEYS.rider; // the Nose cam moves as Rider (GDD 11x)
+const CAMED_HELP = [['W S', { tilt: 'camera distance', low: 'closer, further', rider: 'eye forward, back', nose: 'eye forward, back' }], ['R F', { tilt: 'tilt', low: 'up, down', rider: 'eye up, down', nose: 'eye up, down' }], ['A D', { tilt: 'bike lower, higher', low: 'left, right', rider: 'eye left, right', nose: 'eye left, right' }], ['T G', 'zoom in, out'], ['Y H', { low: 'look down', rider: 'look down', nose: 'look down' }], ['Z X', { tilt: 'ground narrower, wider', low: 'view narrower, wider', rider: 'view narrower, wider', nose: 'view narrower, wider' }], ['Q E', { tilt: 'ground depth', low: 'view distance', rider: 'view distance', nose: 'view distance' }], ['I K', { tilt: 'haze thinner, thicker', low: 'haze later, sooner', rider: 'haze later, sooner', nose: 'haze later, sooner' }], ['U J', 'zoom out at speed less, more']];
 // on: editing; from: where it was entered ('play' riding, 'pause' the pause menu, 'replay'); start: the values then (undo);
 // run: playing on autopilot; auto: the player's autopilot before; held: seconds each held key has been down
 // peek: seconds left showing the view as at 300 km/h, after U or J (GDD 11q-f)
@@ -9795,15 +10004,16 @@ const CAMED = { on: false, from: null, start: null, run: false, auto: false, hel
 function camZoomV(v) { return CAMED.on && CAMED.peek > 0 ? 300 / 3.6 : v; }
 
 // the key set of the camera in use
-function camEdKind() { return CAM.mode === 'low' || CAM.mode === 'rider' ? CAM.mode : 'tilt'; }
+function camEdKind() { return cam3D(CAM.mode) ? CAM.mode : 'tilt'; }
 // edit mode can be used: a session or a replay, a camera with sliders, not on a touch screen
 function camEdCan() { return (UI.state === 'play' || UI.state === 'replay') && camMoves() && !TouchCtl.on; }
 // a setting of the camera in use, display units
-function camEdGet(d) { return CAM.mode === 'low' || CAM.mode === 'rider' ? lowV()[d.k] : camGet(d); }
+function camEdGet(d) { return cam3D(CAM.mode) ? lowV()[d.k] : camGet(d); }
 // sets a setting of the camera in use (clamped and saved, as its slider does) and shows it at once; returns the value
 function camEdPut(d, v) {
   if (CAM.mode === 'low') { return lowSet(d, v, true); }
   if (CAM.mode === 'rider') { return riderSet(d, v, true); }
+  if (CAM.mode === 'nose') { return noseSet(d, v, true); }
   v = camSet(d, v, true); if (d.rs) { resize(); } CAM.init = false;
   return v;
 }
@@ -9818,7 +10028,7 @@ function camEdStep(code, n, fine) {
 // metres of road ahead of the bike before the haze starts: Chase, Haze start of the View distance; Behind and CLOSE,
 // from the bike's row on the ground picture to the haze band, at the current zoom (GDD 11q-b)
 function camEdAhead() {
-  if (CAM.mode === 'low' || CAM.mode === 'rider') { return lowV().range * lowV().haze / 100; }
+  if (cam3D(CAM.mode)) { return lowV().range * lowV().haze / 100; }
   return Math.max(0, Math.min(RH * (1 - TILT.haze), camEdTop()) - tiltBikeH()) / CAM.ppm;
 }
 // the ground depth (canvas px) seen at the top of the screen now, Infinity when the horizon is on screen (GDD 11q-c)
@@ -9829,7 +10039,7 @@ function camEdTop() {
 // what ends the clear view (GDD 11q-c): Chase its View distance; Behind and CLOSE the top of the screen, the haze (To
 // screen top, or a thick haze), or the Ground depth
 function camEdLimit() {
-  if (CAM.mode === 'low' || CAM.mode === 'rider') { return 'view distance'; }
+  if (cam3D(CAM.mode)) { return 'view distance'; }
   if (camEdTop() < RH * (1 - TILT.haze)) { return 'screen top'; }
   return tiltAuto() ? 'haze' : 'ground depth';
 }
@@ -10036,7 +10246,7 @@ function drawPhoneDash(b) {
 function hudMode() {
   const o = UI.opts.hud;
   if (o === 'full' || o === 'compact') { return o; }
-  return CAM.mode === 'rider' ? 'compact' : 'full';
+  return CAM.mode === 'rider' || CAM.mode === 'nose' ? 'compact' : 'full';
 }
 // the rider to measure the gap to (GDD 11v): in a race the one a place ahead (in the lead the one behind, dir -1);
 // otherwise the nearest bike or shown ghost ahead on the track within 1 km. Returns { o, dir, s (seconds), m (metres) }
@@ -10131,7 +10341,7 @@ function drawHUD(dt) {
   const small = VW < 760;
   const ph = TouchCtl.on, st = standings(), pos = st.indexOf(b) + 1, tiny = VW < 640, cy = PAD;
   if (ph) fuelWarn(b);
-  if (ph) drawPhoneDash(b); else {
+  if (ph) drawPhoneDash(b); else if (noseOn()) { const G = drawNoseGauge(b); drawLongLapBoard(b, G.cy - G.R * 1.13); } else { // the Nose cam's gauge instead of the dashboard (GDD 11x)
   // ---- dashboard (bottom-left)
   const dw = small ? 270 : 330, dh = 138, dx = PAD, dy = VH - dh - PAD;
   drawLongLapBoard(b, dy);
@@ -10165,8 +10375,8 @@ function drawHUD(dt) {
   txt('LEAN', lx + lr + 8, ly, 11, '#8d9aa4', 600);
   if (b.slip > 0.08) txt('SLIDE', lx, ly + 18, 13, '#e3312a', 800, 'center');
   }
-  // ---- right status panel: fuel / damage / aids (not on phones)
-  if (!ph) {
+  // ---- right status panel: fuel / damage / aids (not on phones, not in the Nose cam, GDD 11x)
+  if (!ph && !noseOn()) {
   const rw = small ? 200 : 236, rh = 138, rx = tiny ? PAD : VW - rw - PAD, ry = tiny ? dy - rh - 8 : VH - rh - PAD;
   panel(rx, ry, rw, rh);
   txt('FUEL', rx + 14, ry + 24, 13, '#8d9aa4', 600);
@@ -10540,7 +10750,7 @@ window.addEventListener('keydown', e => {
   if (PERF.on && e.code === 'Digit9') perfNo3D();
 });
 // the camera base is drawn in Chase's 3D world: Chase or Rider (GDD 11o phase 6, 11u)
-function cam3D(base) { return base === 'low' || base === 'rider'; }
+function cam3D(base) { return base === 'low' || base === 'rider' || base === 'nose'; }
 // C and the replay Camera button: Behind -> CLOSE -> Chase -> own cameras -> Top-down -> Behind; also sets the
 // start-screen option (GDD 11a, 11q)
 function camCycle() {
@@ -10860,12 +11070,12 @@ const UI = {
         const o = ownDelete(CAM.id); if (o) { setCamMode(o.base); this.opts.cam = CAM.id; this.sync(); HUD.msg('CAMERA DELETED', o.name, '#4cc3ff', 1.5); }
         this.camSync();
       });
-      chip('camReset', 'Reset to defaults', () => { ({ low: lowReset, rider: riderReset, chase: topReset }[CAM.mode] || (() => { camReset(); resize(); }))(); if (W.paused) { CAM.init = false; } this.camSync(); }); // this camera only; an own camera: back to its saved values
+      chip('camReset', 'Reset to defaults', () => { ({ low: lowReset, rider: riderReset, nose: noseReset, chase: topReset }[CAM.mode] || (() => { camReset(); resize(); }))(); if (W.paused) { CAM.init = false; } this.camSync(); }); // this camera only; an own camera: back to its saved values
       P.appendChild(act);
       let kind = null, rows = [];
       this.camSync = () => {
         const own = !!ownGet(CAM.id), top = CAM.mode === 'chase'; // added cameras (GDD 11q-e) cannot be renamed or deleted
-        const now = { low: 'low', rider: 'rider', chase: 'top' }[CAM.mode] || 'tilt'; // Top-down: zoom out at speed and Zoom only (GDD 11q-f); Rider its own (GDD 11u)
+        const now = { low: 'low', rider: 'rider', nose: 'nose', chase: 'top' }[CAM.mode] || 'tilt'; // Top-down: zoom out at speed and Zoom only (GDD 11q-f); Rider its own (GDD 11u)
         if (kind !== now) { for (const r of rows) { r.el.remove(); } rows = this.camRows(now); for (const r of rows) { act.before(r.el); } kind = now; }
         $('camTitle').textContent = 'Camera tuning (' + camName(CAM.id) + ')'; rows.forEach(r => r.refresh());
         $('camAdjust').hidden = TouchCtl.on || top; $('camSaveNew').hidden = top; $('camCopy').hidden = top; $('camRename').hidden = !own; $('camDelete').hidden = !own;
@@ -10957,6 +11167,7 @@ const UI = {
       top: { set: TOP_SET, id: 'camtop_', get: d => TOP_VAL[d.k], put: topSet, after: (d, save) => { if (save && W.paused) { CAM.init = false; } } },
       low: { set: LOW_SET, id: 'camlow_', get: d => LOW_VAL[d.k], put: lowSet, after: (d, save) => { const pk = { vv0: 'vv1', vv1: 'vv0' }[d.k]; if (save && pk) { refresh[pk](); } } }, // Chase is placed each frame; vision speeds keep 10 km/h apart
       rider: { set: RIDER_SET, id: 'camrider_', get: d => RIDER_VAL[d.k], put: riderSet, after: (d, save) => { const pk = { vv0: 'vv1', vv1: 'vv0' }[d.k]; if (save && pk) { refresh[pk](); } } },
+      nose: { set: NOSE_SET, id: 'camnose_', get: d => NOSE_VAL[d.k], put: noseSet, after: (d, save) => { const pk = { vv0: 'vv1', vv1: 'vv0' }[d.k]; if (save && pk) { refresh[pk](); } } }, // GDD 11x
     };
     const io = IO[kind] || { set: CAM_SET, id: 'cam_', get: camGet, put: camSet, after: (d, save) => { if (d.rs && save) { resize(); } if (save && W.paused) CAM.init = false; // paused: the camera barely moves, so snap it to the new zoom/framing
         const pk = { vv0: 'vv1', vv1: 'vv0' }[d.k]; if (save && pk) refresh[pk](); } }; // vision start and full speed keep 10 km/h apart
@@ -11125,7 +11336,7 @@ function boot() {
   requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
   setInterval(() => { if (UI.state === 'menu') { for (let k = 0; k < 4; k++) simStep(SUB); } }, 1000 / 30);
 }
-window.__sgp = { CAMED, OWN, ADDED, RIDER, RIDER_VAL, COCKPIT, riderEye, riderOn, THREE, TOP_VAL, speedZoom, addLoad, camCode, CAM_VAL, camValues, camEdAhead, tiltAuto, camSetX: (k, v) => camSet(CAM_SET.find(d => d.k === k), v, false), RHX: () => RH, layersX: () => LAYERS.length, LOW, LOW_VAL, LOW_DEF, LOW_FIX, lowEye, lowAvail, lowOn, lowProjectPt, GL3D, gl3DDraw, gl3DOn, gl3DMesh, gl3DBikeFrame, gl3DPoseWeights, GL3D_WHEEL, worldToScreen, gl3DPlanePoint, gl3DProjection, tiltP, Touch: TouchCtl, bikeStyleNames: () => BIKE_STYLES.map(st => st && st.name), setBikeStyleX: n => { BIKE_STYLE = n; for (const k in SPRITES) { delete SPRITES[k]; } }, bikeStyleCount: () => BIKE_STYLES.length - 1, bikeSpriteX: (t, n, v) => bikeSprite(t, n, v), tiltProjectX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } projectTilted(); return { VW, VH, RW, RH }; }, tiltProject3DX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } drawSky(mainCtx); const on = gl3DDraw([]); mainCtx.setTransform(1, 0, 0, 1, 0, 0); if (on) { mainCtx.drawImage(GL3D.canvas, 0, 0); } return { VW, VH, RW, RH, on }; }, ground3DOn, walls3DOn, wallKinds, WALLS3D, WALL_KIND, PERF, TILE_WALLS, SCN, TEAMS, EST, GROUND, SKY, SUN, SIDE3D, sunShadows, walls3DFog, horizonYX: () => { const P = tiltP(), a = tiltA(); return VH - RH * Math.cos(a) * P / (P + RH * Math.sin(a)); }, screenX: () => { const o = document.createElement('canvas'); o.width = cv.width; o.height = cv.height; const g = o.getContext('2d'); g.drawImage(cv, 0, 0); if (GL3D.canvas && GL3D.shown) { g.drawImage(GL3D.canvas, 0, 0, o.width, o.height); } return o; }, worldToScreenX: (x, y) => worldToScreen(x, y), worldToCanvasX: (x, y) => worldToCanvas(x, y), frameX: t => frame(t), setCamModeX: m => setCamMode(m), CAM, RP, Rec, Lib, Ghost, W, T, PHYS, Input, FX, Records, completeLapX: b => completeLap(b), trackLimitsX: b => trackLimits(b), longLapX: b => longLap(b), applyDropX: b => applyDrop(b), limitRefX: (s0, s1) => limitRef(s0, s1), stepBikeX: (b, dt) => stepBike(b, dt, W), SURF, drawWorldX: () => drawWorld(), speedVisionX: dt => speedVision(hudCtx, dt || 0), VIS, speedVibX: () => speedVib(), SPL, GEO, resizeX: () => resize(), drawSpeedLinesX: dt => { ctx = hudCtx; try { drawSpeedLines(dt); } finally { ctx = mainCtx; } }, camNameX: () => TILT_CAM, setupSession, simStep, standings, UI, SUB, TILT, setAIReal: v => { AI_REAL = v; } };
+window.__sgp = { CAMED, OWN, ADDED, RIDER, RIDER_VAL, COCKPIT, riderEye, riderOn, NOSE, NOSE_VAL, noseEye, noseOn, noseGaugeR, THREE, TOP_VAL, speedZoom, addLoad, camCode, CAM_VAL, camValues, camEdAhead, tiltAuto, camSetX: (k, v) => camSet(CAM_SET.find(d => d.k === k), v, false), RHX: () => RH, layersX: () => LAYERS.length, LOW, LOW_VAL, LOW_DEF, LOW_FIX, lowEye, lowAvail, lowOn, lowProjectPt, GL3D, gl3DDraw, gl3DOn, gl3DMesh, gl3DBikeFrame, gl3DPoseWeights, GL3D_WHEEL, worldToScreen, gl3DPlanePoint, gl3DProjection, tiltP, Touch: TouchCtl, bikeStyleNames: () => BIKE_STYLES.map(st => st && st.name), setBikeStyleX: n => { BIKE_STYLE = n; for (const k in SPRITES) { delete SPRITES[k]; } }, bikeStyleCount: () => BIKE_STYLES.length - 1, bikeSpriteX: (t, n, v) => bikeSprite(t, n, v), tiltProjectX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } projectTilted(); return { VW, VH, RW, RH }; }, tiltProject3DX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } drawSky(mainCtx); const on = gl3DDraw([]); mainCtx.setTransform(1, 0, 0, 1, 0, 0); if (on) { mainCtx.drawImage(GL3D.canvas, 0, 0); } return { VW, VH, RW, RH, on }; }, ground3DOn, walls3DOn, wallKinds, WALLS3D, WALL_KIND, PERF, TILE_WALLS, SCN, TEAMS, EST, GROUND, SKY, SUN, SIDE3D, sunShadows, walls3DFog, horizonYX: () => { const P = tiltP(), a = tiltA(); return VH - RH * Math.cos(a) * P / (P + RH * Math.sin(a)); }, screenX: () => { const o = document.createElement('canvas'); o.width = cv.width; o.height = cv.height; const g = o.getContext('2d'); g.drawImage(cv, 0, 0); if (GL3D.canvas && GL3D.shown) { g.drawImage(GL3D.canvas, 0, 0, o.width, o.height); } return o; }, worldToScreenX: (x, y) => worldToScreen(x, y), worldToCanvasX: (x, y) => worldToCanvas(x, y), frameX: t => frame(t), setCamModeX: m => setCamMode(m), CAM, RP, Rec, Lib, Ghost, W, T, PHYS, Input, FX, Records, completeLapX: b => completeLap(b), trackLimitsX: b => trackLimits(b), longLapX: b => longLap(b), applyDropX: b => applyDrop(b), limitRefX: (s0, s1) => limitRef(s0, s1), stepBikeX: (b, dt) => stepBike(b, dt, W), SURF, drawWorldX: () => drawWorld(), speedVisionX: dt => speedVision(hudCtx, dt || 0), VIS, speedVibX: () => speedVib(), SPL, GEO, resizeX: () => resize(), drawSpeedLinesX: dt => { ctx = hudCtx; try { drawSpeedLines(dt); } finally { ctx = mainCtx; } }, camNameX: () => TILT_CAM, setupSession, simStep, standings, UI, SUB, TILT, setAIReal: v => { AI_REAL = v; } };
 if (document.fonts && document.fonts.ready) { Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1500))]).then(boot).catch(e => { console.error("boot failed", e && e.stack); }); } else boot();
 
 })();

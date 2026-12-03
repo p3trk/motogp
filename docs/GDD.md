@@ -1850,6 +1850,28 @@ Asked by Petr (2026-12-03): "remove chase and b2 camera". "b2" is one of Petr's 
 1. A saved Chase choice becomes Rider? **Recommended: yes** (Behind is the alternative).
 2. Own cameras made from Chase hidden but kept in the browser, rather than deleted? **Recommended: hidden, kept.**
 
+## 11x. Top-down camera removed from the game (proposed 2026-12-03, waiting for approval; version set at Release)
+
+Asked by Petr (2026-12-03): "Remove top-down camera".
+
+*What goes:* the **Top-down** camera (inside the code `chase`, the rotating top-down view of §11a) is no longer offered: not in the C order, not on the start screen, not in the replay. C then goes **Behind → CLOSE → Rider → (added and own cameras) → Behind**.
+
+*What stays:*
+- The **drawing code**: the tilted cameras draw their ground from the same top-down tiles, so nothing of the 2D world is removed; only the camera choice goes (as for Chase, §11w). Top-down's own tuning values (`sgp_cam_top`) stay in the browser, unused.
+- **Where Rider cannot be used** (Classic graphics, no WebGL, phones) the cameras left are Behind and CLOSE. Phones start in Behind as today.
+- The browser tests that use Top-down as a test view keep switching to it directly (`setCamModeX('chase')`); their C-order checks change to the new order.
+
+*What refers to it:*
+- A start-screen choice saved as Top-down becomes **Behind**.
+- Own and added cameras go at the end of the C order (they were before Top-down).
+- Camera edit: C after the last camera goes back to Behind and edit mode carries on (it ended at Top-down before, since Top-down cannot be edited).
+
+*Tests (§13b).* Unit tests: the C order and the start-screen buttons have no Top-down; a saved Top-down choice becomes Behind; own cameras at the end of the order; C wraps from the last camera to Behind; `setCamMode('chase')` still works for tests. Browser tests: the C-order checks in camera_tuning, chase_camera and rider_camera updated.
+
+*Questions*
+1. A saved Top-down choice becomes Behind? **Recommended: yes.**
+2. Keep the Top-down drawing code (only the choice goes), as for Chase? **Recommended: yes**; the tilted cameras need most of it anyway.
+
 ## 12. Track and graphics
 
 - Centreline from the TUMFTM racetrack-database (LGPL-3.0), resampled every ~2 m (5 888 m, 2 944 points); start line at the real finish line.

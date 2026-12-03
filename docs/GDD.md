@@ -1825,7 +1825,7 @@ Asked by Petr (2026-12-02): "redesign top HUD showing times... in rider mode whe
 3. Show the lap just finished in the strip for 3 s after the line? **Recommended: yes** (it replaces the big lap flash).
 4. Hide the RECOMMENDED speed panel and corner countdown in Compact (they are training aids)? **Recommended: yes**; Full brings them back.
 
-## 11w. Chase camera removed from the game (approved 2026-12-03, questions as recommended; built on `feature/no-chase`, waiting for Petr before merging; version set at Release)
+## 11w. Chase camera removed from the game (approved 2026-12-03, questions as recommended; merged into dev 2026-12-03; version set at Release)
 
 Asked by Petr (2026-12-03): "remove chase and b2 camera". "b2" is one of Petr's own cameras in his browser (Petr: "don't worry about b2 it's probably just custom one in my browser"), deleted there with Delete in the pause menu; nothing to change in the game for it.
 

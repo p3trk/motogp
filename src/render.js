@@ -235,7 +235,7 @@ function buildGeometry() {
     GEO.runoff.push(strip(s, k => T.RT[s][k] === SURF.GRAVEL && T.RUN[s][k] > 1, k => E[k] - 0.2, (k) => E[k] + T.KERB[s][k] + 2.5));
   }
   // kerbs (alternating 2 m blocks)
-  GEO.kerbR = new Path2D(); GEO.kerbW = new Path2D();
+  GEO.kerbR = new Path2D(); GEO.kerbW = new Path2D(); GEO.kerbTop = new Path2D(); GEO.kerbEdge = new Path2D(); // top and outer drop of the raised kerb, drawn as lines (GDD 11z)
   for (let s = 0; s < 2; s++) {
     const sg = s ? -1 : 1, E = T.EDGE[s], K = T.KERB[s];
     for (let i = 0; i < N; i++) {
@@ -243,6 +243,8 @@ function buildGeometry() {
       const pth = (i % 2) ? GEO.kerbR : GEO.kerbW;
       const a = P(i, sg * (E[i] - 0.05)), b = P(j, sg * (E[j] - 0.05)), c = P(j, sg * (E[j] + K[j])), d = P(i, sg * (E[i] + K[i]));
       pth.moveTo(a[0], a[1]); pth.lineTo(b[0], b[1]); pth.lineTo(c[0], c[1]); pth.lineTo(d[0], d[1]); pth.closePath();
+      const t0 = P(i, sg * (E[i] + 0.7 * K[i])), t1 = P(j, sg * (E[j] + 0.7 * K[j])); GEO.kerbTop.moveTo(t0[0], t0[1]); GEO.kerbTop.lineTo(t1[0], t1[1]);
+      GEO.kerbEdge.moveTo(d[0], d[1]); GEO.kerbEdge.lineTo(c[0], c[1]);
     }
   }
   // white edge lines + racing line rubber
@@ -924,6 +926,7 @@ function drawStatic(vis, x0, y0, w, h) {
   ctx.strokeStyle = 'rgba(12,12,14,.16)'; ctx.lineWidth = 2.2; ctx.stroke(GEO.rubber);
   ctx.strokeStyle = 'rgba(12,12,14,.10)'; ctx.lineWidth = 4.5; ctx.stroke(GEO.rubber);
   ctx.fillStyle = '#d42a24'; ctx.fill(GEO.kerbR); ctx.fillStyle = '#f2f0ec'; ctx.fill(GEO.kerbW);
+  ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 0.18; ctx.stroke(GEO.kerbTop); ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.lineWidth = 0.14; ctx.stroke(GEO.kerbEdge); // lit top, dark drop: reads as raised (GDD 11z)
   ctx.strokeStyle = 'rgba(245,245,245,.92)'; ctx.lineWidth = 0.28; ctx.stroke(GEO.lines);
   ctx.strokeStyle = 'rgba(245,245,245,.85)'; ctx.lineWidth = 0.2; ctx.stroke(GEO.grid);
   drawTrackPaint(vis);
@@ -1158,6 +1161,17 @@ function speedVib() { // amplitude in px: speed, kerbs above 50 km/h, braking ha
   const braking = UI.state === 'replay' ? b.ctl.brk > 0.5 && CAM.v > 5 : CAM.dec > 9.81;
   const br = braking ? 0.5 : 0;
   return vib * Math.min(2, sstep((kmh - 180) / 165) + k + br);
+}
+// the bump of a kerb under the 3D cameras' eye (GDD 11z): metres up, a sawtooth rising over each 1 m block, up to 1 cm,
+// growing with speed from 50 km/h; 0 off the kerb, while the game is still or with Speed effects off
+const KERB_JOLT = { h: 0.01, block: 1, v0: 50, v1: 200 };
+function kerbJolt(b) {
+  if (!b || b.crashed || !fxLive()) { return 0; }
+  const kmh = b.v * 3.6; if (kmh <= KERB_JOLT.v0) { return 0; }
+  T.project(b.x, b.y, b.i ?? -1, VIBP);
+  if (T.surface(VIBP.i, VIBP.s, VIBP.d) !== SURF.KERB) { return 0; }
+  const f = (b.s / KERB_JOLT.block) % 1;
+  return KERB_JOLT.h * sstep((kmh - KERB_JOLT.v0) / (KERB_JOLT.v1 - KERB_JOLT.v0)) * f;
 }
 const SPL = { lines: [], acc: 0 };
 function speedOrigin() { // the point the lines streak out from: the horizon point straight ahead

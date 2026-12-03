@@ -113,7 +113,7 @@ function riderEye(b, sx = 0, sy = 0) {
     return { eye: e, dir: [r.x - e[0], -r.y - e[1], 0.5 - e[2]], up: [0, 0, 1], fov };
   }
   const f = gl3DBikeFrame(b, lowMap, 1), E = COCKPIT.eye;
-  const o = RIDER.body.off, eye = riderPoint(f, [E[0] + V.fwd / 100 + o[0], E[1] - V.side / 100 + o[1], E[2] + V.up / 100 + o[2]]); // the body's offset (GDD 11u-b)
+  const o = RIDER.body.off, eye = riderPoint(f, [E[0] + V.fwd / 100 + o[0], E[1] - V.side / 100 + o[1], E[2] + V.up / 100 + o[2] + kerbJolt(b)]); // the body's offset (GDD 11u-b), the kerb's bump (11z)
   const out = riderLook(f, V, eye, riderSway(b, fov), sx, sy); out.fov = fov;
   return out;
 }

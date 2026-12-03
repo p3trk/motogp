@@ -21,7 +21,8 @@ const newBuf = () => ({ pos: [], col: [] });
 const flatAt = G => (q, d, z) => [q, d, z * G.WALL_HS];
 // the surface under a world point, judged by the nearest part of the circuit
 // the world points of a piece that touch the ground (z = 0): vertices and post feet; gantry beams over the road are in the air
-function groundPoints(p) { return p.meshes.flatMap(m => (m.isInstancedMesh ? postFeet(m) : vertexFeet(m)).map(([x, y]) => [x + p.ox, y + p.oy])); }
+function groundPoints(p) { return p.meshes.filter(m => !m.userData.kerb).flatMap(m => // the kerbs lie on the kerb (GDD 11z, tested apart)
+   (m.isInstancedMesh ? postFeet(m) : vertexFeet(m)).map(([x, y]) => [x + p.ox, y + p.oy])); }
 // the feet of the posts standing on the ground (base height 0), piece-relative
 function postFeet(m) {
   const a = m.instanceMatrix.array, pts = [];
@@ -263,4 +264,23 @@ test('drawFlatWalls, drawWallShadows: flat walls with fence and pit wall; under 
     g.calls.length = 0; G.drawWallShadows(); const sh = g.calls.filter(c => c[0] === 'stroke');
     assert.ok(flat >= 7); assert.equal(sh.length, 4); assert.ok(sh.every(c => c[1] === G.wallShadowPath() || c[1] === G.GEO.pitWall), 'the shadow follows only the 3D walls');
   } finally { G.ctx = prev; }
+});
+
+test('kerbSegment, walls3DBuild: the 3D kerbs lie on the kerbs, 5 cm high at most, rounded, in 1 m red and white blocks', () => {
+  const { G } = load(); G.walls3DInit(); const S = G.SURF, T = G.T;
+  const ms = G.WALLS3D.pieces.flatMap(p => p.meshes.filter(m => m.userData.kerb).map(m => [p, m]));
+  assert.ok(ms.length > 10, 'kerb meshes');
+  let n = 0, bad = 0, zmax = 0, cols = new Set();
+  for (const [p, m] of ms) {
+    const a = m.geometry.attributes.position.array, c = m.geometry.attributes.color.array;
+    for (let i = 0; i < a.length; i += 3 * 7) {
+      const x = a[i] + p.ox, y = a[i + 1] + p.oy, o = { i: -1 }; T.project(x, y, -1, o); const sf = T.surface(o.i, o.i * T.DS, o.d);
+      const ad = Math.abs(o.d), side = o.d >= 0 ? 0 : 1, e = T.EDGE[side][o.i], k = Math.max(...[-1, 0, 1].map(q => T.KERB[side][(o.i + q + T.N) % T.N])); // the nearest points: the ends taper
+      if (!(sf === S.KERB || (ad >= e - 0.1 && ad <= e + k + 0.2))) bad++;
+      zmax = Math.max(zmax, a[i + 2]); cols.add(c[i].toFixed(2) + ',' + c[i + 1].toFixed(2)); n++;
+    }
+  }
+  assert.equal(bad, 0, `${bad} of ${n} kerb points off the kerb`); near(zmax, 0.05 * G.WALL_HS, 1e-4, '5 cm (scaled like the walls)'); assert.equal(cols.size, 2, 'red and white');
+  const p = { ox: 0, oy: 0, box: [Infinity, Infinity, -Infinity, -Infinity], kerb: { pos: [], col: [] } }; let k = 0; while (!(T.KERB[0][k] > 0 && T.KERB[0][k + 1] > 0)) k++;
+  G.kerbSegment(p, 0, k, k + 1); assert.equal(p.kerb.pos.length / 18, 2 * (3 + 1 + 3), 'two 1 m blocks: 3 top strips, the drop and the step each'); assert.ok(p.box[0] < Infinity);
 });

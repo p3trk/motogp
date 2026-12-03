@@ -133,6 +133,36 @@ function wallSegment(p, kind, k, j, sg, fk, fj, paint = true, ad = false) {
   if (post) { const q = at(k, fd, 0); p.posts.push([q[0], q[1], WALL_FENCE]); }
 }
 
+// the kerbs in 3D (GDD 11z): across, flush with the track at the edge and rising over the width to KERB3D.h with a
+// rounded top (KERB3D.prof: [share of the width, share of the height]), then a short drop to the run-off; along, red
+// and white blocks KERB3D.block metres long, each rising from KERB3D.saw of the height at its start to the full height
+// at its end (a low sawtooth ripple), with a step face where the next block starts lower
+const KERB3D = { h: 0.05, block: 1, saw: 0.75, drop: 0.06, prof: [[0, 0], [0.35, 0.45], [0.7, 0.88], [1, 1]], col: ['#d42a24', '#f2f0ec'] };
+// one track segment k -> j of the kerb on side s into piece p's kerb buffer, as 1 m blocks (the segment is 2 m: two blocks)
+function kerbSegment(p, s, k, j) {
+  const K = T.KERB[s], E = T.EDGE[s], sg = s ? -1 : 1, n = Math.max(1, Math.round(T.DS / KERB3D.block)), C = KERB3D;
+  const at = (t, f, z) => { // t along the segment (0..1), f across the kerb (0 at the edge, 1 at the outer side), z metres
+    const x0 = T.X[k] + (T.X[j] - T.X[k]) * t, y0 = T.Y[k] + (T.Y[j] - T.Y[k]) * t, nx = T.NX[k] + (T.NX[j] - T.NX[k]) * t, ny = T.NY[k] + (T.NY[j] - T.NY[k]) * t;
+    const d = sg * (E[k] + (E[j] - E[k]) * t + f * (K[k] + (K[j] - K[k]) * t)), x = x0 + nx * d, y = y0 + ny * d, b = p.box;
+    b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], y);
+    return [x - p.ox, y - p.oy, z * WALL_HS];
+  };
+  for (let m = 0; m < n; m++) {
+    const t0 = m / n, t1 = (m + 1) / n, blk = Math.floor((k * T.DS + t0 * T.DS) / C.block + 1e-6), col = C.col[blk % 2];
+    const h0 = C.h * C.saw, h1 = C.h;
+    for (let q = 0; q < C.prof.length - 1; q++) {
+      const [fa, za] = C.prof[q], [fb, zb] = C.prof[q + 1];
+      wallQuad(p.kerb, at(t0, fa, za * h0), at(t1, fa, za * h1), at(t1, fb, zb * h1), at(t0, fb, zb * h0), col);
+    }
+    const fo = 1 + C.drop / Math.max(0.3, K[k]); // the drop to the run-off, just outside the kerb
+    wallQuad(p.kerb, at(t0, 1, h0), at(t1, 1, h1), at(t1, fo, 0), at(t0, fo, 0), col);
+    for (let q = 0; q < C.prof.length - 1; q++) { // the step at the block's start, where the previous block ends higher
+      const [fa, za] = C.prof[q], [fb, zb] = C.prof[q + 1];
+      if (zb > 0) wallQuad(p.kerb, at(t0, fa, za * h0), at(t0, fb, zb * h0), at(t0, fb, zb * h1), at(t0, fa, za * h1), col);
+    }
+  }
+}
+
 // a buffer of quads as a geometry with flat normals: vertex colours (buf.col) or texture coordinates (buf.uv)
 function wallGeometry(buf) {
   const g = new THREE.BufferGeometry();
@@ -185,6 +215,7 @@ function walls3DMaterials() {
 // the meshes of one piece, added to the walls scene; their matrices are set each frame by walls3DPlace
 function walls3DPiece(p) {
   const M = walls3DMaterials(), meshes = [new THREE.Mesh(wallGeometry(p.buf), M.solid)];
+  if (p.kerb.pos.length) { const m = new THREE.Mesh(wallGeometry(p.kerb), M.solid); m.userData.kerb = true; meshes.push(m); } // the kerbs, their own mesh (GDD 11z)
   if (p.posts.length) meshes.push(wallPosts(p.posts, M.post));
   if (p.tex.pos.length) meshes.push(new THREE.Mesh(wallGeometry(p.tex), M.tex));
   if (p.panel.pos.length) { const m = new THREE.Mesh(wallGeometry(p.panel), M.panel); m.renderOrder = 1; meshes.push(m); }
@@ -199,7 +230,7 @@ function walls3DBuild() {
     const n = Math.floor(k / WALL_PIECE);
     if (!byIdx.has(n)) {
       const m = Math.min(N - 1, n * WALL_PIECE + (WALL_PIECE >> 1));
-      byIdx.set(n, { ox: T.X[m], oy: T.Y[m], buf: { pos: [], col: [] }, panel: { pos: [], col: [] }, posts: [], tex: { pos: [], uv: [] }, box: [Infinity, Infinity, -Infinity, -Infinity] });
+      byIdx.set(n, { ox: T.X[m], oy: T.Y[m], buf: { pos: [], col: [] }, kerb: { pos: [], col: [] }, panel: { pos: [], col: [] }, posts: [], tex: { pos: [], uv: [] }, box: [Infinity, Infinity, -Infinity, -Infinity] });
     }
     return byIdx.get(n);
   };
@@ -207,6 +238,7 @@ function walls3DBuild() {
     const kind = wallKinds(s), ads = sideAdZones(s), sg = s ? -1 : 1, Wl = T.WALL[s];
     for (let k = 0; k < N; k++) { const j = (k + 1) % N; if (kind[k] && kind[j]) wallSegment(piece(k), kind, k, j, sg, Wl[k], Wl[j], true, ads[k] === 1); }
   }
+  for (let s = 0; s < 2; s++) for (let k = 0; k < N; k++) { const j = (k + 1) % N; if (T.KERB[s][k] > 0 && T.KERB[s][j] > 0) kerbSegment(piece(k), s, k, j); } // the kerbs (GDD 11z)
   // the pit wall beside the flat pit lane (as the flat GEO.pitWall), 0.5 m thick about PIT.wallD, unpainted
   const pk = wallPitKinds(), f = T.PIT.wallD - WALL_TH / 2;
   for (let k = 0; k < N; k++) { const j = (k + 1) % N; if (pk[k] && pk[j]) wallSegment(piece(k), pk, k, j, 1, f, f, false, true); }

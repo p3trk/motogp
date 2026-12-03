@@ -9,12 +9,12 @@
 // - A wall stands up beside the road (the Hangar Straight's concrete wall, 0.8 m up its face, differs with the 3D
 //   scenery off: test switch 7), and the sky is blue above the horizon.
 // - With Bike graphics Classic, Chase falls back to Behind and the start screen hides it.
-// - Frame cost: drawing the world in Chase against CLOSE (median, blocks of frames), reported; at most 1.6 times CLOSE.
+// - Frame cost: drawing the world in Chase against CLOSE (median, blocks of frames), reported; at most 1.7 times CLOSE (1.6 until v1.32.0, whose 3D kerbs and hills took it to 1.62).
 // Usage: node tests/chase_camera.test.js [path/to/index.html]   (needs Playwright + Chromium)
 const path = require('path');
 const { chromium } = require('playwright');
 const FILE = 'file://' + path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.html'));
-const COST = 1.6;
+const COST = 1.7; // GDD 11z, 12a: the kerbs and hills added to the 3D world that Rider and Nose cam draw; to be made cheaper later
 
 async function helpers(page) {
   await page.evaluate(() => {

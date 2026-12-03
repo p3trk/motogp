@@ -33,7 +33,10 @@ const FILE = 'file://' + path.resolve(process.argv[2] || path.join(ROOT, 'index.
   check('the changelog is closed at first, with the last 10 releases', note.open === true && note.heads === 10, note);
   await page.click('#relNote');
   const opened = await page.evaluate(() => ({ open: !document.getElementById('changelog').hidden, text: document.getElementById('changelog').textContent }));
-  check('a click on the summary shows the complete changelog', opened.open && opened.text.includes('Sense of speed'), { open: opened.open });
+  // the oldest of the 10 releases shown is there and the 11th is not (a fixed note went stale as releases were added)
+  const vers = [...fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf-8').matchAll(/^## v(\d+\.\d+\.\d+)/gm)].map(m => m[1]);
+  const tenth = 'v' + vers[9], eleventh = vers[10] ? 'v' + vers[10] : null;
+  check('a click on the summary shows the complete changelog', opened.open && opened.text.includes(tenth) && !(eleventh && opened.text.includes(eleventh + ' ')), { open: opened.open, oldest: tenth, notShown: eleventh });
 
   await browser.close();
   if (fails.length) { console.log('\n' + fails.length + ' failed'); process.exit(1); }

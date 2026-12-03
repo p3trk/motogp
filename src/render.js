@@ -830,7 +830,8 @@ function stretchAt(x, y) {
 // --- camera: 'behind' and 'close' = tilted chase views with their own values, 'low' = the Chase camera, a low 3D follow
 // shot (GDD 11o phase 6, chase3d.js), 'chase' = top-down rotating (GDD 11a)
 const CAM = { x: 0, y: 0, rot: 0, v: 0, ppm: 10, mode: 'behind', id: 'behind', init: false, ax: 0.5, ay: 0.6, boost: 1, w: 0, dec: 0 }; // w: wider view at speed, dec: deceleration in m/s2 (GDD 11h)
-const CAM_ORDER = ['behind', 'close', 'low', 'rider', 'chase'], CAM_NAME = { behind: 'Behind', close: 'CLOSE', low: 'Chase', rider: 'Rider', chase: 'Top-down' }; // Rider: GDD 11u // C goes through them in this order
+const CAM_ORDER = ['behind', 'close', 'rider', 'chase'], // Chase ('low') is no longer offered (GDD 11w); its 3D world draws Rider
+   CAM_NAME = { behind: 'Behind', close: 'CLOSE', low: 'Chase', rider: 'Rider', chase: 'Top-down' }; // Rider: GDD 11u // C goes through them in this order
 const camTilted = () => CAM.mode === 'behind' || CAM.mode === 'close';
 const camTuned = () => camTilted() || CAM.mode === 'low' || CAM.mode === 'rider' || CAM.mode === 'chase'; // the cameras with a tuning panel in the pause menu (GDD 11a; Top-down since 11q-f)
 const camMoves = () => camTilted() || CAM.mode === 'low' || CAM.mode === 'rider'; // the cameras Camera edit can move (GDD 11q)

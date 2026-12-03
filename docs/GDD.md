@@ -59,7 +59,7 @@ Before 1.16.0 normal practice started in the pit box, and the player had to ride
 | Space | Steering Set lean: stand the bike up (§5c) |
 | O / L | Shift up / down (ignored in automatic) |
 | M | Mute / unmute sound |
-| C | Switch camera: Behind → CLOSE → Top-down → Behind (§11a) |
+| C | Switch camera: Behind → CLOSE → Rider → own cameras → Top-down → Behind (§11a, §11u; Chase no longer offered, §11w) |
 | R | Practice only: back to the start at once, ghosts re-synced. With Curve training On, to the training spot (§11d); otherwise, since 1.16.0, to the chosen grid slot (§2a) |
 | Space, ←/→, ↓/↑, [ ], Tab | Replay viewer only: play/pause, jump 5 s, speed, lap, followed bike (§11e) |
 | Esc | Pause menu (resume, restart, end qualifying, quit). In Practice it also shows the Curve training map (§11d) |
@@ -1825,7 +1825,7 @@ Asked by Petr (2026-12-02): "redesign top HUD showing times... in rider mode whe
 3. Show the lap just finished in the strip for 3 s after the line? **Recommended: yes** (it replaces the big lap flash).
 4. Hide the RECOMMENDED speed panel and corner countdown in Compact (they are training aids)? **Recommended: yes**; Full brings them back.
 
-## 11w. Chase camera removed from the game (proposed 2026-12-03, waiting for approval; version set at Release)
+## 11w. Chase camera removed from the game (approved 2026-12-03, questions as recommended; built on `feature/no-chase`, waiting for Petr before merging; version set at Release)
 
 Asked by Petr (2026-12-03): "remove chase and b2 camera". "b2" is one of Petr's own cameras in his browser (Petr: "don't worry about b2 it's probably just custom one in my browser"), deleted there with Delete in the pause menu; nothing to change in the game for it.
 

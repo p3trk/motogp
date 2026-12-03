@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Zoom out at speed test (GDD 11q-f): Behind set to x3 from 0 km/h shows the bike about 3x shorter on screen at
-// 300 km/h than when standing, the default Behind barely changes up to 160 km/h, and Top-down's panel slider works.
+// 300 km/h than when standing, the default Behind barely changes up to 160 km/h.
 // Usage: node tests/speed_zoom.test.js [path/to/index.html]   (needs Playwright + Chromium)
 const path = require('path');
 const { chromium } = require('playwright');
@@ -28,11 +28,7 @@ const FILE = 'file://' + path.resolve(process.argv[2] || path.join(__dirname, '.
   await S(() => { const G = window.__sgp; G.camSetX('zs', 3); G.camSetX('zFrom', 0); });
   const s0 = await lenAt(0), s300 = await lenAt(300);
   check('x3 from 0 km/h: the bike about 3x shorter at 300 km/h', Math.abs(s0 / s300 - 3) < 0.25, { s0, s300, k: s0 / s300 });
-  await S(() => { const G = window.__sgp; G.setCamModeX('chase'); G.UI.camIn(true); const rg = document.getElementById('camtop_zs'); rg.value = 1; rg.dispatchEvent(new Event('input', { bubbles: true })); });
-  const t0 = await S(() => window.__sgp.TOP_VAL.zs);
-  const p0 = await lenAt(0), p300 = await lenAt(300);
-  check('Top-down: Zoom out at speed x1 from its panel keeps the same zoom at 300 km/h', t0 === 1 && Math.abs(p0 / p300 - 1) < 0.02, { zs: t0, p0, p300 });
   await browser.close();
-  console.log(fails.length ? `${fails.length} of 3 zoom out at speed checks FAILED` : 'all 3 zoom out at speed checks passed');
+  console.log(fails.length ? `${fails.length} of 2 zoom out at speed checks FAILED` : 'all 2 zoom out at speed checks passed');
   if (fails.length) { process.exitCode = 1; }
 })().catch(e => { console.error(e); process.exit(1); });

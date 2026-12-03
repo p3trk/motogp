@@ -79,11 +79,11 @@ function camKeep(id) { const o = camEntry(id); return o && o.added ? addSave() :
 function camBase(id) { const o = camEntry(id); return o ? o.base : id; }
 // the name shown for camera id
 function camName(id) { const o = camEntry(id); return o ? o.name : CAM_NAME[id]; }
-// the C order: the built-in cameras, the added cameras, the own cameras in the order made, then Top-down
-function camOrder() { return CAM_ORDER.slice(0, -1).concat(camMine().map(o => o.id), CAM_ORDER.slice(-1)); }
+// the C order: the built-in cameras, then the added cameras and the own cameras in the order made
+function camOrder() { return CAM_ORDER.concat(camMine().map(o => o.id)); }
 // the added and own cameras offered: not those made from Chase, which is no longer offered (GDD 11w; they stay saved)
 function camMine() { return ADDED.list.concat(OWN.list).filter(o => o.base !== 'low'); }
-// the values (display units) of camera id, the live object its sliders change; null for Top-down
+// the values (display units) of camera id, the live object its sliders change; null for an unknown id
 function camValues(id) {
   const o = camEntry(id); if (o) { return o.values; }
   if (id === 'low') { return LOW_CUR ? LOW_MINE : LOW_VAL; }
@@ -133,7 +133,7 @@ function camRound(d, v) {
   const r = d.log ? +(+v).toPrecision(4) : +(Math.round(v / (d.step / 10)) * (d.step / 10)).toFixed(4);
   return clamp(r, d.min, d.max);
 }
-// the line for camera id, or null for Top-down
+// the line for camera id, or null for an unknown id
 function camCode(id) {
   const vals = camValues(id); if (!vals) { return null; }
   const base = camBase(id), values = {};
@@ -270,7 +270,7 @@ function camEdKey(code, fine) {
   if (code === 'Backspace') { camEdUndo(); return true; }
   if (code === 'Digit0' || code === 'Numpad0') { camEdPut(ownSet(CAM.mode).find(d => d.k === 'zoom'), 1); return true; } // zoom back to 1x (GDD 11q-d)
   if (code === 'Enter' || code === 'NumpadEnter') { UI.ownDialog('save'); return true; }
-  if (code === 'KeyC') { // another camera: edit goes on with it, or ends at Top-down
+  if (code === 'KeyC') { // another camera: edit goes on with it (every camera can be moved since Top-down went, GDD 11y)
     camCycle();
     if (camMoves()) { CAMED.start = Object.assign({}, camValues(CAM.id)); UI.camEdShow(true); } else { camEdClose(); }
     return true;

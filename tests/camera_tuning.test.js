@@ -3,7 +3,7 @@
 // It has 19 sliders (since 1.17.0 with Blur start speed, Blur full speed and Blur strength, since GDD 11s Vision start speed, Vision full speed and Vision strength; since 1.24.0 with Widen at speed and Vibration; since GDD 11q-b with Haze depth; since GDD 11q-d with Zoom), each with a number box; changed values apply to the camera at once, are kept after a
 // reload (localStorage 'sgp_cam'), and Reset to defaults brings back the built-in values.
 // Since 1.14.0 CLOSE is its own camera (the 1.13.x profile list is gone): chosen on the start screen and kept after
-// a reload, C cycles Behind -> CLOSE -> Top-down in a session and in replay, CLOSE starts with the Close values,
+// a reload, C cycles Behind -> CLOSE -> Rider in a session and in replay, CLOSE starts with the Close values,
 // its panel has its own title, Behind and CLOSE keep separate values ('sgp_cam' / 'sgp_cam_close'), Reset per
 // camera, an old saved Close profile gives Behind its defaults. With CLOSE at 1470x830 @2x, sky is at most 12 %
 // of the screen on a straight at speed (GDD 1.13.1).
@@ -136,15 +136,15 @@ const UNIT = { a: DEG, bike: 0.01, fade: 0.01, wd: 0.01 }; // display unit -> TI
   await pauseCam('behind'); T = await tilt();
   check(T.vs === 100 && T.vv0 === 150 && T.vv1 === 330, 'Behind keeps its own vision values', `strength ${T.vs}  start ${T.vv0}  full ${T.vv1}`);
 
-  // i) C cycles Behind -> CLOSE -> Rider -> Top-down -> Behind (Rider: GDD 11u) in a session (Chase: GDD 11o phase 6); in the pause menu C
+  // i) C cycles Behind -> CLOSE -> Rider -> Behind (Rider: GDD 11u; Chase and Top-down removed, GDD 11w, 11y); in the pause menu C
   //    switches the panel
   const seq = [];
-  for (let k = 0; k < 5; k++) { await page.keyboard.press('KeyC'); const x = await st(); seq.push(`${x.mode}/${x.opt}/${x.panel ? x.title.replace('Camera tuning ', '') : '-'}`); }
-  check(seq.join() === 'close/close/(CLOSE),rider/rider/(Rider),nose/nose/(Nose cam),chase/chase/(Top-down),behind/behind/(Behind)', 'C cycles cameras in a session (paused)', seq.join('  '));
+  for (let k = 0; k < 4; k++) { await page.keyboard.press('KeyC'); const x = await st(); seq.push(`${x.mode}/${x.opt}/${x.panel ? x.title.replace('Camera tuning ', '') : '-'}`); }
+  check(seq.join() === 'close/close/(CLOSE),rider/rider/(Rider),nose/nose/(Nose cam),behind/behind/(Behind)', 'C cycles cameras in a session (paused)', seq.join('  '));
   await page.evaluate(() => window.__sgp.UI.togglePause());
   const seqLive = [];
-  for (let k = 0; k < 5; k++) { await page.keyboard.press('KeyC'); seqLive.push((await st()).mode); }
-  check(seqLive.join() === 'close,rider,nose,chase,behind', 'C cycles cameras while riding', seqLive.join(' -> '));
+  for (let k = 0; k < 4; k++) { await page.keyboard.press('KeyC'); seqLive.push((await st()).mode); }
+  check(seqLive.join() === 'close,rider,nose,behind', 'C cycles cameras while riding', seqLive.join(' -> '));
 
   // j) Reset to defaults per camera
   await pauseCam('close'); await slide('a', 45); await slide('zs', 1.5);
@@ -165,8 +165,8 @@ const UNIT = { a: DEG, bike: 0.01, fade: 0.01, wd: 0.01 }; // display unit -> TI
     W.paused = false; S.UI.toMenu(); S.UI.opts.cam = 'close'; S.RP.open([S.Lib.data[S.Lib.meta[0].id]], 'menu');
   });
   const r0 = (await st()).mode, rs = [];
-  for (let k = 0; k < 5; k++) { await page.keyboard.press('KeyC'); rs.push((await st()).mode); }
-  check(r0 === 'close' && rs.join() === 'rider,nose,chase,behind,close', 'replay: start-screen camera, C cycles', `start ${r0}  then ${rs.join(' -> ')}`);
+  for (let k = 0; k < 4; k++) { await page.keyboard.press('KeyC'); rs.push((await st()).mode); }
+  check(r0 === 'close' && rs.join() === 'rider,nose,behind,close', 'replay: start-screen camera, C cycles', `start ${r0}  then ${rs.join(' -> ')}`);
   await page.evaluate(() => window.__sgp.RP.close());
 
   // l) old data: sgp_cam saved by 1.13.x with the Close profile unchanged gives Behind its defaults; other values stay
@@ -185,18 +185,6 @@ const UNIT = { a: DEG, bike: 0.01, fade: 0.01, wd: 0.01 }; // display unit -> TI
   check(near(n3.zs, CLOSE.zs) && isClose(n3), 'CLOSE: old zoom speed factor 0.4 moves to the defaults', `zs ${n3.zs}`);
   await page.evaluate(() => { window.__sgp.UI.togglePause(); localStorage.removeItem('sgp_cam'); localStorage.removeItem('sgp_cam_close'); }); await page.reload(); await ready();
 
-  // e) Top-down: its own small panel (GDD 11q-f; hidden before that), built first in a Behind pause, then a Top-down session paused
-  await pauseBehind();
-  await page.evaluate(() => window.__sgp.UI.togglePause());
-  await page.evaluate(() => { const S = window.__sgp; S.UI.opts.cam = 'chase'; S.UI.opts.train = 'off'; S.UI.launch('practice', {}); S.setCamModeX('chase'); });
-  await page.keyboard.press('Escape');
-  await page.waitForFunction(() => window.__sgp.W.paused);
-  p = await panel();
-  const pauseOpen = await page.$eval('#pause', el => !el.hidden);
-  let panelState = 'not built';
-  if (p.exists) panelState = p.visible ? 'visible' : 'hidden';
-  const topRows = await page.$$eval('#pauseCam input[type=range]', els => els.filter(e => e.offsetParent !== null).map(e => e.id).join());
-  check(pauseOpen && p.visible && topRows === 'camtop_zs,camtop_zFrom,camtop_zoom', 'Top-down pause menu: its own small panel (GDD 11q-f)', `pause menu ${pauseOpen ? 'open' : 'closed'}  panel ${panelState}  sliders ${topRows}`);
 
   // m) CLOSE on a straight at speed (1470x830 @2x): sky rows at the top are at most 12 % of the screen (GDD 1.13.1)
   const p2 = await browser.newPage({ viewport: { width: 1470, height: 830 }, deviceScaleFactor: 2 });

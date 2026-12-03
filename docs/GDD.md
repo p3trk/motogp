@@ -59,7 +59,7 @@ Before 1.16.0 normal practice started in the pit box, and the player had to ride
 | Space | Steering Set lean: stand the bike up (§5c) |
 | O / L | Shift up / down (ignored in automatic) |
 | M | Mute / unmute sound |
-| C | Switch camera: Behind → CLOSE → Rider → own cameras → Top-down → Behind (§11a, §11u; Chase no longer offered, §11w) |
+| C | Switch camera: Behind → CLOSE → Rider → Nose cam → own cameras → Behind (§11a, §11u, §11x; Chase and Top-down removed, §11w, §11y) |
 | R | Practice only: back to the start at once, ghosts re-synced. With Curve training On, to the training spot (§11d); otherwise, since 1.16.0, to the chosen grid slot (§2a) |
 | Space, ←/→, ↓/↑, [ ], Tab | Replay viewer only: play/pause, jump 5 s, speed, lap, followed bike (§11e) |
 | Esc | Pause menu (resume, restart, end qualifying, quit). In Practice it also shows the Curve training map (§11d) |
@@ -1920,6 +1920,35 @@ Asked by Petr (2026-12-03): "Create cheaper camera look based on video, it's sup
 3. Keep the throttle and brake bars and the race number tab from the video? **Recommended: yes**, they are small; or leave them out for a cleaner gauge.
 4. Hide the fuel and damage panel in Nose cam (fuel warnings still pop up)? **Recommended: hide**, the gauge is meant to be the only instrument; the tower and track map stay.
 5. Name it TV? Other options: Onboard (the name of the unmerged §11p), Nose cam. **Petr: Nose cam.**
+
+## 11y. Top-down camera removed from the game (approved 2026-12-03; Petr: "approved, as recommended, remove the code"; merged into dev 2026-12-03; version set at Release)
+
+Asked by Petr (2026-12-03): "Remove top-down camera".
+
+*What goes:* the **Top-down** camera (inside the code `chase`, the rotating top-down view of §11a) is no longer offered: not in the C order, not on the start screen, not in the replay. C then goes **Behind → CLOSE → Rider → (added and own cameras) → Behind**.
+
+*What stays:*
+- The **drawing code**: the tilted cameras draw their ground from the same top-down tiles, so nothing of the 2D world is removed; only the camera choice goes (as for Chase, §11w). Top-down's own tuning values (`sgp_cam_top`) stay in the browser, unused.
+- **Where Rider cannot be used** (Classic graphics, no WebGL, phones) the cameras left are Behind and CLOSE. Phones start in Behind as today.
+- The browser tests that use Top-down as a test view keep switching to it directly (`setCamModeX('chase')`); their C-order checks change to the new order.
+
+*What refers to it:*
+- A start-screen choice saved as Top-down becomes **Behind**.
+- Own and added cameras go at the end of the C order (they were before Top-down).
+- Camera edit: C after the last camera goes back to Behind and edit mode carries on (it ended at Top-down before, since Top-down cannot be edited).
+
+*Built (2026-12-03): the code is removed too* (Petr, answering question 2: "remove the code"):
+- Removed: the camera entry (`chase` in `CAM_ORDER`, `CAM_NAME`), the start-screen button, Top-down's tuning (`TOP_SET`, `TOP_DEF`, `TOP_VAL`, `topSet`, `topReset`, the `top` rows of the pause panel, `sgp_cam_top` no longer read), its zoom and look-ahead in `updateCamera`, the Top-down origin of the speed lines, and the end of Camera edit at Top-down. `setCamMode('chase')` now does nothing (an unknown camera).
+- Kept, because the other cameras use it: the top-down tiles and the 2D drawing the tilted cameras project, the top view of the 2D bike sprites (the track map and Classic graphics), and a plain 2D camera follow in `updateCamera` for the 3D camera (Rider places its own camera).
+- C after the last own camera goes back to Behind. Without 3D (Classic, phones, no WebGL) C goes Behind ↔ CLOSE.
+- **Merged with the Nose cam (§11x, built in parallel and merged into dev first; both sections were numbered 11x, this one became 11y):** C goes **Behind → CLOSE → Rider → Nose cam → added and own cameras → Behind**; the Nose cam's tests now expect Behind after it instead of Top-down.
+- Tests: unit test for Top-down's panel removed; the Top-down checks in camera_shake, speed_feel, speed_zoom, speed_vision and camera_tuning removed; the C-order checks updated. 594 unit tests.
+
+*Tests (§13b).* Unit tests: the C order and the start-screen buttons have no Top-down; a saved Top-down choice becomes Behind; own cameras at the end of the order; C wraps from the last camera to Behind; `setCamMode('chase')` still works for tests. Browser tests: the C-order checks in camera_tuning, chase_camera and rider_camera updated.
+
+*Questions*
+1. A saved Top-down choice becomes Behind? **Recommended: yes.**
+2. Keep the Top-down drawing code (only the choice goes), as for Chase? **Recommended: yes**; the tilted cameras need most of it anyway.
 
 ## 12. Track and graphics
 

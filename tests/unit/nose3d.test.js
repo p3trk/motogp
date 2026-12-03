@@ -36,10 +36,10 @@ test('noseOn, lowOn, lowV, cam3D, setCamMode: the Nose cam is drawn by the 3D wo
   G.setCamMode('rider'); assert.equal(G.noseOn(), false); assert.equal(G.lowV(), G.RIDER_VAL);
   const n = load().G; n.setCamMode('nose'); assert.equal(n.CAM.mode, 'behind', 'no WebGL');
 });
-test('camCycle, UI.camOpts: C goes Rider, Nose cam, Top-down; the start screen offers it where Chase can be used', () => {
+test('camCycle, UI.camOpts: C goes Rider, Nose cam, Behind (Top-down removed, GDD 11y); the start screen offers it where Chase can be used', () => {
   const { G, env } = nose(); G.setCamMode('rider');
-  assert.deepEqual(G.camOrder(), ['behind', 'close', 'rider', 'nose', 'chase']);
-  G.camCycle(); assert.equal(G.CAM.mode, 'nose'); G.camCycle(); assert.equal(G.CAM.mode, 'chase');
+  assert.deepEqual(G.camOrder(), ['behind', 'close', 'rider', 'nose']);
+  G.camCycle(); assert.equal(G.CAM.mode, 'nose'); G.camCycle(); assert.equal(G.CAM.mode, 'behind');
   const bt = [...env.doc.getElementById('optCam').querySelectorAll('button')].find(e => e.dataset.v === 'nose');
   assert.ok(bt, 'a Nose cam button'); assert.equal(bt.textContent, 'Nose cam');
 });

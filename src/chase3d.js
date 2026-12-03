@@ -4,7 +4,7 @@
 // trackside objects and estate (GDD 11o phases 2 to 4) and the bikes with their riders at real size. The ground pieces
 // come from the Onboard branch (GDD 11p, not used; Petr 2026-11-20: "feel free to use the code"). Frame: X = game x,
 // Y = -game y, Z = up: right-handed, so the three.js perspective camera draws the world the right way round (the game's
-// y runs down the top-down screen). Inside the code the camera is 'low': 'chase' is the Top-down camera's id.
+// y runs down the top-down screen). Inside the code the camera is 'low' ('chase' was the id of the Top-down camera, removed, GDD 11y).
 const LOW = { ready: false, scene: null, cam: null, fog: null, base: null, pool: [], tex: new Map(), eye: null, yaw: 0, yawL: null, at: null, hz: [0, 0], tiles: 0, aniso: 1, near: { m: 20, map: new Map(), cap: 64 }, far: [{ m: 320, map: new Map(), cap: 60 }, { m: 640, map: new Map(), cap: 30 }], on3d: null, keep: null };
 // fixed settings (the draw distance and the haze are the View distance and Haze start sliders, GDD 11q-b): scenery: the
 // 3D scenery is drawn out to this distance at most (GDD 11q-c); split: tiles nearer than these distances (m) are drawn

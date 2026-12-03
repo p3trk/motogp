@@ -98,13 +98,13 @@ function frameCost(page, place) {
   await page.evaluate(() => window.__place('nose', 140, 'Becketts', 55 * Math.PI / 180));
   await shot('becketts_55.png');
 
-  // 3) C goes Rider -> Nose cam -> Top-down
+  // 3) C goes Rider -> Nose cam -> Behind (Top-down removed, GDD 11y)
   await page.evaluate(() => { window.__place('rider', 100); });
   await page.keyboard.press('KeyC'); await page.evaluate(() => window.__frame());
   const next = await page.evaluate(() => window.__sgp.CAM.mode);
   await page.keyboard.press('KeyC'); await page.evaluate(() => window.__frame());
   const next2 = await page.evaluate(() => window.__sgp.CAM.mode);
-  check(next === 'nose' && next2 === 'chase', 'C after Rider gives the Nose cam, then Top-down', next + ', ' + next2);
+  check(next === 'nose' && next2 === 'behind', 'C after Rider gives the Nose cam, then Behind', next + ', ' + next2);
 
   // 4) frame cost against Chase
   for (const place of ['Hangar Straight', 'Becketts']) {

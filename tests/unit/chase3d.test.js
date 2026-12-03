@@ -37,11 +37,11 @@ test('lowAvail, lowOn: Chase needs 3D graphics, WebGL and a pointer that is not 
 test('setCamMode: Chase falls back to Behind where it cannot be used; it is not a tilted camera', () => {
   const { G } = load(); G.setCamMode('close'); G.setCamMode('low'); assert.equal(G.CAM.mode, 'behind', 'no WebGL here');
   stubRenderer(G); G.setCamMode('low'); assert.equal(G.CAM.mode, 'low'); assert.equal(G.camTilted(), false);
-  assert.deepEqual(G.CAM_ORDER, ['behind', 'close', 'rider', 'nose', 'chase'], 'Chase not offered (GDD 11w); setCamMode still takes it'); assert.equal(G.CAM_NAME.low, 'Chase'); assert.equal(G.CAM_NAME.rider, 'Rider'); assert.equal(G.CAM_NAME.nose, 'Nose cam');
+  assert.deepEqual(G.CAM_ORDER, ['behind', 'close', 'rider', 'nose'], 'Chase not offered (GDD 11w); setCamMode still takes it'); assert.equal(G.CAM_NAME.low, 'Chase'); assert.equal(G.CAM_NAME.rider, 'Rider'); assert.equal(G.CAM_NAME.nose, 'Nose cam');
 });
-test('camTuned, camMoves: every camera has a tuning panel (Top-down since GDD 11q-f); Camera edit moves all but Top-down', () => {
+test('camTuned, camMoves: every camera has a tuning panel and Camera edit moves it (Top-down removed, GDD 11y)', () => {
   const { G } = load(); stubRenderer(G);
-  for (const [m, on] of [['behind', true], ['close', true], ['low', true], ['rider', true], ['nose', true], ['chase', false]]) { G.setCamMode(m); assert.equal(G.camTuned(), true, m); assert.equal(G.camMoves(), on, m); }
+  for (const [m, on] of [['behind', true], ['close', true], ['low', true], ['rider', true], ['nose', true]]) { G.setCamMode(m); assert.equal(G.camTuned(), true, m); assert.equal(G.camMoves(), on, m); }
 });
 test('lowSet: clamped, kept and saved in the browser', () => {
   const { G, env } = load();
@@ -194,7 +194,7 @@ test('drawWorld: Chase draws its 3D view and no tilted ground layers', () => {
 test('UI.camRows: the tilted camera\'s sliders or Chase\'s; Chase\'s set its values', () => {
   const { G, env } = chase(); const $ = id => env.doc.getElementById(id); G.W.paused = true;
   G.UI.camIn(true); assert.equal($('camTitle').textContent, 'Camera tuning (Chase)');
-  assert.equal(G.UI.camRows('low').length, G.LOW_SET.length); assert.equal(G.UI.camRows('top').length, 3); assert.equal(G.UI.camRows('tilt').length, G.CAM_SET.length);
+  assert.equal(G.UI.camRows('low').length, G.LOW_SET.length); assert.equal(G.UI.camRows('tilt').length, G.CAM_SET.length);
   const rg = $('camlow_height'); rg.value = '2.2'; rg.fire('input'); assert.equal(G.LOW_VAL.height, 2.2);
   $('pauseCam').querySelectorAll('button').at(-1).click(); assert.equal(G.LOW_VAL.height, 1.6, 'Reset to defaults');
   G.setCamMode('close'); G.UI.camIn(true); assert.equal($('camTitle').textContent, 'Camera tuning (CLOSE)'); assert.equal($('camlow_height'), null);

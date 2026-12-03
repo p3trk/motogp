@@ -32,7 +32,7 @@ test('ground3DOn: only with 3D graphics, a tilted camera and WebGL', () => {
   assert.equal(G.ground3DOn(), false, 'no WebGL here');
   G.GL3D.ok = true; assert.equal(G.ground3DOn(), true);
   G.UI.opts.gfx = 'classic'; assert.equal(G.ground3DOn(), false, 'Classic keeps the 2D ground'); G.UI.opts.gfx = '3d';
-  G.setCamMode('chase'); assert.equal(G.ground3DOn(), false, 'Top-down keeps the 2D ground');
+  G.CAM.mode = 'rider'; assert.equal(G.ground3DOn(), false, 'not tilted: Rider draws its own 3D world');
 });
 test('groundPoint: a ground point lands where worldToScreen puts it, through the 3D camera', () => {
   const { G, b } = tilted();

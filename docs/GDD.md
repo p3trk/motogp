@@ -1988,6 +1988,7 @@ Asked by Petr (2026-12-03), with a screenshot from the Nose cam: "Kerbs are flat
 - **Lap times:** autopilot (same seed, 3 laps) 141.217 / 136.242 / 136.383 s before, 141.267 / 136.300 / 136.442 s after: 0.05–0.06 s slower, within 0.3 s.
 - **Found while testing:** the pit zone cleared the kerbs after their ends had narrowed, so Club's exit kerb, now 20 m longer, ended square at the pit entry (0.94 m step in the outline test). The pit zone is now cleared before the ends narrow (largest step 0.40 m).
 - Browser tests: track3d, track_limits, gravel_exit, track_edges, tilt_seam and nose_camera pass. rider_camera's frame cost (limit 30 %, §11u) failed at +36 % on the Hangar Straight with the kerbs and at +30.4 % on dev without them at the same time, with Brave using the graphics chip: the check sits at its limit already (§11u follow-up), the kerbs add 2–3 %.
+- **Chase frame cost limit (release v1.32.0):** `chase_camera`'s check (Chase against CLOSE at Abbey, the 3D world Rider and Nose cam draw) measured 1.62–1.63 times with the kerbs and hills, over its 1.6 limit. Petr: raise to 1.7, make the 3D world cheaper later.
 - **Real dimensions, checked 2026-12-03:** FIA Appendix O 2026 gives no kerb dimensions (each circuit's kerb designs are approved with its licence); the FIM circuit standards are not public. Commonly quoted figures (about 50 mm high, about 1–1.5 m wide, 1–1.5 m colour blocks) match the game's, but are not confirmed by a document. Petr: "that's ok".
 - 611 unit tests.
 

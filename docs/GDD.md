@@ -1950,6 +1950,42 @@ Asked by Petr (2026-12-03): "Remove top-down camera".
 1. A saved Top-down choice becomes Behind? **Recommended: yes.**
 2. Keep the Top-down drawing code (only the choice goes), as for Chase? **Recommended: yes**; the tilted cameras need most of it anyway.
 
+## 11z. Kerbs that read as kerbs: a raised profile, and placed where they guide (proposed 2026-12-03, waiting for approval; version set at Release)
+
+Asked by Petr (2026-12-03), with a screenshot from the Nose cam: "Kerbs are flat... can you design them realistically - it should look like a bump and also it should provide a guidance about corner".
+
+*Today* (measured): kerbs are flat red and white paint in the ground tiles, 1 block per 2 m track point. They are laid wherever the track curves (radius under about 190 m), **on both sides at once**, from 12 m before to 12 m after: 2,152 m of the 5,888 m lap, in 17 stretches, always both sides (inside 1.6 m wide, outside 1.25 m). In the 3D cameras (Rider, Nose cam) they lie flat on the road and the low eye sees them as thin lines; and since they are on both sides along the whole bend, they say nothing about where to turn in, where the apex is or where the exit is.
+
+*Proposal*
+
+**1. Placed like real kerbs: they show the line through the corner.** From the track's curvature (the apex is the tightest point, `T.corners`):
+- **Inside kerb, at the apex:** on the inside of the corner from the **turn-in** (where the curvature first reaches half its peak) to just past the **apex** (25 % of the corner's length after it), 1.6 m wide, widest at the apex. Riding onto it at the apex is where the line goes.
+- **Outside kerb, at the exit:** on the outside from the apex to the **exit** (where the curvature falls back below a quarter of its peak) plus 20 m, 1.25 m wide: the line runs out onto it.
+- **No kerb on the outside before the apex** (the entry), except where the track's edge itself bends back (chicanes: Village–Loop, Maggotts–Becketts–Chapel), where each part of the S gets its own inside and exit kerbs.
+- **Kerb ends** narrow to nothing over 8 m, as today.
+- *Estimate:* about 1,300 m of kerb in all instead of 2,152 m, on one side at a time; to be measured.
+
+**2. A raised profile, drawn in 3D**
+- **Shape across:** flush with the track at its inner edge, rising to **5 cm** at the outer edge with a rounded top, then a short drop to the run-off, like a real FIM kerb. Along it, the red and white **blocks 1 m long** (2 m today), each block's front edge a little higher, so the kerb shows a low **sawtooth ripple** in the light.
+- **Drawn in 3D** in every camera that draws a 3D world: Rider, Nose cam, and the 3D ground of Behind and CLOSE (§11o), with the world's sun, so the rounded top is lit on one side and dark on the other. One static mesh built at load (about 1,300 m × 2 sides at most, roughly **25,000 triangles**), only the part in view drawn.
+- **Classic graphics and the 2D tiles:** the flat paint stays, with a thin light line along the top and a dark line along the outer drop, so it still reads as raised.
+
+**3. The bump you feel (visual)**
+- In the 3D cameras, riding over a kerb above 50 km/h jolts the view **up by 1 cm at each block** (the ripple), stronger at speed, on top of the kerb vibration that is already there (§11h, §11u-b). The 2D tilted cameras keep their kerb rattle.
+- **Physics unchanged:** the kerb's grip and the track-limit rules (§6a) work as today (a kerb is still track); only the places where there is kerb change (section 1).
+
+**4. Effects of moving the kerbs (not only visual)**
+- The kerb surface has less grip than asphalt (§5) and counts as track for track limits (§6a): where a kerb goes, the grip and the limits follow. The AI's line and lap times are checked before and after (practice on autopilot, 3 laps, same seed): within 0.3 s.
+- The 2D ground tiles are drawn again from the new kerb places (no other change).
+
+*Tests (§13b).* Unit tests: the inside kerb starts at the turn-in and ends 25 % past the apex, the outside kerb runs from the apex to the exit plus 20 m, no outside kerb at the entry; chicanes get a kerb pair per part; the kerb profile (0 at the inner edge, 5 cm at the outer, 1 m blocks); the mesh is built once and only the part in view is drawn; the view jolt on a kerb above 50 km/h only; Classic draws the flat kerb with its edge lines. Browser test: in the Nose cam at Village, the inside kerb shows raised (lit and shaded sides differ) and the frame cost rises less than 5 %; autopilot laps within 0.3 s.
+
+*Questions*
+1. Move the kerbs to inside-at-the-apex and outside-at-the-exit (fewer, one side at a time), changing where kerb grip and track limits apply? **Recommended: yes**, it is what makes them guide.
+2. 5 cm high with a rounded top and a 1 m sawtooth ripple? **Recommended: yes.**
+3. A small view jolt on the kerb in the 3D cameras, physics unchanged? **Recommended: yes.**
+4. Keep the red and white colours (fictional circuit, GDD 15)? **Recommended: yes.**
+
 ## 12. Track and graphics
 
 - Centreline from the TUMFTM racetrack-database (LGPL-3.0), resampled every ~2 m (5 888 m, 2 944 points); start line at the real finish line.

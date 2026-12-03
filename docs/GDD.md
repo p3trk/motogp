@@ -1953,6 +1953,7 @@ Asked by Petr (2026-12-03): "Remove top-down camera".
 ## 12. Track and graphics
 
 - Centreline from the TUMFTM racetrack-database (LGPL-3.0), resampled every ~2 m (5 888 m, 2 944 points); start line at the real finish line.
+- Heights (§12a): Environment Agency LIDAR Composite DTM 1 m, © Environment Agency copyright and/or database right 2026, Open Government Licence v3.0; the centreline was placed on the map by fitting it to © OpenStreetMap contributors (ODbL).
 - Racing line from curvature relaxation; ideal speed profile from forward/backward acceleration passes (ideal lap ≈ 2:08).
 - Track: asphalt texture, white lines, red/white kerbs, tarmac run-off, gravel traps, grass, walls, start grid boxes, braking boards and corner names.
 - Kerb ends (since 1.11.3): kerbs run along corners on both sides of the track. Each kerb narrows to nothing over its first and last 8 m, instead of ending square. Before, both kerbs ended on the same line across the track and the run-off and gravel edges next to them jumped sideways by the kerb width, which looked like a horizontal cut through the screen. The kerb surface (grip, braking) follows the same narrowing.
@@ -1963,7 +1964,7 @@ Asked by Petr (2026-12-03): "Remove top-down camera".
 - Trackside details for the sense of speed (since 1.24.0, §11h): mowing stripes on the grass, distance posts along the straights, asphalt joints.
 - Sound: synthesised engine (rpm and gear), shifts, impacts, pit.
 
-## 12a. Track heights: the real rise and fall of Silverstone (proposed 2026-12-03, waiting for approval; version set at Release)
+## 12a. Track heights: the real rise and fall of Silverstone (approved 2026-12-03, questions as recommended; phase A built; version set at Release)
 
 Asked by Petr (2026-12-03): "Research how to find elevations on track and incorporate them into track model".
 
@@ -1997,9 +1998,21 @@ Today the whole game is flat: `src/track.txt` has x, y and the two widths (TUMFT
 
 **Phase A: heights in the track model (data only, nothing changes in play).**
 - `src/track.txt` gets a **5th column: the height in metres** (2 decimals) above the lowest point of the lap, written by `tools/track_elevation.py --write`. `buildTrack` ignores missing 5th columns (heights 0), so old tracks still load.
-- `buildTrack` resamples it like the widths (every 2 m) and lightly smooths it: **`T.Z`** (height at each track point) and **`T.GR`** (grade, dz/ds). New `T.zAt(s, d)`: the height of a point s along the lap, d across (flat across the track: camber left out).
-- **Land heights:** the tool also writes a height grid of the estate (8 m cells, the track box plus 500 m, about 100 KB in the page as base64 int16 centimetres): the real ground beyond the track, LIDAR bare earth, so the spectator banks are in it. Within 40 m of the track edge the land follows the track's height (flat across the run-off, gravel, walls and pit lane, so no wall or board stands on a slope), blending into the real ground over the next 60 m. **`T.hAt(x, y)`** gives the height anywhere. This replaces the noise height map planned in §11o phase 7.
+- `buildTrack` resamples it like the widths (every 2 m) and lightly smooths it: **`T.Z`** (height at each track point) and **`T.GR`** (grade, dz/ds). New `T.zAt(s)`: the road's height s metres along the lap, the same across the track (camber left out).
+- **Land heights:** the tool also writes a height grid of the estate (8 m cells, the track box plus 500 m, in `src/land.txt` as base64 int16 centimetres): the real ground beyond the track, LIDAR bare earth, so the spectator banks are in it. Within 40 m of the track edge the land follows the track's height (flat across the run-off, gravel, walls and pit lane, so no wall or board stands on a slope), blending into the real ground over the next 60 m. **`T.hAt(x, y)`** gives the height anywhere. This replaces the noise height map planned in §11o phase 7.
 - Credits (README, §12, `core.js` header): "Track heights: Environment Agency LIDAR Composite DTM 1 m, © Environment Agency copyright and/or database right 2026, Open Government Licence v3.0. Placement fitted to © OpenStreetMap contributors (ODbL)."
+
+*Phase A built (2026-12-03).* Nothing changes in play: no code reads the heights yet.
+- `tools/track_elevation.py --write` wrote the 5th column of `src/track.txt` (the first four columns are unchanged) and **`src/land.txt`: 253 × 341 cells, 230 KB** (the "about 100 KB" estimate counted the track box only). The land runs from 23.9 m below to 15.9 m above the lowest point of the lap. Under the centreline it matches the road within 0.17 m (mean 0.00 m). `tools/build.py` and the unit test loader put it in the page as `LAND_RAW`. The page grows from 5.64 MB to 5.87 MB.
+- `buildTrack`: `T.Z` and `T.GR` (2 m points, 0 to 11.29 m, grades −3.8 % to +1.8 %), `T.zAt(s)`, `T.LAND`, `T.landAt(x, y)` (bilinear on the grid, edge cells beyond it), `T.hAt(x, y)`.
+- **`T.hAt`, changed from the proposal.** "Use the nearest track point's height" put steps of 1 to 5 m in the ground wherever the nearest point jumps: halfway between two roads at different heights (Brooklands and the Loop, 1.2 m apart), and inside long curves (Vale, Chapel). So now:
+  - **On the road**, the road's height.
+  - **Off the road**, a weighted mean of the road heights of every track point within reach, weight (1 − f) / gap². The gap is the distance beyond that point's road edge.
+  - **f**, the share of the real ground, is 0 out to 40 m past the edge or 10 m past the wall, rises to 1 over the next 60 m, and the least f of all points counts.
+  - **Result:** each road keeps exactly its own height, and the ground slopes evenly between two roads. There are no steps: over the whole estate, at 0.25 m spacing, the steepest ground is the 15 % slope of the blend into the real ground. A call costs about 7 µs.
+- **Walls on a slope:** where one wall stands between two roads at different heights, the ground under it must lie between them. 419 of the 5,888 wall points are more than 0.1 m off their own road's height and 59 more than 0.3 m, at most 0.77 m (Brooklands). That's 1–2 % across 30–50 m; Phase C puts each wall's foot on the ground under it.
+- Credits added to the README, §12 and the `core.js` header.
+- Tests (§13b): `T.zAt` (the file's heights within 2 cm at the source points, wrap, linear between points, `T.GR` its slope, the Loop about 10 m above the start, the drop into Vale), `T.landAt` (decoded values, half way between cells, beyond the edge, the road under the track), `T.hAt` (the road on the track, the land far away, flat 20 m beside the Hangar Straight, no steps on four lines across the estate, the wall between Brooklands and the Loop between the two road heights), and a track with 4 columns and no land grid loads flat (the loader takes `track` and `land` texts for this). 611 unit tests.
 
 **Phase B: hills in the physics.**
 - **Gravity along the slope:** every bike gets `−G · T.GR` along its path (the grade at its track point; off the track, the grade of `T.hAt`). On the −3.8 % into Vale that is +0.37 m/s²; on the Hangar Straight's −0.7 % under 0.1 m/s². At 300 km/h drag is about 5 m/s², so top speed changes by a few km/h where the road tilts.
@@ -2019,7 +2032,7 @@ Today the whole game is flat: `src/track.txt` has x, y and the two widths (TUMFT
 
 *Questions*
 1. Use the EA 1 m LIDAR as the source of the heights (with its credit line in the README and the game's sources)? **Recommended: yes**; it is the best data there is for this circuit and free to use with the credit.
-2. Ship the real ground of the estate (8 m grid, about 100 KB) rather than the planned noise hills of §11o phase 7? **Recommended: yes, real ground**; or track heights only, land flat.
+2. Ship the real ground of the estate (8 m grid) rather than the planned noise hills of §11o phase 7? **Recommended: yes, real ground**; or track heights only, land flat.
 3. Load changes on crests and dips in Phase B? **Recommended: not now**: gravity along the slope only; add crest and dip load later, after riding Phase B, with its own strength slider.
 4. Hills in Behind and CLOSE too? **Recommended: no, only in Rider and Nose cam** for now; they are where you see them.
 5. A small lap profile under the track map? **Recommended: no** for now; it can come with Phase C if you want it.

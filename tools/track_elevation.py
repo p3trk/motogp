@@ -12,6 +12,10 @@ Steps:
      the lap with a Gaussian of sigma 15 m.
   4. Write shots/elevation/profile.csv and profile.png; with --write add the height (metres, 2 decimals,
      relative to the lowest point) as a 5th column of src/track.txt.
+  5. With --write also write src/land.txt: the ground of the estate as a grid of 8 m cells (each the mean of
+     its 64 LIDAR pixels) over the track's box plus 500 m, in the game's frame (x = TUMFTM x, y = -TUMFTM y),
+     heights relative to the same lowest track point. Format: "x0,y0,cell,w,h;" then base64 of little-endian
+     int16 centimetres, row by row (y rising), x0/y0 = the centre of the first cell.
 
 Only numpy and Pillow are needed (no GDAL or pyproj): the WGS84 to National Grid conversion follows the
 Ordnance Survey guide, and the GeoTIFF reader handles the uncompressed float32 files the WCS returns.
@@ -146,7 +150,7 @@ def refit(trk, osm_paths):
 
 
 # ---- step 2: the terrain model ----
-def fetch_dtm(P, path, margin=80):
+def fetch_dtm(P, path, margin=520):
     if os.path.exists(path):
         return
     x0, y0 = (np.floor(P.min(0)) - margin).astype(int)
@@ -256,6 +260,26 @@ def plot(path, s, L, z, zs):
     img.save(path)
 
 
+def land_grid(trk, fit, dtm, base, cell=8.0, margin=500.0):
+    """Mean ground height per cell of the game frame (x, -y of TUMFTM) -> (x0, y0, w, h, int16 cm relative to base)."""
+    gx, gy = trk[:, 0], -trk[:, 1]
+    x0, y0 = math.floor(gx.min() - margin), math.floor(gy.min() - margin)
+    w, h = int(math.ceil((gx.max() + margin - x0) / cell)), int(math.ceil((gy.max() + margin - y0) / cell))
+    sub = (np.arange(8) + 0.5) / 8 * cell - cell / 2  # 8 x 8 points per cell, 1 m apart
+    cx = x0 + cell / 2 + np.arange(w) * cell
+    out = np.empty((h, w))
+    R, t, sc = np.array(fit['R']), np.array(fit['t']), fit['s']
+    for r in range(h):
+        cy = y0 + cell / 2 + r * cell
+        X = (cx[:, None, None] + sub[None, :, None] + 0 * sub[None, None, :]).ravel()
+        Y = (cy + 0 * cx[:, None, None] + sub[None, None, :] + 0 * sub[None, :, None]).ravel()
+        E = sc * (R[0, 0] * X + R[0, 1] * -Y) + t[0]
+        N = sc * (R[1, 0] * X + R[1, 1] * -Y) + t[1]
+        out[r] = np.nanmean(bilinear(dtm, E, N).reshape(w, 64), axis=1)
+    cm = np.clip(np.round((out - base) * 100), -32768, 32767).astype('<i2')
+    return x0 + cell / 2, y0 + cell / 2, w, h, cm
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--track', default=os.path.join(ROOT, 'src', 'track.txt'))
@@ -268,9 +292,10 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     json.dump(fit, open(os.path.join(OUT, 'fit.json'), 'w'), indent=1)
     P = place(trk, fit)
-    tif = os.path.join(OUT, 'raw', 'dtm1m.tif')
+    tif = os.path.join(OUT, 'raw', 'dtm1m_wide.tif')
     fetch_dtm(P, tif)
-    z = sample(trk, P, read_geotiff(tif))
+    dtm = read_geotiff(tif)
+    z = sample(trk, P, dtm)
     seg = np.linalg.norm(np.roll(P, -1, 0) - P, axis=1)
     s, L = np.r_[0, np.cumsum(seg[:-1])], seg.sum()
     ds = L / len(z)
@@ -286,6 +311,11 @@ def main():
         rows = [','.join(f'{v:g}' for v in r[:4]) + f',{h:.2f}' for r, h in zip(trk, rel)]
         open(a.track, 'w').write(';'.join(rows))
         print('wrote', a.track)
+        import base64
+        gx0, gy0, w, h, cm = land_grid(trk, fit, dtm, zs.min())
+        land = os.path.join(os.path.dirname(a.track), 'land.txt')
+        open(land, 'w').write(f'{gx0:g},{gy0:g},8,{w},{h};' + base64.b64encode(cm.tobytes()).decode())
+        print(f'wrote {land}: {w} x {h} cells, {cm.min() / 100:.2f} to {cm.max() / 100:.2f} m, {os.path.getsize(land)} bytes')
 
 
 if __name__ == '__main__':

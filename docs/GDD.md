@@ -1825,6 +1825,68 @@ Asked by Petr (2026-12-02): "redesign top HUD showing times... in rider mode whe
 3. Show the lap just finished in the strip for 3 s after the line? **Recommended: yes** (it replaces the big lap flash).
 4. Hide the RECOMMENDED speed panel and corner countdown in Compact (they are training aids)? **Recommended: yes**; Full brings them back.
 
+## 11w. TV camera: the TV onboard look with a round gauge (proposed 2026-12-03, version set at Release)
+
+Asked by Petr (2026-12-03): "Create cheaper camera look based on video, it's supposed to be alternative to rider showing only speedmeter, lean, km/h, rpms as shown in referenced video".
+
+*The video* (`shots/reference/Screen Recording 2026-12-03 at 9.18.10.mov`, not in git; frames in `shots/reference/dash/`, `d01.jpg` and `sheet.jpg`): 14 s of TV onboard footage, portrait 880 × 1106.
+- **Camera:** on the nose of the bike, low (about knee height), looking straight down the road. **No part of the bike is in view.** It is fixed to the bike: **the whole picture tilts with the lean** (at 55° of lean the horizon is at 55°).
+- **One round gauge**, about 45 % of the picture's width, centred low in the picture (its centre at about 77 % of the height), over the road, screen-fixed (it does not tilt):
+  - an outer thin ring on a dark see-through disc, with short white ticks at 9, 12 and 6 o'clock;
+  - a **horizon line** across the whole gauge and a **needle** at right angles to it: they show the true level and the true vertical, so they turn by the lean while the picture tilts the other way;
+  - a **lean arc** at the top, filling from 12 o'clock towards the side of the lean: green, then yellow, orange and red near the limit;
+  - in the black centre: the **speed** large (`272` km/h) with `169` mph under it; past about 50° of lean the large number becomes the **lean** (`55°` LEAN ANGLE) with the km/h under it;
+  - a green bar from the centre to the right (the throttle);
+  - the **gears** 2–6 around the bottom of the inner ring, the one in use large and yellow;
+  - beside it on the right, the rider's race number on a dark tab.
+
+*Proposal: a new camera, **TV**, in the C order after Rider* (inside the code: `tv`). It is Rider's 3D world without the cockpit, with the gauge on the HUD.
+
+**1. Camera**
+- Drawn by Chase's 3D world (§11o phase 6), as Rider, from an eye **on the nose of the bike: 0.55 m ahead of its centre, 0.80 m above the road**, looking **4° down**, **80° across**. Fixed to the bike: lean, pitch under braking and acceleration, wheelies.
+- **Horizon roll 100 %** by default: the picture tilts with the bike, as in the video (Rider's slider; 0 % keeps the horizon level).
+- **No cockpit pass, and the player's bike and rider are not drawn** (the eye is ahead of them). No body motion and no tuck (the camera is bolted to the bike); the speed vibration of §11u-b stays (Vibration slider).
+- In a crash the camera stays and watches the rider, as Chase and Rider.
+
+**2. The gauge (drawn on the 2D HUD layer)**
+- **Size and place:** 250 px across on a 830 px screen (30 % of the height), centred across the screen, its bottom 16 px above the screen's bottom edge. It scales with the screen height (200 px at the least).
+- **Parts**, as in the video: dark see-through disc and thin outer ring with ticks at 9, 12 and 6 o'clock; the horizon line and needle turned by the lean; the **lean arc** at the top (0° to 64°, the game's limit), green to 45°, yellow to 52°, orange to 58°, red above, and red while the tyres slide (`b.slip`, as the dashboard's SLIDE);
+  the **speed in km/h** large and **mph** under it; from **50° of lean** the large number is the lean (`55°` LEAN ANGLE) with km/h under it;
+  the **rpm**, which Petr asked for and the video does not show: an arc around the bottom of the inner ring, from 4,000 rpm to the redline, green, yellow from 14,000, red from 16,500, flashing blue at the shift point (17,300, as the dashboard's lights);
+  the **throttle** bar to the right of the centre (green) and the **brake** bar to the left (red);
+  the **gears** 1–6 around the bottom, the one in use large and yellow (`N` in neutral, `A` beside it with the automatic gearbox).
+- **The race number tab** on the right of the gauge: the player's number in team colour 1 on a dark tab (fictional numbers and teams, GDD 15).
+- **Cheap to draw:** the disc, ring and ticks are drawn once into a small canvas (again when the screen size changes) and copied each frame; the moving parts are a few lines, arcs and texts.
+
+**3. The rest of the HUD in TV**
+- **Hidden:** the dashboard bottom left (speed, rpm, gear, lean: all in the gauge now) and the status panel bottom right (fuel, damage, aids). Fuel warnings still come as HUD messages.
+- **Top HUD Auto** gives Compact in TV, as in Rider (§11v). The timing tower and track map stay.
+- **Steering Auto** gives Set lean in TV, as in Rider (§5c-c).
+
+**4. Tuning panel and Camera edit**
+- Rider's sliders without Body motion and Tuck: **Eye forward / up / side**, **Look down**, **Field of view**, **Horizon roll**, **Vibration**, and the shared ones of Chase (View distance, Haze start, Zoom, Zoom out at speed, Speed vision). The eye sliders move ±40 cm (the nose camera sits further from Rider's eye). Saved in `sgp_cam_tv`.
+- Camera edit keys as Rider's (§11u 3). Own cameras and Copy camera work for it.
+- Offered where Chase is (3D graphics, WebGL, not on phones); elsewhere C skips it.
+
+**5. Cost**
+- Against Chase at the same place: no player bike (about 8,000 triangles), no cockpit (35,457 triangles and a pass), plus the gauge (a copied canvas and a few dozen 2D strokes). **Limit: a frame in TV at most 5 % slower than Chase** (1470 × 830 Retina, Hangar Straight and Becketts, in the browser test; 5 % is the noise of that measurement). Rider stays as it is.
+- No new model: the page grows by a few kB.
+
+**Steps**
+1. The camera (eye, roll, the bike hidden), the gauge, the HUD changes. Screenshots beside the video's frames.
+2. Tuning panel, Camera edit, own cameras; tests and the frame cost check.
+
+*Implementation sketch.* New `src/tvcam.js` after `rider3d.js` in `tools/build.py`: `TV_SET`, `TV_DEF`, `TV_VAL`, `tvLoad`, `tvSave`, `tvSet`, `tvReset`, `tvEye(b, sx, sy)` (Rider's eye maths at the nose, with the body offset and sway turned off, the speed vibration kept), `tvGaugeBase(r)` (the static canvas), `drawTvGauge(b)` (on the HUD). `lowOn` and `lowV` take `tv`; `lowDraw` hides the player's bike in `tv` and draws no cockpit; `CAM_ORDER` gets `tv` after `rider`, `CAM_NAME.tv = 'TV'`; `OWN_BASES`, `cam3D`, `hudMode`, `steerMode` and the camera edit tables take `tv`; `drawHUD` draws the gauge instead of the dashboard and status panel in `tv`.
+
+*Tests (§13b).* Unit tests: the eye 0.55 m ahead and 0.80 m up on a bike at rest; the horizon tilts by the full lean at roll 100 %; the player's bike not in the drawn list and no cockpit drawn; the gauge's big number is km/h under 50° and the lean from 50°, mph under km/h; the lean arc's colour by lean and red while sliding; the rpm arc's share and colours; the gear in use highlighted; the static canvas made once per screen size; the dashboard and status panel not drawn in TV; C goes Rider → TV → Top-down and skips TV without 3D; Top HUD and Steering Auto; the sliders and own cameras. Browser test (`tests/tv_camera.test.js`): the gauge in the lower middle of the screen, the horizon tilted by the lean, no page errors, and the frame cost limit against Chase.
+
+*Questions*
+1. The picture tilts with the bike (Horizon roll 100 %), as in the video, rather than a level horizon as in Rider? **Recommended: tilt**, it is the TV look; the slider keeps the other.
+2. Add the rpm arc (you asked for rpm; the video's gauge has none) around the bottom of the inner ring, with the gears on it? **Recommended: yes.**
+3. Keep the throttle and brake bars and the race number tab from the video? **Recommended: yes**, they are small; or leave them out for a cleaner gauge.
+4. Hide the fuel and damage panel in TV (fuel warnings still pop up)? **Recommended: hide**, the gauge is meant to be the only instrument; the tower and track map stay.
+5. Name it **TV**? Other options: Onboard (the name of the unmerged §11p), Nose cam.
+
 ## 12. Track and graphics
 
 - Centreline from the TUMFTM racetrack-database (LGPL-3.0), resampled every ~2 m (5 888 m, 2 944 points); start line at the real finish line.

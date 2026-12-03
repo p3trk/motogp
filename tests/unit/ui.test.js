@@ -317,6 +317,9 @@ test('UI.init: saved options, team list, option buttons and fields', () => {
   $('optFuel').fire('input', { target: { value: '60' } }); assert.equal(G.UI.opts.fuel, 60);
   $('btnStart').click(); assert.equal(G.UI.state, 'play'); assert.equal(G.W.mode, 'quali', 'Grand Prix starts with qualifying');
 });
+test('UI.init: Go to track at the top of the menu starts the session like the bottom button', () => {
+  const { G, env } = load(); env.doc.getElementById('btnStartTop').click(); assert.equal(G.UI.state, 'play');
+});
 test('UI.sync: buttons, fuel line and hint, rows per mode, saved', () => {
   const { G, env } = load(); const $ = id => env.doc.getElementById(id); Object.assign(G.UI.opts, { mode: 'gp', fuel: 50 }); G.UI.sync();
   assert.equal(env.doc.querySelector('.mode[data-mode="gp"]').getAttribute('aria-pressed'), 'true');

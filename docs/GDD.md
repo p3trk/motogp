@@ -1825,7 +1825,7 @@ Asked by Petr (2026-12-02): "redesign top HUD showing times... in rider mode whe
 3. Show the lap just finished in the strip for 3 s after the line? **Recommended: yes** (it replaces the big lap flash).
 4. Hide the RECOMMENDED speed panel and corner countdown in Compact (they are training aids)? **Recommended: yes**; Full brings them back.
 
-## 11w. TV camera: the TV onboard look with a round gauge (proposed 2026-12-03, version set at Release)
+## 11w. Nose cam: the TV onboard look with a round gauge (approved 2026-12-03, questions as recommended, name Nose cam; version set at Release)
 
 Asked by Petr (2026-12-03): "Create cheaper camera look based on video, it's supposed to be alternative to rider showing only speedmeter, lean, km/h, rpms as shown in referenced video".
 
@@ -1840,7 +1840,7 @@ Asked by Petr (2026-12-03): "Create cheaper camera look based on video, it's sup
   - the **gears** 2–6 around the bottom of the inner ring, the one in use large and yellow;
   - beside it on the right, the rider's race number on a dark tab.
 
-*Proposal: a new camera, **TV**, in the C order after Rider* (inside the code: `tv`). It is Rider's 3D world without the cockpit, with the gauge on the HUD.
+*Proposal: a new camera, **Nose cam**, in the C order after Rider* (inside the code: `nose`). It is Rider's 3D world without the cockpit, with the gauge on the HUD.
 
 **1. Camera**
 - Drawn by Chase's 3D world (§11o phase 6), as Rider, from an eye **on the nose of the bike: 0.55 m ahead of its centre, 0.80 m above the road**, looking **4° down**, **80° across**. Fixed to the bike: lean, pitch under braking and acceleration, wheelies.
@@ -1858,34 +1858,34 @@ Asked by Petr (2026-12-03): "Create cheaper camera look based on video, it's sup
 - **The race number tab** on the right of the gauge: the player's number in team colour 1 on a dark tab (fictional numbers and teams, GDD 15).
 - **Cheap to draw:** the disc, ring and ticks are drawn once into a small canvas (again when the screen size changes) and copied each frame; the moving parts are a few lines, arcs and texts.
 
-**3. The rest of the HUD in TV**
+**3. The rest of the HUD in Nose cam**
 - **Hidden:** the dashboard bottom left (speed, rpm, gear, lean: all in the gauge now) and the status panel bottom right (fuel, damage, aids). Fuel warnings still come as HUD messages.
-- **Top HUD Auto** gives Compact in TV, as in Rider (§11v). The timing tower and track map stay.
-- **Steering Auto** gives Set lean in TV, as in Rider (§5c-c).
+- **Top HUD Auto** gives Compact in Nose cam, as in Rider (§11v). The timing tower and track map stay.
+- **Steering Auto** gives Set lean in Nose cam, as in Rider (§5c-c).
 
 **4. Tuning panel and Camera edit**
-- Rider's sliders without Body motion and Tuck: **Eye forward / up / side**, **Look down**, **Field of view**, **Horizon roll**, **Vibration**, and the shared ones of Chase (View distance, Haze start, Zoom, Zoom out at speed, Speed vision). The eye sliders move ±40 cm (the nose camera sits further from Rider's eye). Saved in `sgp_cam_tv`.
+- Rider's sliders without Body motion and Tuck: **Eye forward / up / side**, **Look down**, **Field of view**, **Horizon roll**, **Vibration**, and the shared ones of Chase (View distance, Haze start, Zoom, Zoom out at speed, Speed vision). The eye sliders move ±40 cm (the nose camera sits further from Rider's eye). Saved in `sgp_cam_nose`.
 - Camera edit keys as Rider's (§11u 3). Own cameras and Copy camera work for it.
 - Offered where Chase is (3D graphics, WebGL, not on phones); elsewhere C skips it.
 
 **5. Cost**
-- Against Chase at the same place: no player bike (about 8,000 triangles), no cockpit (35,457 triangles and a pass), plus the gauge (a copied canvas and a few dozen 2D strokes). **Limit: a frame in TV at most 5 % slower than Chase** (1470 × 830 Retina, Hangar Straight and Becketts, in the browser test; 5 % is the noise of that measurement). Rider stays as it is.
+- Against Chase at the same place: no player bike (about 8,000 triangles), no cockpit (35,457 triangles and a pass), plus the gauge (a copied canvas and a few dozen 2D strokes). **Limit: a frame in Nose cam at most 5 % slower than Chase** (1470 × 830 Retina, Hangar Straight and Becketts, in the browser test; 5 % is the noise of that measurement). Rider stays as it is.
 - No new model: the page grows by a few kB.
 
 **Steps**
 1. The camera (eye, roll, the bike hidden), the gauge, the HUD changes. Screenshots beside the video's frames.
 2. Tuning panel, Camera edit, own cameras; tests and the frame cost check.
 
-*Implementation sketch.* New `src/tvcam.js` after `rider3d.js` in `tools/build.py`: `TV_SET`, `TV_DEF`, `TV_VAL`, `tvLoad`, `tvSave`, `tvSet`, `tvReset`, `tvEye(b, sx, sy)` (Rider's eye maths at the nose, with the body offset and sway turned off, the speed vibration kept), `tvGaugeBase(r)` (the static canvas), `drawTvGauge(b)` (on the HUD). `lowOn` and `lowV` take `tv`; `lowDraw` hides the player's bike in `tv` and draws no cockpit; `CAM_ORDER` gets `tv` after `rider`, `CAM_NAME.tv = 'TV'`; `OWN_BASES`, `cam3D`, `hudMode`, `steerMode` and the camera edit tables take `tv`; `drawHUD` draws the gauge instead of the dashboard and status panel in `tv`.
+*Implementation sketch.* New `src/nose3d.js` after `rider3d.js` in `tools/build.py`: `NOSE_SET`, `NOSE_DEF`, `NOSE_VAL`, `noseLoad`, `noseSave`, `noseSet`, `noseReset`, `noseEye(b, sx, sy)` (Rider's eye maths at the nose, with the body offset and sway turned off, the speed vibration kept), `noseGaugeBase(r)` (the static canvas), `drawNoseGauge(b)` (on the HUD). `lowOn` and `lowV` take `nose`; `lowDraw` hides the player's bike in `nose` and draws no cockpit; `CAM_ORDER` gets `nose` after `rider`, `CAM_NAME.nose = 'Nose cam'`; `OWN_BASES`, `cam3D`, `hudMode`, `steerMode` and the camera edit tables take `nose`; `drawHUD` draws the gauge instead of the dashboard and status panel in `nose`.
 
-*Tests (§13b).* Unit tests: the eye 0.55 m ahead and 0.80 m up on a bike at rest; the horizon tilts by the full lean at roll 100 %; the player's bike not in the drawn list and no cockpit drawn; the gauge's big number is km/h under 50° and the lean from 50°, mph under km/h; the lean arc's colour by lean and red while sliding; the rpm arc's share and colours; the gear in use highlighted; the static canvas made once per screen size; the dashboard and status panel not drawn in TV; C goes Rider → TV → Top-down and skips TV without 3D; Top HUD and Steering Auto; the sliders and own cameras. Browser test (`tests/tv_camera.test.js`): the gauge in the lower middle of the screen, the horizon tilted by the lean, no page errors, and the frame cost limit against Chase.
+*Tests (§13b).* Unit tests: the eye 0.55 m ahead and 0.80 m up on a bike at rest; the horizon tilts by the full lean at roll 100 %; the player's bike not in the drawn list and no cockpit drawn; the gauge's big number is km/h under 50° and the lean from 50°, mph under km/h; the lean arc's colour by lean and red while sliding; the rpm arc's share and colours; the gear in use highlighted; the static canvas made once per screen size; the dashboard and status panel not drawn in Nose cam; C goes Rider → Nose cam → Top-down and skips Nose cam without 3D; Top HUD and Steering Auto; the sliders and own cameras. Browser test (`tests/nose_camera.test.js`): the gauge in the lower middle of the screen, the horizon tilted by the lean, no page errors, and the frame cost limit against Chase.
 
 *Questions*
 1. The picture tilts with the bike (Horizon roll 100 %), as in the video, rather than a level horizon as in Rider? **Recommended: tilt**, it is the TV look; the slider keeps the other.
 2. Add the rpm arc (you asked for rpm; the video's gauge has none) around the bottom of the inner ring, with the gears on it? **Recommended: yes.**
 3. Keep the throttle and brake bars and the race number tab from the video? **Recommended: yes**, they are small; or leave them out for a cleaner gauge.
-4. Hide the fuel and damage panel in TV (fuel warnings still pop up)? **Recommended: hide**, the gauge is meant to be the only instrument; the tower and track map stay.
-5. Name it **TV**? Other options: Onboard (the name of the unmerged §11p), Nose cam.
+4. Hide the fuel and damage panel in Nose cam (fuel warnings still pop up)? **Recommended: hide**, the gauge is meant to be the only instrument; the tower and track map stay.
+5. Name it TV? Other options: Onboard (the name of the unmerged §11p), Nose cam. **Petr: Nose cam.**
 
 ## 12. Track and graphics
 

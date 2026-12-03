@@ -1964,7 +1964,7 @@ Asked by Petr (2026-12-03): "Remove top-down camera".
 - Trackside details for the sense of speed (since 1.24.0, §11h): mowing stripes on the grass, distance posts along the straights, asphalt joints.
 - Sound: synthesised engine (rpm and gear), shifts, impacts, pit.
 
-## 12a. Track heights: the real rise and fall of Silverstone (approved 2026-12-03, questions as recommended; phase A built; version set at Release)
+## 12a. Track heights: the real rise and fall of Silverstone (approved 2026-12-03, questions as recommended; phases A and B built; version set at Release)
 
 Asked by Petr (2026-12-03): "Research how to find elevations on track and incorporate them into track model".
 
@@ -2019,6 +2019,19 @@ Today the whole game is flat: `src/track.txt` has x, y and the two widths (TUMFT
 - The **ideal speed profile** (`T.speedProfile`) adds the same term to its braking and traction passes, so the speed guide, the braking boards' advice, the AI and the corner countdown follow the hills.
 - Rider aids, gearbox, fuel: unchanged. Over a closed lap the climbs and drops cancel; expected lap time change under ±0.3 s (to be measured).
 - **Not in this phase:** load changes on crests and dips (lighter over a crest, heavier in a compression). At 300 km/h they would be 0.2–0.5 g, but that number depends on the smoothing (10 m vs 25 m changes it by half) and it changes grip in corners, which is about feel (§5c was reverted after riding). Question 3.
+
+*Phase B built (2026-12-03, branch `feature/track-physics`, on top of phase A, which Petr kept unmerged).*
+- **`gradeAt(b)`**: the slope along the bike's heading. On the road it is `T.GR` at the bike's track point times the cosine of the angle between the bike and the track (riding across the track it is level, the wrong way it is uphill). Off the road it is the slope of `T.hAt` over 1 m either side (two calls, about 14 µs, only while off the road). `stepBike` subtracts `G · gradeAt(b)` from the acceleration, for every bike, the player and the AI.
+- **`T.speedProfile`**: the same term in both passes (uphill shortens braking, downhill lengthens it; the climbs take drive, the drops add it). The speed guide, braking advice, AI pace and corner countdown follow it, since they all read `T.VP`.
+- **Measured** (ideal profile, the same track with and without heights):
+  - **Lap:** 132.006 s flat, 131.976 s with hills (**−0.03 s**): the climbs and drops nearly cancel.
+  - **Top speed:** 321.9 to 322.8 km/h.
+  - **Largest changes:** +2.0 km/h arriving at Stowe after the downhill Hangar Straight (that sector 0.02 s quicker), −1.0 km/h on the Wellington Straight.
+  - **Coasting** down the steepest drop (into Vale, −3.8 %) gains 0.19 m/s in 0.5 s over the flat track; the same climb loses it.
+  - The hills are a small effect on this circuit. They are real, but expect to notice them mostly in top speeds and in the braking into Stowe and Vale.
+- The AI's own braking-distance check (`aiControl`) still uses flat-ground deceleration. At ±3.8 % that is 2.5 % of the braking force, and the AI aims at `T.VP`, which has the hills.
+- No crest and dip load (question 3).
+- Tests (§13b): `gradeAt` (along, reversed, across, off the road against `T.hAt`, no track point, flat track), `stepBike` (coasting at the steepest drop, faster downhill and slower uphill than on the flat copy of the track, by g · grade · t), `T.speedProfile` (faster before Stowe than on the flat track, lap within 0.3 s). 614 unit tests.
 
 **Phase C: hills in the picture.**
 - **Rider and Nose cam** (Chase's 3D world, in world metres with Z up, §11o phase 6): the ground tiles become grids (8 × 8 cells per tile, finer near the camera as today's tile split) with each point at `T.hAt`; walls, posts, boards, gantries, trees, stands, buildings and the Wing are raised to the height under their foot when they are built (no cost per frame); bikes, shadows, tyre marks, effects and the camera sit at the height under them; the bike pitches with the grade. From 0.8–1.6 m up, the rise to Copse and the drop into Vale fill the view.

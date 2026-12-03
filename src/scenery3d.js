@@ -195,6 +195,7 @@ function wallPosts(list, mat) {
 function walls3DFog(mat, U = WALLS3D.fogU) {
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U);
+    if (U === WALLS3D.fogU) { hillShader(sh); } // the walls scene is raised by the hills in the Rider and Nose cam world (GDD 12a); the bikes (GL3D.fogU) are placed on the ground by lowMap already
     sh.vertexShader = 'uniform float fogCa; uniform float fogSa;\n' + sh.vertexShader.replace('#include <fog_vertex>',
       '#ifdef USE_FOG\n  vFogDepth = -(mvPosition.y * fogCa + mvPosition.z * fogSa) * fogSa;\n#endif');
   };

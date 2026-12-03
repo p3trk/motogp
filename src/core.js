@@ -260,7 +260,6 @@ const T = {};
     const c0 = Math.min(Math.floor(fx), LAND.w - 2), r0 = Math.min(Math.floor(fy), LAND.h - 2), u = fx - c0, v = fy - r0, H = LAND.H, w = LAND.w;
     return lerp(lerp(H[r0 * w + c0], H[r0 * w + c0 + 1], u), lerp(H[(r0 + 1) * w + c0], H[(r0 + 1) * w + c0 + 1], u), v);
   };
-  const hP = { i: 0, d: 0, s: 0 };
   const hFlat = (i, sd) => Math.max((sd === 0 ? WR : WL)[i] + HFLAT, WALL[sd][i] + HWALL);
   let hFar = 0; for (let i = 0; i < N; i++) hFar = Math.max(hFar, hFlat(i, 0), hFlat(i, 1));
   hFar += HBLEND;
@@ -270,17 +269,21 @@ const T = {};
   // the edge or 10 m past the wall and rises to 1 over the next 60 m, the least f of all points counts. Every term
   // fades out smoothly, so the height has no steps where the nearest track point changes.
   T.hAt = function (x, y) {
-    T.project(x, y, -1, hP);
-    if (Math.abs(hP.d) <= (hP.d >= 0 ? WR : WL)[hP.i]) return T.zAt(hP.s);
-    let sw = 0, swz = 0, f = 1;
+    let sw = 0, swz = 0, f = 1, bi = -1, bd = 1e18;
     T.near(x, y, hFar, k => {
-      const ex = x - X[k], ey = y - Y[k], dd = Math.hypot(ex, ey), r = sstep(((ex * NX[k] + ey * NY[k]) / (dd || 1) + 0.2) / 0.4);
+      const ex = x - X[k], ey = y - Y[k], dd = Math.hypot(ex, ey);
+      if (dd < bd) { bd = dd; bi = k; }
+      const r = sstep(((ex * NX[k] + ey * NY[k]) / (dd || 1) + 0.2) / 0.4);
       const fk = sstep((dd - lerp(hFlat(k, 1), hFlat(k, 0), r)) / HBLEND);
       if (fk >= 1) return;
       const g = Math.max(0.5, dd - lerp(WL[k], WR[k], r)), w = (1 - fk) / (g * g);
       if (fk < f) f = fk;
       sw += w; swz += w * Z[k];
     });
+    if (bi >= 0) { // on the road: the road's height (the nearest track point, as T.project finds it)
+      const ex = x - X[bi], ey = y - Y[bi], d = ex * NX[bi] + ey * NY[bi];
+      if (Math.abs(d) <= (d >= 0 ? WR : WL)[bi]) return T.zAt(bi * DS + ex * TX[bi] + ey * TY[bi]);
+    }
     if (sw === 0) return T.landAt(x, y);
     return lerp(swz / sw, T.landAt(x, y), f);
   };

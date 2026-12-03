@@ -2012,7 +2012,7 @@ Asked by Petr (2026-12-03), with a screenshot from the Nose cam: "Kerbs are flat
 - Trackside details for the sense of speed (since 1.24.0, §11h): mowing stripes on the grass, distance posts along the straights, asphalt joints.
 - Sound: synthesised engine (rpm and gear), shifts, impacts, pit.
 
-## 12a. Track heights: the real rise and fall of Silverstone (approved 2026-12-03, questions as recommended; phases A and B built; version set at Release)
+## 12a. Track heights: the real rise and fall of Silverstone (approved 2026-12-03, questions as recommended; phases A, B and C built; version set at Release)
 
 Asked by Petr (2026-12-03): "Research how to find elevations on track and incorporate them into track model".
 
@@ -2086,6 +2086,21 @@ Today the whole game is flat: `src/track.txt` has x, y and the two widths (TUMFT
 - **Behind and CLOSE** (28 m up, the tilted ground plane): **stay flat in the picture** (question 4). From that height 11 m spread over kilometres shows as a few pixels, and their ground is a single plane under the camera, not a world mesh.
 - **Track map:** an optional small lap profile under the map with a dot for the player (question 5).
 - Cost limit: a frame in Rider and Nose cam at most 5 % slower than today (the same browser test as §11x).
+
+*Phase C built (2026-12-03, branch `feature/track-hills`, on top of phase B; neither is merged, on Petr's word).*
+- **One height grid for the picture:** `HILL.grid` holds `T.hAt` at the 8 m cell centres of the land grid (253 × 341). It is built in the background a few rows every 0.4 s from 1 s after the start (about 220 ms in all), or at once if the 3D world is drawn first; not on phones (no 3D world there). `hillZ(x, y)` reads it bilinearly.
+- **Raised in the vertex shader, not when built** (changed from the proposal, which raised each object once by the height under its foot): the grid goes to the GPU as a small texture (centimetres in two 8-bit channels, as the trimmed three.js build has no float textures). Every vertex of the ground tiles and of the walls scene (walls, posts, boards, gantries, trees, stands, buildings, the Wing) gets the height under it, so nothing needs rebuilding.
+  - **Only in the Rider and Nose cam world:** the shader's switch `hillOn` is 1 only while `lowDraw` draws. Behind and CLOSE share the walls scene and stay exactly flat (browser test: no pixel changes).
+  - On a 1–4 % slope a tall object leans by that much at its top and a roof slopes by it: not visible.
+- **The ground tiles** become grids of 16 × 16 cells (any tile size), drawn with depth so a crest hides what is behind it.
+  - Where a tile meets a coarser one, the edge points the coarse tile lacks take its straight edge's height (`hillEdges`), so no crack opens.
+  - Edge skirts were tried first: they made the Nose cam 11–14 % slower (their hidden fill), so they went.
+- **Bikes, shadows, the camera and the 2D overlays** (track names, markers) are raised through `lowMap` and `lowProject` by `hillZ`, the same numbers as the shader. The bike frame takes its axes from three raised points, so the bike and the camera pitch with the road and the shadow lies on the slope. The crash camera looks at the rider on the ground.
+- **The bikes share the walls' haze patch** (`walls3DFog` with `GL3D.fogU`). The first build raised them in the shader as well as through `lowMap`, so every bike floated twice the ground's height up and out of view (found by the Chase test's bike check). Now only the walls scene's materials get the hills.
+- **Looks** (`shots/hills/`, with and without hills, and at 5 × height to check for cracks and floating objects): the effect shows most before Vale, where the road tips over the crest and drops away and the land rises on the left.
+- **Frame cost** (`tests/hills.test.js`, 1470 × 830 @2x, hills on against off, Hangar Straight and Becketts): Rider −3.7 % to −2.8 %, Nose cam −1.3 % to +0.2 %, within the 5 % limit (noise either way). The page grows by 10 kB.
+- The track map profile (question 5): not built.
+- Tests (§13b): unit tests for `hillStep`, `hillLive`, `hillBackground`, `hillZ`, `hillTexture`, `hillShader`, `hillTileGeometry`, `hillEdges`, `lowTileUV`; `lowMap` and `lowDraw`/`lowProject` with the hills (on only while the 3D world draws, the bike on the road's height); `walls3DFog` (the walls raised, the bikes not). `tests/chase_camera.test.js`, `bike_shadow` and `wheels` measure the camera height and project their check points from the ground under them (they assumed height 0). The whole browser suite passes; `far_view`'s Chase 4000 m cost is 1.43 times 600 m (phase B build: 1.40). Browser test `tests/hills.test.js`, now in `npm run test:browser`: the picture changes before Vale in both cameras, the eye rides on the road's height, Behind unchanged, the frame cost. `T.hAt` no longer calls `T.project` (it found the nearest point itself), 40 % faster. 624 unit tests.
 
 *Tests (§13b).* Unit tests: `buildTrack` reads 4 and 5 column rows; `T.Z` matches the file's heights at the source points within 2 cm; `T.GR` is the slope of `T.Z`; `T.zAt` and `T.hAt` equal on the track; `T.hAt` flat across the track, run-off and walls (a whole-lap check that the height under every wall, board and post equals the road's height at that point); the gravity term's sign (faster downhill, slower uphill) on a test track with a slope; `speedProfile` slower up a grade; the land grid decodes to the tool's values. Tool: running it twice gives the same file. Browser: lap time of the ideal profile before and after (reported); Rider and Nose cam frame cost.
 

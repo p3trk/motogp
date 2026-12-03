@@ -31,8 +31,8 @@ async function helpers(page) {
       const S = window.__sgp, k = document.getElementById('game').width / innerWidth; S.drawWorldX();
       return [...S.screenX().getContext('2d').getImageData(Math.round(x * k), Math.round(y * k), 1, 1).data.slice(0, 3)];
     };
-    // a game point z metres up through the Chase camera, in css px
-    window.__low = (x, y, z) => window.__sgp.lowProjectPt(x, -y, z);
+    // a game point z metres above the ground (the hills, GDD 12a) through the Chase camera, in css px
+    window.__low = (x, y, z) => window.__sgp.lowProjectPt(x, -y, z + window.__sgp.hillZ(x, y));
   });
 }
 
@@ -44,7 +44,7 @@ async function placement(page, check) {
     for (let k = 0; k < 4; k++) { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyC' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyC' })); seen.push(S.CAM.mode); }
     await window.__place('low', 'Hangar Straight', 100, 0, 300);
     const b = S.W.player, e = S.LOW.eye, back = [b.x - e[0], b.y + e[1]], fw = [Math.cos(b.h), Math.sin(b.h)];
-    return { btn: !!btn && !btn.hidden, seen, along: back[0] * fw[0] + back[1] * fw[1], side: Math.abs(back[0] * fw[1] - back[1] * fw[0]), up: e[2], on: S.lowOn() };
+    return { btn: !!btn && !btn.hidden, seen, along: back[0] * fw[0] + back[1] * fw[1], side: Math.abs(back[0] * fw[1] - back[1] * fw[0]), up: e[2] - S.hillZ(e[0], -e[1]), on: S.lowOn() }; // above the ground under the eye (the hills, GDD 12a)
   });
   check(!r.btn, 'start screen: Chase is no longer offered (GDD 11w)', `button ${r.btn ? 'shown' : 'gone'}`);
   check(r.seen.join() === 'close,rider,nose,behind', 'C: Behind -> CLOSE -> Rider -> Nose cam -> Behind (no Chase, no Top-down, GDD 11w, 11y)', r.seen.join(' -> '));

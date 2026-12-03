@@ -221,6 +221,13 @@ test('walls3DFog: the haze by distance along the ground, from uniforms shared by
   assert.ok(sh.vertexShader.startsWith('uniform float fogCa; uniform float fogSa;'));
   for (const k of Object.values(G.walls3DMaterials())) assert.equal(typeof k.onBeforeCompile, 'function', 'every walls material');
 });
+test('walls3DFog: the walls scene is raised by the hills (GDD 12a); the bikes, which share the patch, are not (lowMap places them)', () => {
+  const { G } = load(), vs = 'void main() {\n#include <fog_vertex>\n#include <project_vertex>\n}';
+  const walls = { uniforms: {}, vertexShader: vs }; G.walls3DFog(new G.THREE.MeshBasicMaterial()).onBeforeCompile(walls);
+  const bike = { uniforms: {}, vertexShader: vs }; G.walls3DFog(new G.THREE.MeshBasicMaterial(), G.GL3D.fogU).onBeforeCompile(bike);
+  assert.ok(walls.vertexShader.includes('hillAt(vec2(hwp.x, -hwp.y))')); assert.equal(walls.uniforms.hillOn, G.HILL.U.hillOn);
+  assert.ok(!bike.vertexShader.includes('hillAt')); assert.ok(bike.vertexShader.includes('#include <project_vertex>')); assert.equal(bike.uniforms.hillOn, undefined);
+});
 test('walls3DPlace: only pieces in view are shown and placed; haze over the far 22 % of the ground; cut at its edges', () => {
   const { G } = tilted();
   const n = G.walls3DPlace(), W = G.WALLS3D, sa = Math.sin(G.tiltA());

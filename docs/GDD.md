@@ -1827,7 +1827,7 @@ Asked by Petr (2026-12-02): "redesign top HUD showing times... in rider mode whe
 
 ## 11w. Chase camera removed from the game (proposed 2026-12-03, waiting for approval; version set at Release)
 
-Asked by Petr (2026-12-03): "remove chase and b2 camera". There is no camera called "b2" in the code: it is taken to be one of Petr's own cameras (§11q), kept in his browser, which he deletes with Delete in the pause menu's Camera tuning. If "b2" means another camera, it is added here.
+Asked by Petr (2026-12-03): "remove chase and b2 camera". "b2" is one of Petr's own cameras in his browser (Petr: "don't worry about b2 it's probably just custom one in my browser"), deleted there with Delete in the pause menu; nothing to change in the game for it.
 
 *What goes:* the **Chase** camera (inside the code `low`, §11o phase 6) is no longer offered:
 - not in the C order: Behind → CLOSE → Rider → (added and own cameras) → Top-down;

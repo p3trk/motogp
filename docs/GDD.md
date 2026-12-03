@@ -1825,6 +1825,31 @@ Asked by Petr (2026-12-02): "redesign top HUD showing times... in rider mode whe
 3. Show the lap just finished in the strip for 3 s after the line? **Recommended: yes** (it replaces the big lap flash).
 4. Hide the RECOMMENDED speed panel and corner countdown in Compact (they are training aids)? **Recommended: yes**; Full brings them back.
 
+## 11w. Chase camera removed from the game (proposed 2026-12-03, waiting for approval; version set at Release)
+
+Asked by Petr (2026-12-03): "remove chase and b2 camera". There is no camera called "b2" in the code: it is taken to be one of Petr's own cameras (§11q), kept in his browser, which he deletes with Delete in the pause menu's Camera tuning. If "b2" means another camera, it is added here.
+
+*What goes:* the **Chase** camera (inside the code `low`, §11o phase 6) is no longer offered:
+- not in the C order: Behind → CLOSE → Rider → (added and own cameras) → Top-down;
+- not on the start screen's Camera option;
+- not in the replay's camera cycling.
+
+*What stays:*
+- **Chase's 3D world** (ground tiles, walls, trackside, trees, stands, sky, haze: `src/chase3d.js`): the Rider camera (§11u) is drawn by it. The code stays and is renamed nowhere; only the camera choice goes.
+- **Chase's own settings** (`sgp_cam_low`) are left in the browser, unused.
+- The browser tests that check the 3D world through Chase (`chase_camera.test.js`, `far_view.test.js`) keep switching to it directly (`setCamModeX('low')`), as a test tool; their C-order checks change to the new order.
+
+*What happens to what refers to Chase:*
+- A start-screen choice saved as Chase moves to **Rider** (the nearest view; Behind where Rider cannot be used).
+- **Own and added cameras made from Chase** (base `low`) are no longer offered either (hidden from C and the start screen); they stay saved in the browser, so nothing is lost if Chase comes back. Pasting a camera line made from Chase (§11q-e) gives "Not a camera code".
+- In Camera edit, C goes on to the next camera in the new order, as now.
+
+*Tests (§13b).* Unit tests: the C order and start-screen buttons have no Chase; a saved Chase choice becomes Rider (Behind without 3D); own cameras made from Chase are hidden and stay saved; a Chase camera line is refused; `setCamMode('low')` still works for the tests. Browser tests: the C-order checks in camera_tuning, chase_camera and rider_camera updated.
+
+*Questions*
+1. A saved Chase choice becomes Rider? **Recommended: yes** (Behind is the alternative).
+2. Own cameras made from Chase hidden but kept in the browser, rather than deleted? **Recommended: hidden, kept.**
+
 ## 12. Track and graphics
 
 - Centreline from the TUMFTM racetrack-database (LGPL-3.0), resampled every ~2 m (5 888 m, 2 944 points); start line at the real finish line.

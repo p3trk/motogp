@@ -1950,7 +1950,7 @@ Asked by Petr (2026-12-03): "Remove top-down camera".
 1. A saved Top-down choice becomes Behind? **Recommended: yes.**
 2. Keep the Top-down drawing code (only the choice goes), as for Chase? **Recommended: yes**; the tilted cameras need most of it anyway.
 
-## 11z. Kerbs that read as kerbs: a raised profile, and placed where they guide (approved 2026-12-03, questions as recommended; built on `feature/kerbs-3d`, waiting for Petr before merging; version set at Release)
+## 11z. Kerbs that read as kerbs: a raised profile, and placed where they guide (approved 2026-12-03, questions as recommended; merged into dev 2026-12-03; version set at Release)
 
 Asked by Petr (2026-12-03), with a screenshot from the Nose cam: "Kerbs are flat... can you design them realistically - it should look like a bump and also it should provide a guidance about corner".
 
@@ -1987,6 +1987,7 @@ Asked by Petr (2026-12-03), with a screenshot from the Nose cam: "Kerbs are flat
 - **Lap times:** autopilot (same seed, 3 laps) 141.217 / 136.242 / 136.383 s before, 141.267 / 136.300 / 136.442 s after: 0.05–0.06 s slower, within 0.3 s.
 - **Found while testing:** the pit zone cleared the kerbs after their ends had narrowed, so Club's exit kerb, now 20 m longer, ended square at the pit entry (0.94 m step in the outline test). The pit zone is now cleared before the ends narrow (largest step 0.40 m).
 - Browser tests: track3d, track_limits, gravel_exit, track_edges, tilt_seam and nose_camera pass. rider_camera's frame cost (limit 30 %, §11u) failed at +36 % on the Hangar Straight with the kerbs and at +30.4 % on dev without them at the same time, with Brave using the graphics chip: the check sits at its limit already (§11u follow-up), the kerbs add 2–3 %.
+- **Real dimensions, checked 2026-12-03:** FIA Appendix O 2026 gives no kerb dimensions (each circuit's kerb designs are approved with its licence); the FIM circuit standards are not public. Commonly quoted figures (about 50 mm high, about 1–1.5 m wide, 1–1.5 m colour blocks) match the game's, but are not confirmed by a document. Petr: "that's ok".
 - 611 unit tests.
 
 *Tests (§13b).* Unit tests: the inside kerb starts at the turn-in and ends 25 % past the apex, the outside kerb runs from the apex to the exit plus 20 m, no outside kerb at the entry; chicanes get a kerb pair per part; the kerb profile (0 at the inner edge, 5 cm at the outer, 1 m blocks); the mesh is built once and only the part in view is drawn; the view jolt on a kerb above 50 km/h only; Classic draws the flat kerb with its edge lines. Browser test: in the Nose cam at Village, the inside kerb shows raised (lit and shaded sides differ) and the frame cost rises less than 5 %; autopilot laps within 0.3 s.

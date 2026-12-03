@@ -540,13 +540,13 @@ const T = {};
     const drag = v => 0.5 * PHYS.rho * PHYS.CdA * v * v / m + PHYS.roll * G;
     for (let rep = 0; rep < 2; rep++) for (let k = 2 * N - 1; k >= 0; k--) { // braking (backward)
       const i = k % N, nx = (i + 1) % N, v = V[nx]; const alat = v * v * Math.abs(RK[i]);
-      const ab = Math.min(PHYS.brakeMax * 0.94, Math.sqrt(Math.max(0, gmax * gmax - alat * alat))) + drag(v);
-      V[i] = Math.min(V[i], Math.sqrt(v * v + 2 * ab * RDS[i]));
+      const ab = Math.min(PHYS.brakeMax * 0.94, Math.sqrt(Math.max(0, gmax * gmax - alat * alat))) + drag(v) + G * T.GR[i]; // uphill helps braking (GDD 12a)
+      V[i] = Math.min(V[i], Math.sqrt(Math.max(0, v * v + 2 * ab * RDS[i])));
     }
     for (let rep = 0; rep < 2; rep++) for (let k = 0; k < 2 * N; k++) { // traction (forward)
       const i = k % N, nx = (i + 1) % N, v = Math.max(V[i], 3); const alat = v * v * Math.abs(RK[i]);
       const aEng = Math.min(PHYS.wheelie, PHYS.pMax * 0.97 / (m * v), driveCapAt(Math.atan(alat / G), gmax)), aGrip = Math.sqrt(Math.max(0, gmax * gmax - alat * alat));
-      const aa = Math.max(0, Math.min(aEng, aGrip) - drag(v));
+      const aa = Math.max(0, Math.min(aEng, aGrip) - drag(v) - G * T.GR[i]); // gravity along the slope (GDD 12a)
       V[nx] = Math.min(V[nx], Math.sqrt(v * v + 2 * aa * RDS[i]));
     }
     let tt = 0; for (let i = 0; i < N; i++) tt += RDS[i] / ((V[i] + V[(i + 1) % N]) / 2);
@@ -749,7 +749,7 @@ function stepBike(b, dt, W) {
   let kapEff = 0;
   if (v > 0.5) kapEff = v < 7 ? kap : aLat / (v * v);
   b.h = angWrap(b.h + v * kapEff * dt);
-  let acc = aDrive - aBrake - aDrag - aEB;
+  let acc = aDrive - aBrake - aDrag - aEB - G * gradeAt(b); // gravity along the slope (GDD 12a)
   b.v = Math.max(0, v + acc * dt);
   b.vs *= Math.exp(-dt * (3 + 6 * SF.mu));
   const ch = Math.cos(b.h), sh = Math.sin(b.h);
@@ -761,6 +761,16 @@ function stepBike(b, dt, W) {
   if (b.fuel > 0 && !W.infiniteFuel) b.fuel = Math.max(0, b.fuel - PHYS.fuelK * (0.1 + c.thr * Math.min(1, rpmE / PHYS.redline)) * dt);
   b.dist += b.v * dt;
   if (b.overrev > 0) { b.overrev -= dt; } if (b.shiftFlash > 0) b.shiftFlash -= dt;
+}
+
+// the slope of the ground along the bike's heading (rise per metre, GDD 12a): on the road the track's grade turned by the
+// angle between the bike and the track, off it the slope of T.hAt over 1 m either side
+function gradeAt(b) {
+  const i = b.i;
+  if (!Number.isInteger(i) || i < 0) return 0;
+  const ch = Math.cos(b.h), sh = Math.sin(b.h);
+  if (Math.abs(b.d) <= (b.d >= 0 ? T.WR : T.WL)[i]) return T.GR[i] * (ch * T.TX[i] + sh * T.TY[i]);
+  return (T.hAt(b.x + ch, b.y + sh) - T.hAt(b.x - ch, b.y - sh)) / 2;
 }
 
 function crashBike(b, W, why) {

@@ -358,6 +358,48 @@ test('leanRiderRate: a heavier rider rolls the bike faster, from the momentum th
 // lean behaviour in the physics (GDD 11m): the lean moves no faster than leanRate, a swing takes the time that rate
 // gives, and the lean stays under the speed cap. The speed is held fixed so only the lean is measured.
 const holdSpeed = v => (b => { b.v = v; });
+// --- gravity along the slope (GDD 12a phase B) --------------------------------
+const FLAT_TRACK = () => SRC_TXT('track.txt').trim().split(';').map(r => r.split(',').slice(0, 4).join(',')).join(';');
+// a lone practice bike at the steepest drop of the lap (into Vale), on a track with heights or a flat copy of it
+function slopeBike(flat, o) {
+  const g = load(flat ? { track: FLAT_TRACK() } : {});
+  g.G.setupSession('practice', g.G.UI.sessionOpts({ train: null }));
+  const b = g.G.W.player, i = T.GR.indexOf(Math.min(...T.GR));
+  Object.assign(b, { trainHold: false, held: false, auto: false, assist: true, gear: 3 }, o);
+  placeAt(g.G, b, i * T.DS, 0);
+  return { ...g, b, i };
+}
+test('gradeAt: the road grade along the bike, turned by its angle to the track; the ground slope off the road', () => {
+  const { G: g, b, i } = slopeBike(false), GT = g.T;
+  near(g.gradeAt(b), GT.GR[i], 1e-9, 'along the track');
+  assert.ok(GT.GR[i] < -0.03, 'steepest drop of the lap, into Vale');
+  b.h += Math.PI; near(g.gradeAt(b), -GT.GR[i], 1e-9, 'the other way: uphill');
+  b.h += Math.PI / 2; near(g.gradeAt(b), 0, 1e-6, 'across the track: level');
+  const ok = { ...b }; b.h = GT.H[i]; placeAt(g, b, i * GT.DS, GT.WR[i] + 25); b.h = GT.H[i];
+  near(g.gradeAt(b), (GT.hAt(b.x + Math.cos(b.h), b.y + Math.sin(b.h)) - GT.hAt(b.x - Math.cos(b.h), b.y - Math.sin(b.h))) / 2, 1e-9, 'off the road');
+  near(g.gradeAt(b), GT.GR[i], 0.01, 'beside the road the ground falls with it');
+  assert.equal(g.gradeAt({ ...ok, i: undefined }), 0, 'no track point yet');
+  assert.equal(slopeBike(true).G.gradeAt(slopeBike(true).b), 0, 'flat track');
+});
+test('stepBike: gravity along the slope, faster downhill and slower uphill than on a flat track', () => {
+  const coast = (flat, back) => {
+    const r = slopeBike(flat, { v: 30 });
+    if (back) { r.b.h += Math.PI; }
+    run(r.G, r.b, 0.5, bb => { bb.ctl.thr = 0; bb.ctl.brk = 0; });
+    return r.b.v;
+  };
+  const g = -G.G * Math.min(...T.GR) * 0.5; // the speed gravity adds in 0.5 s
+  const down = coast(false) - coast(true), up = coast(true, true) - coast(false, true);
+  assert.ok(Math.abs(down - g) < 0.03, `downhill ${down} vs ${g}`);
+  assert.ok(Math.abs(up - g) < 0.03, `uphill ${up} vs ${g}`);
+});
+test('T.speedProfile: the hills change the ideal speeds (downhill Hangar Straight faster) but the lap only a little', () => {
+  const F = load({ track: FLAT_TRACK() }).G.T, hs = T.corners.find(c => c.name === 'Hangar Straight'), st = T.corners.find(c => c.name === 'Stowe');
+  let a = 0, f = 0; for (let i = hs.i; i < st.i; i++) { a = Math.max(a, T.VP[i]); f = Math.max(f, F.VP[i]); }
+  assert.ok(a > f + 0.1, `top speed before Stowe ${a * 3.6} vs flat ${f * 3.6} km/h`);
+  assert.ok(Math.abs(T.refLap - F.refLap) < 0.3, `lap ${T.refLap} vs flat ${F.refLap}`);
+  assert.notEqual(T.refLap, F.refLap);
+});
 test('stepBike: at low speed the lean never moves faster than the roll rate, and a full swing takes about 1.2 s', () => {
   const v = 60 / 3.6, { G, b } = soloBike({ v, gear: 2 }); b.lean = 0.95; b.ctl.leanT = -0.95; // 60 km/h: the full lean cap
   let worst = 0, t = 0, t1 = null;

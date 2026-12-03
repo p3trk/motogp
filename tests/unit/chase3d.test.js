@@ -37,7 +37,7 @@ test('lowAvail, lowOn: Chase needs 3D graphics, WebGL and a pointer that is not 
 test('setCamMode: Chase falls back to Behind where it cannot be used; it is not a tilted camera', () => {
   const { G } = load(); G.setCamMode('close'); G.setCamMode('low'); assert.equal(G.CAM.mode, 'behind', 'no WebGL here');
   stubRenderer(G); G.setCamMode('low'); assert.equal(G.CAM.mode, 'low'); assert.equal(G.camTilted(), false);
-  assert.deepEqual(G.CAM_ORDER, ['behind', 'close', 'low', 'rider', 'chase']); assert.equal(G.CAM_NAME.low, 'Chase'); assert.equal(G.CAM_NAME.rider, 'Rider');
+  assert.deepEqual(G.CAM_ORDER, ['behind', 'close', 'rider', 'chase'], 'Chase not offered (GDD 11w); setCamMode still takes it'); assert.equal(G.CAM_NAME.low, 'Chase'); assert.equal(G.CAM_NAME.rider, 'Rider');
 });
 test('camTuned, camMoves: every camera has a tuning panel (Top-down since GDD 11q-f); Camera edit moves all but Top-down', () => {
   const { G } = load(); stubRenderer(G);

@@ -80,7 +80,9 @@ function camBase(id) { const o = camEntry(id); return o ? o.base : id; }
 // the name shown for camera id
 function camName(id) { const o = camEntry(id); return o ? o.name : CAM_NAME[id]; }
 // the C order: the built-in cameras, the added cameras, the own cameras in the order made, then Top-down
-function camOrder() { return CAM_ORDER.slice(0, -1).concat(ADDED.list.map(a => a.id), OWN.list.map(o => o.id), CAM_ORDER.slice(-1)); }
+function camOrder() { return CAM_ORDER.slice(0, -1).concat(camMine().map(o => o.id), CAM_ORDER.slice(-1)); }
+// the added and own cameras offered: not those made from Chase, which is no longer offered (GDD 11w; they stay saved)
+function camMine() { return ADDED.list.concat(OWN.list).filter(o => o.base !== 'low'); }
 // the values (display units) of camera id, the live object its sliders change; null for Top-down
 function camValues(id) {
   const o = camEntry(id); if (o) { return o.values; }
@@ -142,7 +144,7 @@ function camParse(text) {
   const t = String(text ?? ''), i = t.indexOf(CAM_CODE), j = t.lastIndexOf('}');
   if (i < 0 || j < i) { return { err: 'code' }; }
   let o; try { o = JSON.parse(t.slice(i + CAM_CODE.length, j + 1)); } catch { return { err: 'code' }; }
-  if (!o || typeof o !== 'object' || !OWN_BASES.includes(o.base)) { return { err: 'code' }; }
+  if (!o || typeof o !== 'object' || !OWN_BASES.includes(o.base) || o.base === 'low') { return { err: 'code' }; } // Chase is no longer offered (GDD 11w)
   const name = String(o.name ?? '').trim().slice(0, OWN_NAME_MAX); if (!name) { return { err: 'code' }; }
   return { name, base: o.base, values: ownValues(o.base, o.values, ownDefaults(o.base)) };
 }

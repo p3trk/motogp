@@ -56,9 +56,9 @@ test('ownGet, ownFind, ownNextName, ownNewId: looking up and naming', () => {
   assert.equal(G.ownNextName(), 'My camera 2'); assert.equal(G.ownNewId(), 'own8');
   G.OWN.list = []; assert.equal(G.ownNewId(), 'own1'); assert.equal(G.ownNextName(), 'My camera 1');
 });
-test('camBase, camName, camOrder: own cameras sit between Chase and Top-down', () => {
+test('camBase, camName, camOrder, camMine: own cameras sit between Rider and Top-down; one made from Chase is hidden but kept (GDD 11w)', () => {
   const { G } = load({ storage: { sgp_cams_own: [own('own1', 'Wide', 'behind'), own('own2', 'Low', 'low')] } });
-  assert.deepEqual(G.camOrder(), ['behind', 'close', 'low', 'rider', 'own1', 'own2', 'chase']);
+  assert.deepEqual(G.camOrder(), ['behind', 'close', 'rider', 'own1', 'chase']); assert.deepEqual(G.camMine().map(o => o.id), ['own1']); assert.equal(G.OWN.list.length, 2, 'kept');
   assert.equal(G.camBase('own2'), 'low'); assert.equal(G.camBase('close'), 'close');
   assert.equal(G.camName('own1'), 'Wide'); assert.equal(G.camName('low'), 'Chase');
 });
@@ -131,12 +131,13 @@ test('camCycle: own cameras after Chase, before Top-down, by name; one made from
 test('UI.camOpts: own cameras on the start screen before Top-down, rebuilt only when they change', () => {
   const { G, $ } = play('behind', { storage: { sgp_cams_own: [own('own1', 'Wide', 'behind')] } });
   const btns = () => $('optCam').querySelectorAll('button').map(b => b.dataset.v);
-  assert.deepEqual(btns(), ['behind', 'close', 'low', 'rider', 'own1', 'chase']); assert.equal(G.UI.camOpts(), false, 'unchanged');
+  assert.deepEqual(btns(), ['behind', 'close', 'rider', 'own1', 'chase']); assert.equal(G.UI.camOpts(), false, 'unchanged');
   $('optCam').querySelector('[data-v="own1"]').click(); assert.equal(G.UI.opts.cam, 'own1');
   assert.equal($('optCam').querySelector('[data-v="own1"]').getAttribute('aria-pressed'), 'true');
-  G.ownSaveAs('behind', 'Second'); assert.equal(G.UI.camOpts(), true); assert.deepEqual(btns(), ['behind', 'close', 'low', 'rider', 'own1', 'own2', 'chase']);
+  G.ownSaveAs('behind', 'Second'); assert.equal(G.UI.camOpts(), true); assert.deepEqual(btns(), ['behind', 'close', 'rider', 'own1', 'own2', 'chase']);
 });
 test('UI.init: a start-screen camera that no longer exists falls back to Behind', () => {
+  assert.equal(load({ storage: { sgp_opts: { cam: 'low' } } }).G.UI.opts.cam, 'rider', 'a saved Chase becomes Rider (GDD 11w)');
   const { G } = load({ storage: { sgp_opts: { cam: 'own4' }, sgp_cams_own: [own('own1', 'Wide', 'behind')] } }); assert.equal(G.UI.opts.cam, 'behind');
   const k = load({ storage: { sgp_opts: { cam: 'own1' }, sgp_cams_own: [own('own1', 'Wide', 'behind')] } }); assert.equal(k.G.UI.opts.cam, 'own1');
 });
@@ -416,13 +417,13 @@ test('camRound: a tenth of the slider step; 4 digits on a ratio slider; kept ins
 });
 test('camCode, camParse: a line for every camera but Top-down, read back to the same values', () => {
   const { G } = load({ storage: { sgp_cams_own: [own('own1', 'Mine', 'close', { a: 50 })] } });
-  G.LOW_VAL.fov = 71; G.CAM_VAL.behind.zoom = 2.5;
-  for (const id of ['behind', 'close', 'low', 'own1']) {
+  G.RIDER_VAL.fov = 71; G.CAM_VAL.behind.zoom = 2.5;
+  for (const id of ['behind', 'close', 'rider', 'own1']) {
     const t = G.camCode(id); assert.match(t, /^SGPCAM1 \{/);
     const c = G.camParse(t); assert.equal(c.name, G.camName(id)); assert.equal(c.base, G.camBase(id));
-    for (const k in c.values) near(c.values[k], G.camValues(id)[k], 1e-3, id + ' ' + k);
+    for (const k in c.values) near(c.values[k], G.camValues(id)[k], 0.03, id + ' ' + k); // rounded to a tenth of the slider step
   }
-  assert.equal(G.camParse(G.camCode('low')).values.fov, 71); assert.equal(G.camParse(G.camCode('own1')).values.a, 50);
+  assert.equal(G.camParse(G.camCode('rider')).values.fov, 71); assert.deepEqual(G.camParse(G.camCode('low')), { err: 'code' }, 'Chase: refused (GDD 11w)'); assert.equal(G.camParse(G.camCode('own1')).values.a, 50);
   assert.equal(G.camCode('chase'), null);
   const c = G.camParse('here it is: ' + G.camCode('behind') + ' thanks'); assert.equal(c.name, 'Behind', 'text around the line');
 });
@@ -431,13 +432,14 @@ test('camParse: bad lines rejected; missing settings take the defaults, values k
   for (const t of ['', 'hello', '{"name":"X","base":"low"}', 'SGPCAM1 {broken', 'SGPCAM1 {"name":"X","base":"top"}', 'SGPCAM1 {"name":"  ","base":"low"}', 'SGPCAM1 null}', null]) {
     assert.deepEqual(G.camParse(t), { err: 'code' }, String(t));
   }
-  const c = G.camParse('SGPCAM1 {"name":"A very long camera name","base":"low","values":{"dist":99,"fov":"x"}}');
-  assert.equal(c.name, 'A very long ca'); assert.equal(c.values.dist, 8); assert.equal(c.values.fov, G.LOW_DEF.fov); assert.equal(c.values.zoom, 1);
+  const c = G.camParse('SGPCAM1 {"name":"A very long camera name","base":"rider","values":{"fwd":99,"fov":"x"}}');
+  assert.equal(c.name, 'A very long ca'); assert.equal(c.values.fwd, 20); assert.equal(c.values.fov, G.RIDER_DEF.fov); assert.equal(c.values.zoom, 1);
+  assert.deepEqual(G.camParse('SGPCAM1 {"name":"Low","base":"low","values":{}}'), { err: 'code' }, 'a camera made from Chase is refused (GDD 11w)');
 });
 test('ownPut, ownPaste, ownSaveAs: a pasted line becomes an own camera; a taken name and 6 kept ask as Save as new does', () => {
   const { G, env } = load();
-  const t = 'SGPCAM1 {"name":"Low wide","base":"low","values":{"dist":3.2}}';
-  const o = G.ownPaste(t); assert.equal(o.id, 'own1'); assert.equal(o.base, 'low'); assert.equal(o.values.dist, 3.2); assert.deepEqual(o.saved, o.values);
+  const t = 'SGPCAM1 {"name":"Low wide","base":"rider","values":{"up":-5}}';
+  const o = G.ownPaste(t); assert.equal(o.id, 'own1'); assert.equal(o.base, 'rider'); assert.equal(o.values.up, -5); assert.deepEqual(o.saved, o.values);
   assert.equal(JSON.parse(env.ls.getItem('sgp_cams_own'))[0].name, 'Low wide');
   assert.equal(G.ownPaste(t).err, 'taken'); assert.equal(G.ownPaste(t, 'own1').id, 'own1'); assert.equal(G.OWN.list.length, 1);
   assert.deepEqual(G.ownPaste('nope'), { err: 'code' });
@@ -450,7 +452,7 @@ test('addLoad, camEntry, camOrder, camBase, camName: added cameras after Chase, 
   const { G } = load({ storage: { sgp_cams_own: [own('own1', 'Mine', 'behind')] } });
   assert.deepEqual(G.ADDED.list, [], 'none added yet'); assert.deepEqual(G.CAM_ADDED, []);
   G.addLoad([...ADD, ADD[0], { id: 'x1', name: 'Bad id', base: 'low' }, { id: 'add9', name: '', base: 'low' }, { id: 'add8', name: 'No base' }, null]);
-  assert.deepEqual(G.camOrder(), ['behind', 'close', 'low', 'rider', 'add1', 'add2', 'own1', 'chase']);
+  assert.deepEqual(G.camOrder(), ['behind', 'close', 'rider', 'add2', 'own1', 'chase'], 'add1 is made from Chase: hidden (GDD 11w)');
   assert.equal(G.camEntry('add2').name, 'Far behind'); assert.equal(G.camEntry('own1').name, 'Mine'); assert.equal(G.camEntry('behind'), null);
   assert.equal(G.camBase('add1'), 'low'); assert.equal(G.camName('add2'), 'Far behind');
   const a = G.camEntry('add1'); assert.equal(a.values.dist, 3.2); assert.equal(a.values.side, 0, 'missing: default'); assert.deepEqual(a.saved, a.values);
@@ -483,8 +485,8 @@ test('setCamMode, lowLoad, lowSave, lowReset, camSave: an added camera is tuned 
 test('UI.camOpts, camCycle: added cameras on the start screen and in the C order before the own cameras', () => {
   const { G, $ } = play('behind', { storage: { sgp_cams_own: [own('own1', 'Mine', 'behind')] } }); G.addLoad(ADD);
   assert.equal(G.UI.camOpts(), true); const v = $('optCam').querySelectorAll('button').map(b => b.dataset.v);
-  assert.deepEqual(v.slice(v.indexOf('low')), ['low', 'rider', 'add1', 'add2', 'own1', 'chase']); assert.equal(G.UI.camOpts(), false, 'unchanged');
-  G.setCamMode('close'); G.camCycle(); assert.equal(G.CAM.id, 'add2', 'Chase and add1 (made from Chase) skipped without Chase'); assert.equal(G.UI.opts.cam, 'add2');
+  assert.deepEqual(v.slice(v.indexOf('rider')), ['rider', 'add2', 'own1', 'chase'], 'add1 (made from Chase) not offered'); assert.equal(G.UI.camOpts(), false, 'unchanged');
+  G.setCamMode('close'); G.camCycle(); assert.equal(G.CAM.id, 'add2', 'Rider skipped without 3D, add1 hidden'); assert.equal(G.UI.opts.cam, 'add2');
   G.camCycle(); assert.equal(G.CAM.id, 'own1');
 });
 test('UI.ownDialog, UI.ownDialogOk, UI.camClip: Copy camera shows the line; Paste camera adds it and switches to it', () => {
@@ -575,5 +577,5 @@ test('camZoomV, camEdStep, camEdFrame: U/J step Zoom out at speed and show the v
 test('camCode, camParse: camera lines carry Zoom out at speed and its start speed; older lines take the defaults', () => {
   const { G } = load(); G.CAM_VAL.behind.zs = 2.2; G.CAM_VAL.behind.zFrom = 90;
   const c = G.camParse(G.camCode('behind')); assert.equal(c.values.zs, 2.2); assert.equal(c.values.zFrom, 90);
-  const o = G.camParse('SGPCAM1 {"name":"Old","base":"low","values":{"dist":4}}'); assert.equal(o.values.zs, 1); assert.equal(o.values.zFrom, 100);
+  const o = G.camParse('SGPCAM1 {"name":"Old","base":"rider","values":{"fwd":4}}'); assert.equal(o.values.zs, 1); assert.equal(o.values.zFrom, 100);
 });

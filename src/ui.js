@@ -700,7 +700,7 @@ const UI = {
   state: 'menu', opts: { mode: 'sprint', trans: 'manual', controls: 'auto', side: 'brk', tilt: 'low', aids: 'on', ai: 'pro', cam: 'behind', guide: 'on', steer: 'auto', hud: 'auto', steerRate: 90, steerSmooth: 0.07, blur: 'on', fx: 'on', gfx: '3d', train: 'on', trainS: -1, trainV: -1, fuel: 100, grid: 'mid', name: 'Petr', num: 25, team: 2 },
   init() {
     // steerDef: a Steering saved before Auto (GDD 5c-c) was the old default, so it moves to Auto once
-    try { const s = JSON.parse(localStorage.getItem('sgp_opts') || 'null'); if (s) { if (!camOrder().includes(s.cam)) { delete s.cam; } if (!s.trainDef) { delete s.train; } if (!s.steerDef) { delete s.steer; } Object.assign(this.opts, s); } this.opts.trainDef = 1; this.opts.steerDef = 1; } catch { /* saved options unreadable or storage blocked: the defaults are used */ }
+    try { const s = JSON.parse(localStorage.getItem('sgp_opts') || 'null'); if (s) { if (s.cam === 'low') { s.cam = 'rider'; } if (!camOrder().includes(s.cam)) { delete s.cam; } if (!s.trainDef) { delete s.train; } if (!s.steerDef) { delete s.steer; } Object.assign(this.opts, s); } this.opts.trainDef = 1; this.opts.steerDef = 1; } catch { /* saved options unreadable or storage blocked: the defaults are used */ }
     const sel = $('optTeam'); TEAMS.forEach((t, k) => { const o = document.createElement('option'); o.value = k; o.textContent = t.name; sel.appendChild(o); });
     document.querySelectorAll('.mode').forEach(m => m.addEventListener('click', () => { this.opts.mode = m.dataset.mode; this.sync(); }));
     for (const [id, key] of [['optTrans', 'trans'], ['optAids', 'aids'], ['optAI', 'ai'], ['optCam', 'cam'], ['optGuide', 'guide'], ['optSteer', 'steer'], ['optHud', 'hud'], ['optBlur', 'blur'], ['optFx', 'fx'], ['optGfx', 'gfx'], ['optTrain', 'train'], ['optCtl', 'controls'], ['optSide', 'side'], ['optTilt', 'tilt']]) $(id).querySelectorAll('button').forEach(bt => bt.addEventListener('click', () => { this.opts[key] = bt.dataset.v; this.sync(); }));
@@ -948,7 +948,7 @@ const UI = {
     if (P) { P.hidden = !show; if (show) this.camSync(); }
   },
   camOpts() { // the added and own cameras on the start screen's Camera option, before Top-down (GDD 11q, 11q-e); rebuilt when the list changes
-    const cams = ADDED.list.concat(OWN.list), box = $('optCam'), sig = cams.map(o => o.id + ':' + o.name).join('|');
+    const cams = camMine(), box = $('optCam'), sig = cams.map(o => o.id + ':' + o.name).join('|');
     if (box.dataset.own === sig) { return false; }
     box.dataset.own = sig;
     for (const bt of box.querySelectorAll('button')) if (bt.dataset.own) bt.remove();

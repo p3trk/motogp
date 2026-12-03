@@ -41,13 +41,13 @@ async function placement(page, check) {
   const r = await page.evaluate(async () => {
     const S = window.__sgp, btn = document.querySelector('#optCam [data-v="low"]');
     S.UI.launch('practice', {}); S.setCamModeX('behind'); const seen = [];
-    for (let k = 0; k < 5; k++) { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyC' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyC' })); seen.push(S.CAM.mode); }
+    for (let k = 0; k < 4; k++) { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyC' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyC' })); seen.push(S.CAM.mode); }
     await window.__place('low', 'Hangar Straight', 100, 0, 300);
     const b = S.W.player, e = S.LOW.eye, back = [b.x - e[0], b.y + e[1]], fw = [Math.cos(b.h), Math.sin(b.h)];
     return { btn: !!btn && !btn.hidden, seen, along: back[0] * fw[0] + back[1] * fw[1], side: Math.abs(back[0] * fw[1] - back[1] * fw[0]), up: e[2], on: S.lowOn() };
   });
-  check(r.btn, 'start screen: Chase is offered', `button shown ${r.btn}`);
-  check(r.seen.join() === 'close,low,rider,chase,behind', 'C: Behind -> CLOSE -> Chase -> Rider -> Top-down -> Behind', r.seen.join(' -> ')); // Rider: GDD 11u
+  check(!r.btn, 'start screen: Chase is no longer offered (GDD 11w)', `button ${r.btn ? 'shown' : 'gone'}`);
+  check(r.seen.join() === 'close,rider,chase,behind', 'C: Behind -> CLOSE -> Rider -> Top-down -> Behind (no Chase, GDD 11w)', r.seen.join(' -> '));
   check(r.on && Math.abs(r.along - 4.5) < 0.05 && r.side < 0.05 && Math.abs(r.up - 1.6) < 0.01, 'the camera 4.5 m behind the bike, 1.6 m up', `behind ${r.along.toFixed(2)} m, aside ${r.side.toFixed(2)} m, up ${r.up.toFixed(2)} m`);
 }
 
@@ -82,11 +82,11 @@ async function picture(page, check) {
 async function classic(page, check) {
   const r = await page.evaluate(async () => {
     const S = window.__sgp; S.UI.opts.gfx = 'classic'; S.UI.sync(); S.UI.launch('practice', {}); S.setCamModeX('low');
-    const mode = S.CAM.mode, hidden = document.querySelector('#optCam [data-v="low"]').hidden;
+    const rb = document.querySelector('#optCam [data-v="rider"]'), mode = S.CAM.mode, hidden = !document.querySelector('#optCam [data-v="low"]') && rb.hidden; // Chase gone (GDD 11w); Rider, drawn by its 3D world, hidden
     S.UI.opts.gfx = '3d'; S.UI.sync();
     return { mode, hidden };
   });
-  check(r.mode === 'behind' && r.hidden, 'Classic graphics: Chase falls back to Behind and is not offered', `camera ${r.mode}, button hidden ${r.hidden}`);
+  check(r.mode === 'behind' && r.hidden, 'Classic graphics: the 3D camera falls back to Behind; Rider is not offered', `camera ${r.mode}, button hidden ${r.hidden}`);
 }
 
 // the frame cost of drawing the world in Chase against CLOSE

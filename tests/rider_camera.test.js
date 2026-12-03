@@ -93,10 +93,10 @@ function frameCost(page, place) {
   check(d2.tuck > 0.99 && d1.tuck === 0 && d2.y < d1.y - 20, 'tuck at 250 km/h: the eye drops behind the screen', `dash at ${d1.y.toFixed(0)} px (150 km/h) -> ${d2.y.toFixed(0)} px (250 km/h, tuck ${d2.tuck.toFixed(2)})`);
 
   // 3) C goes Chase -> Rider
-  await page.evaluate(() => { window.__place('low', 100); });
+  await page.evaluate(() => { window.__place('close', 100); });
   await page.keyboard.press('KeyC'); await page.evaluate(() => window.__frame());
   const next = await page.evaluate(() => window.__sgp.CAM.mode);
-  check(next === 'rider', 'C after Chase gives Rider', next);
+  check(next === 'rider', 'C after CLOSE gives Rider (Chase no longer offered, GDD 11w)', next);
 
   // 4) frame cost against Chase
   for (const place of ['Hangar Straight', 'Becketts']) {

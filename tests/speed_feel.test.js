@@ -80,9 +80,9 @@ const COST = 0.10; // largest share 1.24.0 may add to drawing the world at top s
   // 4) speed lines: drawn at 340 km/h, none at 250 km/h, with Speed effects Off or when paused
   const sl = await page.evaluate(() => {
     const S = window.__sgp, n = (cam, kmh, fx, pause) => { window.__place(cam, kmh, fx); if (pause) { S.W.paused = true; } for (let k = 0; k < 10; k++) { window.__frame(); } const c = S.SPL.lines.length; S.W.paused = false; return c; };
-    return { b340: n('behind', 340), c340: n('close', 340), t340: n('chase', 340), b250: n('behind', 250), off: n('behind', 340, 'off'), paused: n('behind', 340, 'on', true) };
+    return { b340: n('behind', 340), c340: n('close', 340), b250: n('behind', 250), off: n('behind', 340, 'off'), paused: n('behind', 340, 'on', true) };
   });
-  check(sl.b340 >= 8 && sl.c340 >= 8 && sl.t340 >= 8, 'speed lines at 340 km/h in all three cameras', `Behind ${sl.b340}  CLOSE ${sl.c340}  Top-down ${sl.t340} lines`);
+  check(sl.b340 >= 8 && sl.c340 >= 8, 'speed lines at 340 km/h in Behind and CLOSE', `Behind ${sl.b340}  CLOSE ${sl.c340} lines`);
   check(sl.b250 === 0 && sl.off === 0 && sl.paused === 0, 'no speed lines at 250 km/h, Off, or paused', `${sl.b250} / ${sl.off} / ${sl.paused}`);
   const edge = await page.evaluate(() => { const S = window.__sgp; window.__place('behind', 340); for (let k = 0; k < 10; k++) { window.__frame(); } return S.SPL.lines.every(q => q.x < 0.3 * innerWidth + 1e-6 || q.x > 0.7 * innerWidth - 1e-6); });
   check(edge, 'speed lines start in the outer 30 % of the width');

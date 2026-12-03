@@ -506,7 +506,7 @@ test('setLeanSmooth: the target eases to the set lean with no bounce: 50 % in 0.
 test('steerMode, playerControl: Auto is Set lean in the Rider camera and Hold in the others; a switch carries on from the lean asked', () => {
   const { G, b } = session('practice'); const K = G.Input.k, c = b.ctl, dt = 1 / 120, D = Math.PI / 180;
   assert.equal(G.UI.opts.steer, 'auto');
-  for (const [m, want] of [['behind', 'hold'], ['close', 'hold'], ['low', 'hold'], ['rider', 'set'], ['chase', 'hold']]) { G.CAM.mode = m; assert.equal(G.steerMode(), want, m); }
+  for (const [m, want] of [['behind', 'hold'], ['close', 'hold'], ['low', 'hold'], ['rider', 'set']]) { G.CAM.mode = m; assert.equal(G.steerMode(), want, m); }
   G.UI.opts.steer = 'hold'; G.CAM.mode = 'rider'; assert.equal(G.steerMode(), 'hold', 'a fixed choice wins'); G.UI.opts.steer = 'set'; G.CAM.mode = 'behind'; assert.equal(G.steerMode(), 'set');
   G.UI.opts.steer = 'auto'; G.CAM.mode = 'behind'; b.v = 150 / 3.6; b.leanMax = 60 * D; c.leanT = 0;
   K.KeyD = true; for (let k = 0; k < 12; k++) { G.playerControl(b, dt); } const asked = c.leanT; assert.ok(asked > 0, 'Hold in Behind');

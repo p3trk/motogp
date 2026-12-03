@@ -2,7 +2,7 @@
 // in the three.js scene of the 3D bikes, with the same camera (gl3DProjection). This replaces projectTilted's one
 // drawImage per screen row (about 1,000 a frame, the cost that held Chrome and Brave at 30 fps, GDD 11n). Speed vision
 // (GDD 11s) is drawn over it on the HUD canvas.
-// The sky stays on the 2D game canvas under the 3D layer. Classic graphics, Top-down and machines without WebGL keep
+// The sky stays on the 2D game canvas under the 3D layer. Classic graphics and machines without WebGL keep
 // the 2D projection.
 const GROUND = { ready: false, scene: null, quads: [], tex: new Map() };
 

@@ -217,10 +217,10 @@ test('Sound.start, Sound.update, Sound.hit, Sound.pit: engine follows the rpm, e
 });
 
 // --- input -----------------------------------------------------------------
-test('camCycle: Behind, CLOSE, Top-down, Behind; remembered on the start screen', () => {
+test('camCycle: Behind, CLOSE, Behind (no Rider without 3D, no Top-down); remembered on the start screen', () => {
   const { G } = play('practice'); G.setCamMode('behind');
   G.camCycle(); assert.equal(G.CAM.mode, 'close'); assert.equal(G.UI.opts.cam, 'close'); assert.equal(G.HUD.m.sub, 'CLOSE');
-  G.camCycle(); assert.equal(G.CAM.mode, 'chase'); G.camCycle(); assert.equal(G.CAM.mode, 'behind');
+  G.camCycle(); assert.equal(G.CAM.mode, 'behind');
 });
 test('keys in play: manual shifts, camera, pause, restart and mute', () => {
   const { G, env, b } = play('practice'); b.auto = false; b.gear = 2; b.v = 20;
@@ -566,7 +566,7 @@ test('adaptQuality: a slow machine first gets 2-row road strips, then 1x pixels,
 const spread = W => { W.bikes.forEach((k, i) => { k.held = false; k.progress = 400 - i * 10; }); W.player.progress = 255; };
 test('hudMode: Auto is Compact in the Rider camera and Full in the others; a fixed choice wins', () => {
   const { G } = play('practice'); assert.equal(G.UI.opts.hud, 'auto');
-  for (const [m, want] of [['behind', 'full'], ['close', 'full'], ['low', 'full'], ['rider', 'compact'], ['chase', 'full']]) { G.CAM.mode = m; assert.equal(G.hudMode(), want, m); }
+  for (const [m, want] of [['behind', 'full'], ['close', 'full'], ['low', 'full'], ['rider', 'compact']]) { G.CAM.mode = m; assert.equal(G.hudMode(), want, m); }
   G.UI.opts.hud = 'compact'; G.CAM.mode = 'behind'; assert.equal(G.hudMode(), 'compact'); G.UI.opts.hud = 'full'; G.CAM.mode = 'rider'; assert.equal(G.hudMode(), 'full');
 });
 test('gapTarget, gapRace, gapRoad: race, the rider a place ahead in seconds and metres, in the lead the one behind; practice, the nearest bike or ghost ahead within 1 km', () => {

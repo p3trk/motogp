@@ -1963,6 +1963,67 @@ Asked by Petr (2026-12-03): "Remove top-down camera".
 - Trackside details for the sense of speed (since 1.24.0, §11h): mowing stripes on the grass, distance posts along the straights, asphalt joints.
 - Sound: synthesised engine (rpm and gear), shifts, impacts, pit.
 
+## 12a. Track heights: the real rise and fall of Silverstone (proposed 2026-12-03, waiting for approval; version set at Release)
+
+Asked by Petr (2026-12-03): "Research how to find elevations on track and incorporate them into track model".
+
+Today the whole game is flat: `src/track.txt` has x, y and the two widths (TUMFTM), and every road, wall and bike sits at height 0. The real lap rises and falls by 11.3 m.
+
+*Research: where track heights can come from*
+
+| Source | Resolution | What it measures | Verdict |
+|---|---|---|---|
+| **Environment Agency LIDAR Composite DTM** (England) | **1 m**, ±0.15 m height | bare ground: trees, buildings and bridges removed | **Used.** Free, Open Government Licence v3.0, served by a WCS (download one box as GeoTIFF). |
+| EU-DEM 25 m (Copernicus), through OpenTopoData | 25 m, a few m | surface, from satellites | Cross-check only: reads about 1.4 m high, too coarse for crests. |
+| SRTM / Copernicus GLO-30 | 30 m | surface (radar) | Too coarse; picks up trees and stands. |
+| OSM `ele` tags, published circuit maps | a few points | — | Too few points; no lap profile. |
+| GPS / onboard telemetry logs | 1–10 Hz | the bike's path | Not public for MotoGP; GPS height is ±5 m. |
+
+*The method* (`tools/track_elevation.py`, run by hand, writes the data once; numpy and Pillow only, no GIS libraries):
+1. **Place the TUMFTM centreline on the map.** TUMFTM gives local metres with no position. The tool fits it to the OpenStreetMap raceway ways (the main OSM API, read once) in British National Grid metres, the LIDAR's grid. The fit is a shift, a rotation and a scale (trimmed ICP).
+   **Result:** median distance to OSM 0.98 m, 90 % within 2.8 m. The rotation found (−0.78°) and scale (0.9991) are exactly the National Grid's convergence and scale factor at Silverstone, so the TUMFTM data is true north-up metres. The fit is stored in the tool, so OSM is only needed again with `--refit`.
+2. **Download the terrain**: the 1 m DTM for the circuit's box plus 80 m (1186 × 1880 m, 12 MB, cached in `shots/elevation/raw/`, not in git).
+3. **Sample each of the 1178 TUMFTM points** across the asphalt: 9 heights over 80 % of the width, median (kerbs and drains don't count). Points more than 0.4 m off a 60 m running median would be tunnels or bridge gaps; **there are none**. Smoothed along the lap with a 15 m Gaussian.
+4. **Check**: against EU-DEM at 100 points: correlation 0.966, EU-DEM 1.4 ± 0.9 m higher (its known surface bias). The track's sideways camber is about 1 % (0.11 m over the width).
+
+*What the data says* (`shots/elevation/profile.png`, `profile.csv`):
+- **144.9 m to 156.2 m above sea level, range 11.3 m.** The start/finish on the Hamilton Straight is the lowest point.
+- **Climb** from the Wing through Abbey (+5 m) and Farm to the Loop (155.2 m), flat along Wellington, down to Brooklands (152.0), a bump at Luffield, Woodcote 150.9 m.
+- **Climb** along the National Straight through Copse to the top of the lap before Maggotts (**156.2 m**), down through Becketts and Chapel.
+- **Hangar Straight runs downhill** (about −0.7 %, 152 → 148 m), a hollow before Stowe, Stowe on a rise (152 m), then **the steepest stretch of the lap: down into Vale, −3.8 %**, Club 145.8 m.
+- Grades stay within −3.8 % and +1.8 %; 95 % of the lap is within ±1.6 %. Crest and dip radii are 1.5–2 km or more.
+
+*Proposal, in three phases*
+
+**Phase A: heights in the track model (data only, nothing changes in play).**
+- `src/track.txt` gets a **5th column: the height in metres** (2 decimals) above the lowest point of the lap, written by `tools/track_elevation.py --write`. `buildTrack` ignores missing 5th columns (heights 0), so old tracks still load.
+- `buildTrack` resamples it like the widths (every 2 m) and lightly smooths it: **`T.Z`** (height at each track point) and **`T.GR`** (grade, dz/ds). New `T.zAt(s, d)`: the height of a point s along the lap, d across (flat across the track: camber left out).
+- **Land heights:** the tool also writes a height grid of the estate (8 m cells, the track box plus 500 m, about 100 KB in the page as base64 int16 centimetres): the real ground beyond the track, LIDAR bare earth, so the spectator banks are in it. Within 40 m of the track edge the land follows the track's height (flat across the run-off, gravel, walls and pit lane, so no wall or board stands on a slope), blending into the real ground over the next 60 m. **`T.hAt(x, y)`** gives the height anywhere. This replaces the noise height map planned in §11o phase 7.
+- Credits (README, §12, `core.js` header): "Track heights: Environment Agency LIDAR Composite DTM 1 m, © Environment Agency copyright and/or database right 2026, Open Government Licence v3.0. Placement fitted to © OpenStreetMap contributors (ODbL)."
+
+**Phase B: hills in the physics.**
+- **Gravity along the slope:** every bike gets `−G · T.GR` along its path (the grade at its track point; off the track, the grade of `T.hAt`). On the −3.8 % into Vale that is +0.37 m/s²; on the Hangar Straight's −0.7 % under 0.1 m/s². At 300 km/h drag is about 5 m/s², so top speed changes by a few km/h where the road tilts.
+- The **ideal speed profile** (`T.speedProfile`) adds the same term to its braking and traction passes, so the speed guide, the braking boards' advice, the AI and the corner countdown follow the hills.
+- Rider aids, gearbox, fuel: unchanged. Over a closed lap the climbs and drops cancel; expected lap time change under ±0.3 s (to be measured).
+- **Not in this phase:** load changes on crests and dips (lighter over a crest, heavier in a compression). At 300 km/h they would be 0.2–0.5 g, but that number depends on the smoothing (10 m vs 25 m changes it by half) and it changes grip in corners, which is about feel (§5c was reverted after riding). Question 3.
+
+**Phase C: hills in the picture.**
+- **Rider and Nose cam** (Chase's 3D world, in world metres with Z up, §11o phase 6): the ground tiles become grids (8 × 8 cells per tile, finer near the camera as today's tile split) with each point at `T.hAt`; walls, posts, boards, gantries, trees, stands, buildings and the Wing are raised to the height under their foot when they are built (no cost per frame); bikes, shadows, tyre marks, effects and the camera sit at the height under them; the bike pitches with the grade. From 0.8–1.6 m up, the rise to Copse and the drop into Vale fill the view.
+- **Behind and CLOSE** (28 m up, the tilted ground plane): **stay flat in the picture** (question 4). From that height 11 m spread over kilometres shows as a few pixels, and their ground is a single plane under the camera, not a world mesh.
+- **Track map:** an optional small lap profile under the map with a dot for the player (question 5).
+- Cost limit: a frame in Rider and Nose cam at most 5 % slower than today (the same browser test as §11x).
+
+*Tests (§13b).* Unit tests: `buildTrack` reads 4 and 5 column rows; `T.Z` matches the file's heights at the source points within 2 cm; `T.GR` is the slope of `T.Z`; `T.zAt` and `T.hAt` equal on the track; `T.hAt` flat across the track, run-off and walls (a whole-lap check that the height under every wall, board and post equals the road's height at that point); the gravity term's sign (faster downhill, slower uphill) on a test track with a slope; `speedProfile` slower up a grade; the land grid decodes to the tool's values. Tool: running it twice gives the same file. Browser: lap time of the ideal profile before and after (reported); Rider and Nose cam frame cost.
+
+*Steps:* A (data, tool, credits), then B, then C, each on its own branch and each tried by Petr before merging into `dev`.
+
+*Questions*
+1. Use the EA 1 m LIDAR as the source of the heights (with its credit line in the README and the game's sources)? **Recommended: yes**; it is the best data there is for this circuit and free to use with the credit.
+2. Ship the real ground of the estate (8 m grid, about 100 KB) rather than the planned noise hills of §11o phase 7? **Recommended: yes, real ground**; or track heights only, land flat.
+3. Load changes on crests and dips in Phase B? **Recommended: not now**: gravity along the slope only; add crest and dip load later, after riding Phase B, with its own strength slider.
+4. Hills in Behind and CLOSE too? **Recommended: no, only in Rider and Nose cam** for now; they are where you see them.
+5. A small lap profile under the track map? **Recommended: no** for now; it can come with Phase C if you want it.
+
 ## 13. Technical design
 
 - Single HTML file; no external code, only Google Fonts (Saira Condensed, Barlow). The built file is ASCII-only so it opens correctly from disk.

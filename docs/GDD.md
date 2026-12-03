@@ -1850,7 +1850,7 @@ Asked by Petr (2026-12-03): "remove chase and b2 camera". "b2" is one of Petr's 
 1. A saved Chase choice becomes Rider? **Recommended: yes** (Behind is the alternative).
 2. Own cameras made from Chase hidden but kept in the browser, rather than deleted? **Recommended: hidden, kept.**
 
-## 11x. Nose cam: the TV onboard look with a round gauge (approved 2026-12-03, questions as recommended, name Nose cam; version set at Release)
+## 11x. Nose cam: the TV onboard look with a round gauge (approved 2026-12-03, questions as recommended, name Nose cam; merged into dev 2026-12-03; version set at Release)
 
 Asked by Petr (2026-12-03): "Create cheaper camera look based on video, it's supposed to be alternative to rider showing only speedmeter, lean, km/h, rpms as shown in referenced video".
 

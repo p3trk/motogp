@@ -35,6 +35,8 @@ h1 .ver{color:var(--mute);font-size:.3em;font-style:normal;font-weight:700;lette
 .titlebar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:6px 24px}
 .relnote{all:unset;box-sizing:border-box;cursor:pointer;display:block;flex:1 1 280px;max-width:520px;padding-bottom:6px;color:var(--mute);font-size:16px;line-height:1.4}
 .facts:has(.btntop){align-items:center}.btntop{margin-left:auto;flex:none}
+@media (max-width:960px){.facts:has(.btntop){gap:6px 16px}.btn.btntop{font-size:16px;padding:7px 14px}}
+@media (max-width:780px){.facts:has(.btntop){gap:6px 12px;font-size:14px}.facts:has(.btntop) b{font-size:18px}.btn.btntop{font-size:15px;padding:6px 12px}}
 .relnote:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
 .relnote .relmore{color:var(--accent);font-family:var(--disp);font-weight:600;letter-spacing:.06em;text-transform:uppercase;font-size:14px;margin-left:8px;white-space:nowrap}
 .changelog{max-width:760px;max-height:60vh;overflow-y:auto;padding:14px 20px;background:var(--panel);border:1px solid var(--line);border-radius:6px;color:var(--mute);font-size:15px}

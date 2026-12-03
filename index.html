@@ -456,7 +456,6 @@ const T = {};
     const c0 = Math.min(Math.floor(fx), LAND.w - 2), r0 = Math.min(Math.floor(fy), LAND.h - 2), u = fx - c0, v = fy - r0, H = LAND.H, w = LAND.w;
     return lerp(lerp(H[r0 * w + c0], H[r0 * w + c0 + 1], u), lerp(H[(r0 + 1) * w + c0], H[(r0 + 1) * w + c0 + 1], u), v);
   };
-  const hP = { i: 0, d: 0, s: 0 };
   const hFlat = (i, sd) => Math.max((sd === 0 ? WR : WL)[i] + HFLAT, WALL[sd][i] + HWALL);
   let hFar = 0; for (let i = 0; i < N; i++) hFar = Math.max(hFar, hFlat(i, 0), hFlat(i, 1));
   hFar += HBLEND;
@@ -466,17 +465,21 @@ const T = {};
   // the edge or 10 m past the wall and rises to 1 over the next 60 m, the least f of all points counts. Every term
   // fades out smoothly, so the height has no steps where the nearest track point changes.
   T.hAt = function (x, y) {
-    T.project(x, y, -1, hP);
-    if (Math.abs(hP.d) <= (hP.d >= 0 ? WR : WL)[hP.i]) return T.zAt(hP.s);
-    let sw = 0, swz = 0, f = 1;
+    let sw = 0, swz = 0, f = 1, bi = -1, bd = 1e18;
     T.near(x, y, hFar, k => {
-      const ex = x - X[k], ey = y - Y[k], dd = Math.hypot(ex, ey), r = sstep(((ex * NX[k] + ey * NY[k]) / (dd || 1) + 0.2) / 0.4);
+      const ex = x - X[k], ey = y - Y[k], dd = Math.hypot(ex, ey);
+      if (dd < bd) { bd = dd; bi = k; }
+      const r = sstep(((ex * NX[k] + ey * NY[k]) / (dd || 1) + 0.2) / 0.4);
       const fk = sstep((dd - lerp(hFlat(k, 1), hFlat(k, 0), r)) / HBLEND);
       if (fk >= 1) return;
       const g = Math.max(0.5, dd - lerp(WL[k], WR[k], r)), w = (1 - fk) / (g * g);
       if (fk < f) f = fk;
       sw += w; swz += w * Z[k];
     });
+    if (bi >= 0) { // on the road: the road's height (the nearest track point, as T.project finds it)
+      const ex = x - X[bi], ey = y - Y[bi], d = ex * NX[bi] + ey * NY[bi];
+      if (Math.abs(d) <= (d >= 0 ? WR : WL)[bi]) return T.zAt(bi * DS + ex * TX[bi] + ey * TY[bi]);
+    }
     if (sw === 0) return T.landAt(x, y);
     return lerp(swz / sw, T.landAt(x, y), f);
   };
@@ -8453,6 +8456,7 @@ function wallPosts(list, mat) {
 function walls3DFog(mat, U = WALLS3D.fogU) {
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U);
+    if (U === WALLS3D.fogU) { hillShader(sh); } // the walls scene is raised by the hills in the Rider and Nose cam world (GDD 12a); the bikes (GL3D.fogU) are placed on the ground by lowMap already
     sh.vertexShader = 'uniform float fogCa; uniform float fogSa;\n' + sh.vertexShader.replace('#include <fog_vertex>',
       '#ifdef USE_FOG\n  vFogDepth = -(mvPosition.y * fogCa + mvPosition.z * fogSa) * fogSa;\n#endif');
   };
@@ -9153,7 +9157,123 @@ function lowOn() { return cam3D(CAM.mode) && lowAvail(); } // the Rider camera (
 // vision settings have the same names in both
 function lowV() { return { rider: RIDER_VAL, nose: NOSE_VAL }[CAM.mode] || LOW_VAL; }
 // a game point (metres, y down the top-down screen, z up) in the Chase frame
-function lowMap(x, y, z) { return [x, -y, z]; }
+function lowMap(x, y, z) { return [x, -y, z + hillZ(x, y)]; }
+
+// --- hills (GDD 12a phase C): the Rider and Nose cam world stands on the real ground. HILL.grid holds T.hAt at the
+// land grid's cell centres (8 m), built in the background after the start (HILL_FIX.rows rows a step, about 220 ms in
+// all) or at once when the 3D world needs it first. The same grid, as a float texture, raises every vertex of the
+// ground tiles and the walls scene in their vertex shader (hillShader) while hillOn is 1: only in lowDraw, so the
+// tilted cameras, which share the walls scene, stay flat. Bikes, the camera and the 2D overlays are raised through
+// lowMap and lowProject by the same bilinear lookup (hillZ), so they sit exactly on the drawn ground.
+const HILL_FIX = { rows: 24, wait: 400, sub: 16 }; // rows per background step; ms between steps; cells per ground tile side (the same at every tile size, for hillEdges)
+const HILL = { grid: null, row: 0, H: null, off: false, U: { hillTex: { value: null }, hillG: { value: [0, 0, 8, 0] }, hillOn: { value: 0 } } };
+// builds up to rows more rows of the grid; true once it is complete (then the texture and its uniforms are made)
+function hillStep(rows) {
+  if (HILL.grid) { return true; }
+  const L = T.LAND;
+  if (!HILL.H) { HILL.H = new Float32Array(L.w * L.h); HILL.row = 0; }
+  for (let n = 0; n < rows && HILL.row < L.h; n++, HILL.row++) {
+    for (let c = 0; c < L.w; c++) { HILL.H[HILL.row * L.w + c] = Math.round(T.hAt(L.x0 + c * L.c, L.y0 + HILL.row * L.c) * 100) / 100; } // in cm, as the texture holds them
+  }
+  if (HILL.row < L.h) { return false; }
+  HILL.grid = { x0: L.x0, y0: L.y0, c: L.c, w: L.w, h: L.h, H: HILL.H };
+  if (L.w >= 2 && L.h >= 2) {
+    HILL.U.hillTex.value = hillTexture(HILL.grid); HILL.U.hillG.value = [L.x0, L.y0, L.c, 0];
+  }
+  return true;
+}
+// the grid as a texture the vertex shader reads with texelFetch: one pixel a cell, the height in centimetres + 32768 as
+// 16 bits in red (high byte) and green (low byte), alpha 255 so no byte is changed (the trimmed three.js build has no
+// float textures); not flipped, nearest pixel, no mipmaps
+function hillTexture(G) {
+  const cv = mkCanvas(G.w, G.h), g = cv.getContext('2d'), im = g.createImageData(G.w, G.h);
+  for (let k = 0; k < G.w * G.h; k++) {
+    const v = clamp(Math.round(G.H[k] * 100) + 32768, 0, 65535);
+    im.data[4 * k] = v >> 8; im.data[4 * k + 1] = v & 255; im.data[4 * k + 2] = 0; im.data[4 * k + 3] = 255;
+  }
+  g.putImageData(im, 0, 0);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.flipY = false; tex.generateMipmaps = false; tex.minFilter = tex.magFilter = 1003; // THREE.NearestFilter, not exported by the trimmed build
+  return tex;
+}
+// the background build: a few rows at a time, every HILL_FIX.wait ms, from the start of the page (not on phones: the 3D world is not offered there)
+function hillBackground() {
+  if (coarseMQ.matches || hillStep(HILL_FIX.rows)) { return false; }
+  setTimeout(hillBackground, HILL_FIX.wait);
+  return true;
+}
+// the hills are drawn: the grid is complete, has cells, and the test switch has not turned them off
+function hillLive() { return !!HILL.grid && HILL.grid.w >= 2 && HILL.grid.h >= 2 && !HILL.off; }
+// the ground's height at a game point as drawn: bilinear on the grid between cell centres, the edge cells beyond it; 0 while the hills are not live
+function hillZ(x, y) {
+  if (!hillLive()) { return 0; }
+  const G = HILL.grid, fx = clamp((x - G.x0) / G.c, 0, G.w - 1), fy = clamp((y - G.y0) / G.c, 0, G.h - 1);
+  const c0 = Math.min(Math.floor(fx), G.w - 2), r0 = Math.min(Math.floor(fy), G.h - 2), u = fx - c0, v = fy - r0, H = G.H, w = G.w;
+  return lerp(lerp(H[r0 * w + c0], H[r0 * w + c0 + 1], u), lerp(H[(r0 + 1) * w + c0], H[(r0 + 1) * w + c0 + 1], u), v);
+}
+// a shader (onBeforeCompile) raised by the hills: the vertex in world metres (Chase frame: Y = -game y) gets hillZ's
+// height, the same bilinear lookup on the texture. tile: a ground tile of hillTileGeometry, whose edges are stitched to
+// coarser neighbours (uniform hillEdge: how many of this tile's cells one cell of the neighbour beyond the left, right,
+// top and bottom edge spans, 1 for none): an edge vertex the neighbour does not have takes the height of the
+// neighbour's straight edge between the two vertices it does have, so no crack opens where tiles of two sizes meet
+function hillShader(sh, tile = false) {
+  Object.assign(sh.uniforms, HILL.U);
+  const S = HILL_FIX.sub.toFixed(1);
+  let head = 'uniform sampler2D hillTex; uniform vec4 hillG; uniform float hillOn;\n' +
+    'float hillCm(ivec2 q) { vec4 t = texelFetch(hillTex, q, 0); return (floor(t.r * 255.0 + 0.5) * 256.0 + floor(t.g * 255.0 + 0.5) - 32768.0) / 100.0; }\n' +
+    'float hillAt(vec2 p) {\n  vec2 n = vec2(textureSize(hillTex, 0)), f = clamp((p - hillG.xy) / hillG.z, vec2(0.0), n - 1.0);\n' +
+    '  vec2 i0 = min(floor(f), n - 2.0), u = f - i0; ivec2 q = ivec2(i0);\n' +
+    '  float a = hillCm(q), b = hillCm(q + ivec2(1, 0)), c = hillCm(q + ivec2(0, 1)), d = hillCm(q + ivec2(1, 1));\n' +
+    '  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);\n}\n';
+  if (tile) {
+    head += 'attribute vec2 hillGi; uniform vec4 hillEdge;\n' +
+      `float hillTile(vec2 g) { vec4 w = modelMatrix * vec4(g.x / ${S} - 0.5, 0.5 - g.y / ${S}, 0.0, 1.0); return hillAt(vec2(w.x, -w.y)); }\n` +
+      'float hillStitch(vec2 g) {\n  float r = 1.0; bool alongY = false;\n' +
+      `  if (g.x < 0.5) { r = hillEdge.x; alongY = true; } else if (g.x > ${S} - 0.5) { r = hillEdge.y; alongY = true; } else if (g.y < 0.5) { r = hillEdge.z; } else if (g.y > ${S} - 0.5) { r = hillEdge.w; }\n` +
+      '  float t = alongY ? g.y : g.x;\n  if (r < 1.5 || mod(t + 0.25, r) < 0.5) { return hillTile(g); }\n' +
+      '  float a = floor(t / r) * r, b = a + r;\n' +
+      '  return mix(hillTile(alongY ? vec2(g.x, a) : vec2(a, g.y)), hillTile(alongY ? vec2(g.x, b) : vec2(b, g.y)), (t - a) / r);\n}\n';
+  }
+  const body = 'vec4 hwp = vec4(transformed, 1.0);\n#ifdef USE_BATCHING\n  hwp = batchingMatrix * hwp;\n#endif\n#ifdef USE_INSTANCING\n  hwp = instanceMatrix * hwp;\n#endif\n' +
+    'hwp = modelMatrix * hwp;\nif (hillOn > 0.5) { hwp.z += ' + (tile ? 'hillStitch(hillGi)' : 'hillAt(vec2(hwp.x, -hwp.y))') + '; }\n' +
+    'vec4 mvPosition = viewMatrix * hwp;\ngl_Position = projectionMatrix * mvPosition;';
+  sh.vertexShader = head + sh.vertexShader.replace('#include <project_vertex>', body);
+  return sh;
+}
+// the ground tile mesh: a grid of S cells a side over the unit square, laid out as PlaneGeometry(1, 1) (column ix from
+// the tile's least game x, row iy from its least game y); attribute hillGi: (ix, iy) for the stitching; userData.guv:
+// the grid's own 0..1 texture position of each vertex, for lowTileUV
+function hillTileGeometry(S = HILL_FIX.sub) {
+  const pos = [], guv = [], gi = [], idx = [];
+  for (let iy = 0; iy <= S; iy++) { for (let ix = 0; ix <= S; ix++) { pos.push(ix / S - 0.5, 0.5 - iy / S, 0); guv.push(ix / S, 1 - iy / S); gi.push(ix, iy); } }
+  for (let iy = 0; iy < S; iy++) {
+    for (let ix = 0; ix < S; ix++) { const a = iy * (S + 1) + ix, b = a + S + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(pos), 3)); g.setAttribute('uv', new THREE.BufferAttribute(Float32Array.from(guv), 2));
+  g.setAttribute('hillGi', new THREE.BufferAttribute(Float32Array.from(gi), 2)); g.setIndex(idx); g.userData.guv = Float32Array.from(guv); g.userData.rect = [0, 0, 1, 1];
+  return g;
+}
+// for each tile of list ({ k, tx, ty } with the level sizes doubling), how many of its cells one cell of a coarser
+// neighbour spans beyond its left, right, top (least game y) and bottom edge: 2 ^ (levels between), 1 when the
+// neighbour is as fine or finer, or not in the list
+function hillEdges(list) {
+  const have = new Set(list.map(q => q.k + ',' + q.tx + ',' + q.ty)), top = list.reduce((m, q) => Math.max(m, q.k), 0);
+  return list.map(q => [[-1, 0], [1, 0], [0, -1], [0, 1]].map(([dx, dy]) => {
+    for (let p = q.k + 1, r = 2; p <= top; p++, r *= 2) {
+      if (have.has(p + ',' + Math.floor((q.tx + dx) / r) + ',' + Math.floor((q.ty + dy) / r))) { return r; }
+    }
+    return 1;
+  }));
+}
+// the tile's picture: its texture position from the part (u0, v0, u1, v1) of the image, written only when it changes
+function lowTileUV(g, u0, v0, u1, v1) {
+  const r = g.userData.rect; if (r[0] === u0 && r[1] === v0 && r[2] === u1 && r[3] === v1) { return false; }
+  const G = g.userData.guv, uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) { uv.array[2 * i] = u0 + (u1 - u0) * G[2 * i]; uv.array[2 * i + 1] = v0 + (v1 - v0) * G[2 * i + 1]; }
+  uv.needsUpdate = true; g.userData.rect = [u0, v0, u1, v1];
+  return true;
+}
 
 // the camera's lagged heading: it eases towards the bike's heading over the Follow lag, so in a corner the camera swings
 // a little to the outside and the bike shows some of its side; it snaps on a new start or a jump (reset, new session)
@@ -9171,7 +9291,7 @@ function lowEye(b, sx = 0, sy = 0) {
   const w = CAM.w * LOW_VAL.wd / 100;
   if (b.crashed && b.crash && LOW.eye) {
     const e = LOW.eye, r = b.crash.rd;
-    return { eye: e, dir: [r.x - e[0], -r.y - e[1], 0.5 - e[2]], fov: lowZoomFov(LOW_VAL.fov + w * LOW_FIX.widen[1], CAM.v) };
+    return { eye: e, dir: [r.x - e[0], -r.y - e[1], 0.5 + hillZ(r.x, r.y) - e[2]], fov: lowZoomFov(LOW_VAL.fov + w * LOW_FIX.widen[1], CAM.v) };
   }
   const yaw = LOW.yawL === null ? b.h : LOW.yawL, c = Math.cos(yaw), s = Math.sin(yaw), back = LOW_VAL.dist + w * LOW_FIX.widen[0];
   const down = LOW_VAL.down * Math.PI / 180 - LOW_FIX.pitch * gl3DPitch(b), cd = Math.cos(down), sd = Math.sin(down);
@@ -9202,7 +9322,7 @@ function lowProjectPt(X, Y, Z) {
   return [(LOW_V.x + 1) / 2 * VW, (1 - LOW_V.y) / 2 * VH];
 }
 // worldToScreen for Chase: a ground point on screen, far off screen when it is behind the camera
-function lowProject(x, y) { return lowProjectPt(x, -y, 0) || [-1e4, -1e4]; }
+function lowProject(x, y) { return lowProjectPt(x, -y, hillZ(x, y)) || [-1e4, -1e4]; }
 
 // the tile levels, finest first: 20 m (Chase's own, 25.6 px a metre), then the 40, 80 and 160 m levels of TLV, then
 // Chase's far 320 and 640 m levels (GDD 11q-c); Chase's own levels are cleared when the tiles start or stop leaving out the flat walls (tileWallsSync clears TLV)
@@ -9264,7 +9384,12 @@ function lowTexPrune() {
 // mesh n of the tile pool, made on first use with texture t
 function lowQuad(n, t) {
   while (LOW.pool.length <= n) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: t, depthTest: false, depthWrite: false }));
+    // the hills (GDD 12a): a grid raised in the shader, drawn with depth (a crest hides the ground and the scenery behind
+    // it), pushed back a little so flat things lying on it win; its own edge stitching (hillEdges) in userData.edge
+    const mat = new THREE.MeshBasicMaterial({ map: t, depthTest: true, depthWrite: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2, side: THREE.DoubleSide });
+    mat.userData.edge = { value: [1, 1, 1, 1] };
+    mat.onBeforeCompile = sh => { sh.uniforms.hillEdge = mat.userData.edge; return hillShader(sh, true); };
+    const m = new THREE.Mesh(hillTileGeometry(), mat);
     m.frustumCulled = false; m.renderOrder = 1; LOW.scene.add(m); LOW.pool.push(m);
   }
   return LOW.pool[n];
@@ -9286,11 +9411,12 @@ function lowGround(ex, ey, fov) {
   const LV = lowLevels(), list = lowTiles(ex, ey, LOW.yaw, fov).sort((a, b) => a.near - b.near);
   const budget = { n: LOW.near.map.size + TLV[0].map.size < 6 ? 30 : 2 }; // tiles rendered this frame; many at the start
   let n = 0;
-  for (const q of list) {
+  const edges = hillEdges(list); // the hills' stitching where tiles of two sizes meet (GDD 12a)
+  for (const [j, q] of list.entries()) {
     const im = lowTileImage(q.k, q.tx, q.ty, budget); if (!im) { continue; }
     const M = LV[q.k].m, t = lowTexture(im.c), m = lowQuad(n++, t);
     m.material.map = t;
-    const uv = m.geometry.attributes.uv; uv.array.set([im.u0, im.v1, im.u1, im.v1, im.u0, im.v0, im.u1, im.v0]); uv.needsUpdate = true;
+    lowTileUV(m.geometry, im.u0, im.v0, im.u1, im.v1); m.material.userData.edge.value = edges[j];
     m.position.set(q.tx * M + M / 2, -(q.ty * M + M / 2), 0); m.scale.set(M, M, 1); m.visible = true;
   }
   for (let k = n; k < LOW.pool.length; k++) { LOW.pool[k].visible = false; }
@@ -9372,6 +9498,7 @@ function lowDraw(list) {
   if (!b || !gl3DInit()) { gl3DShow(false); return false; }
   const rider = CAM.mode === 'rider', inBike = rider || CAM.mode === 'nose'; if (inBike) { list = list.filter(k => k !== b); } // Rider: the eye is inside the player's bike, its cockpit is drawn instead (GDD 11u); Nose cam: the eye is ahead of it, nothing of it in view (11x)
   lowInit(); lowHaze(); gl3DPrune(list); gl3DShow(true); gl3DSize(); tileWallsSync(!PERF.noWalls);
+  hillStep(Infinity); HILL.U.hillOn.value = hillLive() ? 1 : 0; // the hills (GDD 12a): the grid finished now if the background has not yet
   let sx = 0, sy = 0; if (HUD.shake > 0.01) { sx = (Math.random() - 0.5) * 8 * HUD.shake; sy = (Math.random() - 0.5) * 8 * HUD.shake; }
   const A = inBike ? 0 : speedVib(); if (A > 0) { sx += (Math.random() - 0.5) * 2 * A; sy += (Math.random() - 0.5) * 2 * A; } // Rider and Nose cam: their own sway and vibration instead (GDD 11u-b, 11x)
   const k = 0.004;
@@ -9382,7 +9509,7 @@ function lowDraw(list) {
   lowSky(mainCtx);
   if (rider) { riderCockpit(r, b, cam); } // first: the world behind it is not drawn (GDD 11u)
   LOW.tiles = lowGround(LOW.eye[0], -LOW.eye[1], cam.fov);
-  for (const m of [LOW.base, ...LOW.pool]) { m.material.depthTest = rider; } // Rider: the ground stays behind the cockpit; it never writes depth
+  LOW.base.material.depthTest = rider; // Rider: the grass under everything stays behind the cockpit; it never writes depth (the tiles do, GDD 12a)
   r.render(LOW.scene, cam);
   perfAdd('lowg', t); t = performance.now();
   lowLights(cam);
@@ -9391,6 +9518,7 @@ function lowDraw(list) {
   if (list.length) { GL3D.scene.fog = gl3DHaze(0, 1, LOW.fog.near, LOW.fog.far); r.render(GL3D.scene, cam); GL3D.scene.fog = null; } // the haze by depth from the eye, as the ground
   lowLightsBack();
   if (rider) { riderCockpit(r, b, cam, true); } // the screen glass over the road
+  HILL.U.hillOn.value = 0; // the tilted cameras share the walls scene and stay flat
   perfAdd('gl3d', t); PERF.gl3d = list.length;
   return true;
 }
@@ -11371,9 +11499,10 @@ function boot() {
   attractSession();
   $('loading').hidden = true; $('menu').hidden = false;
   requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
+  setTimeout(hillBackground, 1000); // the hills of the Rider and Nose cam world, built a little at a time (GDD 12a)
   setInterval(() => { if (UI.state === 'menu') { for (let k = 0; k < 4; k++) simStep(SUB); } }, 1000 / 30);
 }
-window.__sgp = { CAMED, OWN, ADDED, RIDER, RIDER_VAL, COCKPIT, riderEye, riderOn, NOSE, NOSE_VAL, noseEye, noseOn, noseGaugeR, THREE, speedZoom, addLoad, camCode, CAM_VAL, camValues, camEdAhead, tiltAuto, camSetX: (k, v) => camSet(CAM_SET.find(d => d.k === k), v, false), RHX: () => RH, layersX: () => LAYERS.length, LOW, LOW_VAL, LOW_DEF, LOW_FIX, lowEye, lowAvail, lowOn, lowProjectPt, GL3D, gl3DDraw, gl3DOn, gl3DMesh, gl3DBikeFrame, gl3DPoseWeights, GL3D_WHEEL, worldToScreen, gl3DPlanePoint, gl3DProjection, tiltP, Touch: TouchCtl, bikeStyleNames: () => BIKE_STYLES.map(st => st && st.name), setBikeStyleX: n => { BIKE_STYLE = n; for (const k in SPRITES) { delete SPRITES[k]; } }, bikeStyleCount: () => BIKE_STYLES.length - 1, bikeSpriteX: (t, n, v) => bikeSprite(t, n, v), tiltProjectX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } projectTilted(); return { VW, VH, RW, RH }; }, tiltProject3DX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } drawSky(mainCtx); const on = gl3DDraw([]); mainCtx.setTransform(1, 0, 0, 1, 0, 0); if (on) { mainCtx.drawImage(GL3D.canvas, 0, 0); } return { VW, VH, RW, RH, on }; }, ground3DOn, walls3DOn, wallKinds, WALLS3D, WALL_KIND, PERF, TILE_WALLS, SCN, TEAMS, EST, GROUND, SKY, SUN, SIDE3D, sunShadows, walls3DFog, horizonYX: () => { const P = tiltP(), a = tiltA(); return VH - RH * Math.cos(a) * P / (P + RH * Math.sin(a)); }, screenX: () => { const o = document.createElement('canvas'); o.width = cv.width; o.height = cv.height; const g = o.getContext('2d'); g.drawImage(cv, 0, 0); if (GL3D.canvas && GL3D.shown) { g.drawImage(GL3D.canvas, 0, 0, o.width, o.height); } return o; }, worldToScreenX: (x, y) => worldToScreen(x, y), worldToCanvasX: (x, y) => worldToCanvas(x, y), frameX: t => frame(t), setCamModeX: m => setCamMode(m), CAM, RP, Rec, Lib, Ghost, W, T, PHYS, Input, FX, Records, completeLapX: b => completeLap(b), trackLimitsX: b => trackLimits(b), longLapX: b => longLap(b), applyDropX: b => applyDrop(b), limitRefX: (s0, s1) => limitRef(s0, s1), stepBikeX: (b, dt) => stepBike(b, dt, W), SURF, drawWorldX: () => drawWorld(), speedVisionX: dt => speedVision(hudCtx, dt || 0), VIS, speedVibX: () => speedVib(), SPL, GEO, resizeX: () => resize(), drawSpeedLinesX: dt => { ctx = hudCtx; try { drawSpeedLines(dt); } finally { ctx = mainCtx; } }, camNameX: () => TILT_CAM, setupSession, simStep, standings, UI, SUB, TILT, setAIReal: v => { AI_REAL = v; } };
+window.__sgp = { HILL, hillZ, hillLive, hillStep, CAMED, OWN, ADDED, RIDER, RIDER_VAL, COCKPIT, riderEye, riderOn, NOSE, NOSE_VAL, noseEye, noseOn, noseGaugeR, THREE, speedZoom, addLoad, camCode, CAM_VAL, camValues, camEdAhead, tiltAuto, camSetX: (k, v) => camSet(CAM_SET.find(d => d.k === k), v, false), RHX: () => RH, layersX: () => LAYERS.length, LOW, LOW_VAL, LOW_DEF, LOW_FIX, lowEye, lowAvail, lowOn, lowProjectPt, GL3D, gl3DDraw, gl3DOn, gl3DMesh, gl3DBikeFrame, gl3DPoseWeights, GL3D_WHEEL, worldToScreen, gl3DPlanePoint, gl3DProjection, tiltP, Touch: TouchCtl, bikeStyleNames: () => BIKE_STYLES.map(st => st && st.name), setBikeStyleX: n => { BIKE_STYLE = n; for (const k in SPRITES) { delete SPRITES[k]; } }, bikeStyleCount: () => BIKE_STYLES.length - 1, bikeSpriteX: (t, n, v) => bikeSprite(t, n, v), tiltProjectX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } projectTilted(); return { VW, VH, RW, RH }; }, tiltProject3DX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } drawSky(mainCtx); const on = gl3DDraw([]); mainCtx.setTransform(1, 0, 0, 1, 0, 0); if (on) { mainCtx.drawImage(GL3D.canvas, 0, 0); } return { VW, VH, RW, RH, on }; }, ground3DOn, walls3DOn, wallKinds, WALLS3D, WALL_KIND, PERF, TILE_WALLS, SCN, TEAMS, EST, GROUND, SKY, SUN, SIDE3D, sunShadows, walls3DFog, horizonYX: () => { const P = tiltP(), a = tiltA(); return VH - RH * Math.cos(a) * P / (P + RH * Math.sin(a)); }, screenX: () => { const o = document.createElement('canvas'); o.width = cv.width; o.height = cv.height; const g = o.getContext('2d'); g.drawImage(cv, 0, 0); if (GL3D.canvas && GL3D.shown) { g.drawImage(GL3D.canvas, 0, 0, o.width, o.height); } return o; }, worldToScreenX: (x, y) => worldToScreen(x, y), worldToCanvasX: (x, y) => worldToCanvas(x, y), frameX: t => frame(t), setCamModeX: m => setCamMode(m), CAM, RP, Rec, Lib, Ghost, W, T, PHYS, Input, FX, Records, completeLapX: b => completeLap(b), trackLimitsX: b => trackLimits(b), longLapX: b => longLap(b), applyDropX: b => applyDrop(b), limitRefX: (s0, s1) => limitRef(s0, s1), stepBikeX: (b, dt) => stepBike(b, dt, W), SURF, drawWorldX: () => drawWorld(), speedVisionX: dt => speedVision(hudCtx, dt || 0), VIS, speedVibX: () => speedVib(), SPL, GEO, resizeX: () => resize(), drawSpeedLinesX: dt => { ctx = hudCtx; try { drawSpeedLines(dt); } finally { ctx = mainCtx; } }, camNameX: () => TILT_CAM, setupSession, simStep, standings, UI, SUB, TILT, setAIReal: v => { AI_REAL = v; } };
 if (document.fonts && document.fonts.ready) { Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1500))]).then(boot).catch(e => { console.error("boot failed", e && e.stack); }); } else boot();
 
 })();

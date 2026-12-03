@@ -37,7 +37,7 @@ const FILE = 'file://' + path.resolve(process.argv[2] || path.join(__dirname, '.
       let s = 0; for (let i = 0; i < d.length; i += 4) { s += d[i] + d[i + 1] + d[i + 2]; } return s / (d.length / 4) / 3;
     };
     // a ground point (game metres) on screen in the camera in use, css px
-    window.__scr = (x, y) => { const S = window.__sgp; return S.lowOn() ? S.lowProjectPt(x, -y, 0) : S.worldToScreen(x, y); };
+    window.__scr = (x, y) => { const S = window.__sgp; return S.lowOn() ? S.lowProjectPt(x, -y, S.hillZ(x, y)) : S.worldToScreen(x, y); }; // on the ground (the hills, GDD 12a)
   });
 
   // 1) standing: the rider's shadow falls away from the sun (+x, +y on the map); on the sun side the road is unchanged

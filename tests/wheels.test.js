@@ -38,7 +38,7 @@ const FILE = 'file://' + path.resolve(process.argv[2] || path.join(__dirname, '.
     // a wheel's box on screen (device px): its axle (BIKE3DMODEL pivot along the bike) and 0.33 m about it
     window.__box = rear => {
       const p = rear ? -0.673 : 0.705, z = rear ? 0.31 : 0.275, x = o.x + p * Math.cos(o.h), y = o.y + p * Math.sin(o.h);
-      const k = document.getElementById('game').width / innerWidth, c = S.lowProjectPt(x, -y, z), u = S.lowProjectPt(x, -y, z + 0.33);
+      const k = document.getElementById('game').width / innerWidth, g = S.hillZ(x, y), c = S.lowProjectPt(x, -y, z + g), u = S.lowProjectPt(x, -y, z + g + 0.33); // above the ground (the hills, GDD 12a)
       const r = Math.abs(u[1] - c[1]) * k; return [Math.round(c[0] * k - r), Math.round(c[1] * k - r), Math.round(2 * r), Math.round(2 * r)];
     };
     // the pixels of the box that differ by more than 40 levels between two frames: their count and their x extent

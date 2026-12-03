@@ -139,12 +139,12 @@ const UNIT = { a: DEG, bike: 0.01, fade: 0.01, wd: 0.01 }; // display unit -> TI
   // i) C cycles Behind -> CLOSE -> Chase -> Rider -> Top-down -> Behind (Rider: GDD 11u) in a session (Chase: GDD 11o phase 6); in the pause menu C
   //    switches the panel
   const seq = [];
-  for (let k = 0; k < 5; k++) { await page.keyboard.press('KeyC'); const x = await st(); seq.push(`${x.mode}/${x.opt}/${x.panel ? x.title.replace('Camera tuning ', '') : '-'}`); }
-  check(seq.join() === 'close/close/(CLOSE),low/low/(Chase),rider/rider/(Rider),chase/chase/(Top-down),behind/behind/(Behind)', 'C cycles cameras in a session (paused)', seq.join('  '));
+  for (let k = 0; k < 6; k++) { await page.keyboard.press('KeyC'); const x = await st(); seq.push(`${x.mode}/${x.opt}/${x.panel ? x.title.replace('Camera tuning ', '') : '-'}`); }
+  check(seq.join() === 'close/close/(CLOSE),low/low/(Chase),rider/rider/(Rider),nose/nose/(Nose cam),chase/chase/(Top-down),behind/behind/(Behind)', 'C cycles cameras in a session (paused)', seq.join('  '));
   await page.evaluate(() => window.__sgp.UI.togglePause());
   const seqLive = [];
-  for (let k = 0; k < 5; k++) { await page.keyboard.press('KeyC'); seqLive.push((await st()).mode); }
-  check(seqLive.join() === 'close,low,rider,chase,behind', 'C cycles cameras while riding', seqLive.join(' -> '));
+  for (let k = 0; k < 6; k++) { await page.keyboard.press('KeyC'); seqLive.push((await st()).mode); }
+  check(seqLive.join() === 'close,low,rider,nose,chase,behind', 'C cycles cameras while riding', seqLive.join(' -> '));
 
   // j) Reset to defaults per camera
   await pauseCam('close'); await slide('a', 45); await slide('zs', 1.5);
@@ -165,8 +165,8 @@ const UNIT = { a: DEG, bike: 0.01, fade: 0.01, wd: 0.01 }; // display unit -> TI
     W.paused = false; S.UI.toMenu(); S.UI.opts.cam = 'close'; S.RP.open([S.Lib.data[S.Lib.meta[0].id]], 'menu');
   });
   const r0 = (await st()).mode, rs = [];
-  for (let k = 0; k < 5; k++) { await page.keyboard.press('KeyC'); rs.push((await st()).mode); }
-  check(r0 === 'close' && rs.join() === 'low,rider,chase,behind,close', 'replay: start-screen camera, C cycles', `start ${r0}  then ${rs.join(' -> ')}`);
+  for (let k = 0; k < 6; k++) { await page.keyboard.press('KeyC'); rs.push((await st()).mode); }
+  check(r0 === 'close' && rs.join() === 'low,rider,nose,chase,behind,close', 'replay: start-screen camera, C cycles', `start ${r0}  then ${rs.join(' -> ')}`);
   await page.evaluate(() => window.__sgp.RP.close());
 
   // l) old data: sgp_cam saved by 1.13.x with the Close profile unchanged gives Behind its defaults; other values stay

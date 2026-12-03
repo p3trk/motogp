@@ -46,7 +46,7 @@ const FILE = 'file://' + path.resolve(process.argv[2] || path.join(__dirname, '.
   await S(() => { const G = window.__sgp; G.addLoad([{ id: 'add1', name: 'Test added', base: 'behind', values: { zoom: 0.5 } }]); G.UI.togglePause(); });
   await until(() => !window.__sgp.W.paused); await S(() => window.__sgp.setCamModeX('close'));
   const seen = [];
-  for (let k = 0; k < 4; k++) { const was = await S(() => window.__sgp.CAM.id); await page.keyboard.press('KeyC'); await until(w => window.__sgp.CAM.id !== w, was); seen.push(await S(() => ({ id: window.__sgp.CAM.id, zoom: window.__sgp.TILT.zoom }))); }
+  for (let k = 0; k < 5; k++) { const was = await S(() => window.__sgp.CAM.id); await page.keyboard.press('KeyC'); await until(w => window.__sgp.CAM.id !== w, was); seen.push(await S(() => ({ id: window.__sgp.CAM.id, zoom: window.__sgp.TILT.zoom }))); }
   const ids = seen.map(s => s.id), add = seen.find(s => s.id === 'add1');
   check('C reaches the added camera before the own cameras, with its values', ids.includes('add1') && ids.indexOf('add1') < ids.indexOf('own1') && add && add.zoom === 0.5, seen);
 

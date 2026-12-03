@@ -58,7 +58,7 @@ test('ownGet, ownFind, ownNextName, ownNewId: looking up and naming', () => {
 });
 test('camBase, camName, camOrder: own cameras sit between Chase and Top-down', () => {
   const { G } = load({ storage: { sgp_cams_own: [own('own1', 'Wide', 'behind'), own('own2', 'Low', 'low')] } });
-  assert.deepEqual(G.camOrder(), ['behind', 'close', 'low', 'rider', 'own1', 'own2', 'chase']);
+  assert.deepEqual(G.camOrder(), ['behind', 'close', 'low', 'rider', 'nose', 'own1', 'own2', 'chase']);
   assert.equal(G.camBase('own2'), 'low'); assert.equal(G.camBase('close'), 'close');
   assert.equal(G.camName('own1'), 'Wide'); assert.equal(G.camName('low'), 'Chase');
 });
@@ -131,10 +131,10 @@ test('camCycle: own cameras after Chase, before Top-down, by name; one made from
 test('UI.camOpts: own cameras on the start screen before Top-down, rebuilt only when they change', () => {
   const { G, $ } = play('behind', { storage: { sgp_cams_own: [own('own1', 'Wide', 'behind')] } });
   const btns = () => $('optCam').querySelectorAll('button').map(b => b.dataset.v);
-  assert.deepEqual(btns(), ['behind', 'close', 'low', 'rider', 'own1', 'chase']); assert.equal(G.UI.camOpts(), false, 'unchanged');
+  assert.deepEqual(btns(), ['behind', 'close', 'low', 'rider', 'nose', 'own1', 'chase']); assert.equal(G.UI.camOpts(), false, 'unchanged');
   $('optCam').querySelector('[data-v="own1"]').click(); assert.equal(G.UI.opts.cam, 'own1');
   assert.equal($('optCam').querySelector('[data-v="own1"]').getAttribute('aria-pressed'), 'true');
-  G.ownSaveAs('behind', 'Second'); assert.equal(G.UI.camOpts(), true); assert.deepEqual(btns(), ['behind', 'close', 'low', 'rider', 'own1', 'own2', 'chase']);
+  G.ownSaveAs('behind', 'Second'); assert.equal(G.UI.camOpts(), true); assert.deepEqual(btns(), ['behind', 'close', 'low', 'rider', 'nose', 'own1', 'own2', 'chase']);
 });
 test('UI.init: a start-screen camera that no longer exists falls back to Behind', () => {
   const { G } = load({ storage: { sgp_opts: { cam: 'own4' }, sgp_cams_own: [own('own1', 'Wide', 'behind')] } }); assert.equal(G.UI.opts.cam, 'behind');
@@ -450,7 +450,7 @@ test('addLoad, camEntry, camOrder, camBase, camName: added cameras after Chase, 
   const { G } = load({ storage: { sgp_cams_own: [own('own1', 'Mine', 'behind')] } });
   assert.deepEqual(G.ADDED.list, [], 'none added yet'); assert.deepEqual(G.CAM_ADDED, []);
   G.addLoad([...ADD, ADD[0], { id: 'x1', name: 'Bad id', base: 'low' }, { id: 'add9', name: '', base: 'low' }, { id: 'add8', name: 'No base' }, null]);
-  assert.deepEqual(G.camOrder(), ['behind', 'close', 'low', 'rider', 'add1', 'add2', 'own1', 'chase']);
+  assert.deepEqual(G.camOrder(), ['behind', 'close', 'low', 'rider', 'nose', 'add1', 'add2', 'own1', 'chase']);
   assert.equal(G.camEntry('add2').name, 'Far behind'); assert.equal(G.camEntry('own1').name, 'Mine'); assert.equal(G.camEntry('behind'), null);
   assert.equal(G.camBase('add1'), 'low'); assert.equal(G.camName('add2'), 'Far behind');
   const a = G.camEntry('add1'); assert.equal(a.values.dist, 3.2); assert.equal(a.values.side, 0, 'missing: default'); assert.deepEqual(a.saved, a.values);
@@ -483,7 +483,7 @@ test('setCamMode, lowLoad, lowSave, lowReset, camSave: an added camera is tuned 
 test('UI.camOpts, camCycle: added cameras on the start screen and in the C order before the own cameras', () => {
   const { G, $ } = play('behind', { storage: { sgp_cams_own: [own('own1', 'Mine', 'behind')] } }); G.addLoad(ADD);
   assert.equal(G.UI.camOpts(), true); const v = $('optCam').querySelectorAll('button').map(b => b.dataset.v);
-  assert.deepEqual(v.slice(v.indexOf('low')), ['low', 'rider', 'add1', 'add2', 'own1', 'chase']); assert.equal(G.UI.camOpts(), false, 'unchanged');
+  assert.deepEqual(v.slice(v.indexOf('low')), ['low', 'rider', 'nose', 'add1', 'add2', 'own1', 'chase']); assert.equal(G.UI.camOpts(), false, 'unchanged');
   G.setCamMode('close'); G.camCycle(); assert.equal(G.CAM.id, 'add2', 'Chase and add1 (made from Chase) skipped without Chase'); assert.equal(G.UI.opts.cam, 'add2');
   G.camCycle(); assert.equal(G.CAM.id, 'own1');
 });

@@ -68,10 +68,10 @@ function lowReset() {
 // Chase can be used: 3D graphics, not a phone (until it shows 60 fps on one), WebGL running
 function lowAvail() { return useBike3D() && !coarseMQ.matches && gl3DInit(); }
 // the Chase camera is in use
-function lowOn() { return (CAM.mode === 'low' || CAM.mode === 'rider') && lowAvail(); } // the Rider camera (GDD 11u) is drawn by the same 3D world
-// the values of the 3D camera in use: Rider's (GDD 11u) or Chase's; the view distance, haze, zoom, zoom out and speed
+function lowOn() { return cam3D(CAM.mode) && lowAvail(); } // the Rider camera (GDD 11u) and the Nose cam (11w) are drawn by the same 3D world
+// the values of the 3D camera in use: Rider's (GDD 11u), the Nose cam's (11w) or Chase's; the view distance, haze, zoom, zoom out and speed
 // vision settings have the same names in both
-function lowV() { return CAM.mode === 'rider' ? RIDER_VAL : LOW_VAL; }
+function lowV() { return { rider: RIDER_VAL, nose: NOSE_VAL }[CAM.mode] || LOW_VAL; }
 // a game point (metres, y down the top-down screen, z up) in the Chase frame
 function lowMap(x, y, z) { return [x, -y, z]; }
 
@@ -106,7 +106,7 @@ function lowZoomFov(fov, v = 0) { const V = lowV(); return Math.min(150, 2 * Mat
 // horizon point straight ahead (for the sky and the speed lines)
 function lowCamera(b, sx, sy) {
   if (!LOW.cam) { LOW.cam = new THREE.PerspectiveCamera(LOW_VAL.fov, 1, LOW_FIX.near, LOW_VAL.range * 1.5); }
-  const cam = LOW.cam, { eye, dir, fov, up } = CAM.mode === 'rider' ? riderEye(b, sx, sy) : lowEye(b, sx, sy), n = Math.hypot(...dir) || 1;
+  const cam = LOW.cam, { eye, dir, fov, up } = ({ rider: riderEye, nose: noseEye }[CAM.mode] || lowEye)(b, sx, sy), n = Math.hypot(...dir) || 1;
   cam.fov = fov; cam.far = lowV().range * 1.5; cam.aspect = VW / VH; cam.updateProjectionMatrix();
   cam.position.set(...eye); cam.up.set(...(up || [0, 0, 1])); cam.lookAt(eye[0] + dir[0] / n, eye[1] + dir[1] / n, eye[2] + dir[2] / n); cam.updateMatrixWorld();
   LOW.eye = eye; LOW.yaw = Math.atan2(-dir[1], dir[0]); // the view's heading in game terms
@@ -290,10 +290,10 @@ function lowScenery(r, ex, ey) {
 function lowDraw(list) {
   const b = W.player;
   if (!b || !gl3DInit()) { gl3DShow(false); return false; }
-  const rider = CAM.mode === 'rider'; if (rider) { list = list.filter(k => k !== b); } // Rider: the eye is inside the player's bike, its cockpit is drawn instead (GDD 11u)
+  const rider = CAM.mode === 'rider', inBike = rider || CAM.mode === 'nose'; if (inBike) { list = list.filter(k => k !== b); } // Rider: the eye is inside the player's bike, its cockpit is drawn instead (GDD 11u); Nose cam: the eye is ahead of it, nothing of it in view (11w)
   lowInit(); lowHaze(); gl3DPrune(list); gl3DShow(true); gl3DSize(); tileWallsSync(!PERF.noWalls);
   let sx = 0, sy = 0; if (HUD.shake > 0.01) { sx = (Math.random() - 0.5) * 8 * HUD.shake; sy = (Math.random() - 0.5) * 8 * HUD.shake; }
-  const A = rider ? 0 : speedVib(); if (A > 0) { sx += (Math.random() - 0.5) * 2 * A; sy += (Math.random() - 0.5) * 2 * A; } // Rider: its own sway and vibration instead (GDD 11u-b)
+  const A = inBike ? 0 : speedVib(); if (A > 0) { sx += (Math.random() - 0.5) * 2 * A; sy += (Math.random() - 0.5) * 2 * A; } // Rider and Nose cam: their own sway and vibration instead (GDD 11u-b, 11w)
   const k = 0.004;
   const cam = lowCamera(b, sx * k, sy * k); // px of the tilted cameras' shake as a few millimetres
   let t = performance.now();

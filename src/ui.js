@@ -712,6 +712,7 @@ const UI = {
     $('optName').addEventListener('input', e => { this.opts.name = e.target.value.trim() || 'Rider'; });
     $('optNum').addEventListener('input', e => { this.opts.num = clamp(parseInt(e.target.value) || 25, 1, 99); });
     $('btnStart').addEventListener('click', () => this.start());
+    $('btnStartTop').addEventListener('click', () => this.start()); // same start at the top of the menu, no scrolling (GDD 11)
     this.renderNotes(); $('relNote').addEventListener('click', () => this.toggleNotes());
     $('btnClearRec').addEventListener('click', e => { const bt = e.currentTarget; if (bt.dataset.armed) { Records.clear(); delete bt.dataset.armed; this.renderRecords(); } else { bt.dataset.armed = '1'; bt.textContent = 'Click again to delete all saved laps'; setTimeout(() => { delete bt.dataset.armed; this.renderRecords(); }, 3500); } });
     $('btnResume').addEventListener('click', () => this.togglePause());

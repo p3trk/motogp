@@ -1,13 +1,13 @@
 // --- own cameras and Camera edit (GDD 11q). An own camera is a copy of Behind, CLOSE or Chase (its base) with its own
 // values, saved under a name in localStorage 'sgp_cams_own' and picked like the built-in cameras (C, start screen,
 // replay). Camera edit moves the camera in use with the keys, with the game frozen (Space plays it on autopilot).
-const OWN_KEY = 'sgp_cams_own', OWN_MAX = 6, OWN_NAME_MAX = 14, OWN_BASES = ['behind', 'close', 'low'];
+const OWN_KEY = 'sgp_cams_own', OWN_MAX = 6, OWN_NAME_MAX = 14, OWN_BASES = ['behind', 'close', 'low', 'rider'];
 const OWN = { list: [] }; // { id: 'own1', name, base, values, saved }, values in the base's slider units
 
 // the sliders of a camera base: Chase's or the tilted cameras'
-function ownSet(base) { return base === 'low' ? LOW_SET : CAM_SET; }
+function ownSet(base) { return { low: LOW_SET, rider: RIDER_SET }[base] || CAM_SET; }
 // a base's default values (display units)
-function ownDefaults(base) { return base === 'low' ? LOW_DEF : CAM_DEF[base]; }
+function ownDefaults(base) { return { low: LOW_DEF, rider: RIDER_DEF }[base] || CAM_DEF[base]; }
 // values for a base from src: each setting clamped to its slider, missing or unreadable ones taken from fill
 function ownValues(base, src, fill) {
   const out = {}, s = src && typeof src === 'object' ? src : {};
@@ -85,6 +85,7 @@ function camOrder() { return CAM_ORDER.slice(0, -1).concat(ADDED.list.map(a => a
 function camValues(id) {
   const o = camEntry(id); if (o) { return o.values; }
   if (id === 'low') { return LOW_CUR ? LOW_MINE : LOW_VAL; }
+  if (id === 'rider') { return RIDER_CUR ? RIDER_MINE : RIDER_VAL; }
   return CAM_VAL[id] || null;
 }
 // saves the values of camera id as an own camera named name. replace: the id of the own camera it overwrites (same
@@ -153,8 +154,9 @@ function ownPaste(text, replace) { const c = camParse(text); return c.err ? c : 
 const CAMED_KEYS = {
   tilt: { KeyW: ['p', -1], ArrowUp: ['p', -1], KeyS: ['p', 1], ArrowDown: ['p', 1], KeyR: ['a', 1], KeyF: ['a', -1], KeyA: ['bike', -1], ArrowLeft: ['bike', -1], KeyD: ['bike', 1], ArrowRight: ['bike', 1], KeyT: ['zoom', 1], KeyG: ['zoom', -1], KeyZ: ['wk', -1], KeyX: ['wk', 1], KeyQ: ['hk', -1], KeyE: ['hk', 1], KeyI: ['haze', -1], KeyK: ['haze', 1], KeyU: ['zs', -1], KeyJ: ['zs', 1] },
   low: { KeyW: ['dist', -1], ArrowUp: ['dist', -1], KeyS: ['dist', 1], ArrowDown: ['dist', 1], KeyR: ['height', 1], KeyF: ['height', -1], KeyA: ['side', -1], ArrowLeft: ['side', -1], KeyD: ['side', 1], ArrowRight: ['side', 1], KeyT: ['zoom', 1], KeyG: ['zoom', -1], KeyY: ['down', 1], KeyH: ['down', -1], KeyZ: ['fov', -1], KeyX: ['fov', 1], KeyQ: ['range', -1], KeyE: ['range', 1], KeyI: ['haze', 1], KeyK: ['haze', -1], KeyU: ['zs', -1], KeyJ: ['zs', 1] },
+  rider: { KeyW: ['fwd', 1], ArrowUp: ['fwd', 1], KeyS: ['fwd', -1], ArrowDown: ['fwd', -1], KeyR: ['up', 1], KeyF: ['up', -1], KeyA: ['side', -1], ArrowLeft: ['side', -1], KeyD: ['side', 1], ArrowRight: ['side', 1], KeyT: ['zoom', 1], KeyG: ['zoom', -1], KeyY: ['down', 1], KeyH: ['down', -1], KeyZ: ['fov', -1], KeyX: ['fov', 1], KeyQ: ['range', -1], KeyE: ['range', 1], KeyI: ['haze', 1], KeyK: ['haze', -1], KeyU: ['zs', -1], KeyJ: ['zs', 1] }, // GDD 11u
 };
-const CAMED_HELP = [['W S', { tilt: 'camera distance', low: 'closer, further' }], ['R F', { tilt: 'tilt', low: 'up, down' }], ['A D', { tilt: 'bike lower, higher', low: 'left, right' }], ['T G', 'zoom in, out'], ['Y H', { low: 'look down' }], ['Z X', { tilt: 'ground narrower, wider', low: 'view narrower, wider' }], ['Q E', { tilt: 'ground depth', low: 'view distance' }], ['I K', { tilt: 'haze thinner, thicker', low: 'haze later, sooner' }], ['U J', 'zoom out at speed less, more']];
+const CAMED_HELP = [['W S', { tilt: 'camera distance', low: 'closer, further', rider: 'eye forward, back' }], ['R F', { tilt: 'tilt', low: 'up, down', rider: 'eye up, down' }], ['A D', { tilt: 'bike lower, higher', low: 'left, right', rider: 'eye left, right' }], ['T G', 'zoom in, out'], ['Y H', { low: 'look down', rider: 'look down' }], ['Z X', { tilt: 'ground narrower, wider', low: 'view narrower, wider', rider: 'view narrower, wider' }], ['Q E', { tilt: 'ground depth', low: 'view distance', rider: 'view distance' }], ['I K', { tilt: 'haze thinner, thicker', low: 'haze later, sooner', rider: 'haze later, sooner' }], ['U J', 'zoom out at speed less, more']];
 // on: editing; from: where it was entered ('play' riding, 'pause' the pause menu, 'replay'); start: the values then (undo);
 // run: playing on autopilot; auto: the player's autopilot before; held: seconds each held key has been down
 // peek: seconds left showing the view as at 300 km/h, after U or J (GDD 11q-f)
@@ -163,14 +165,15 @@ const CAMED = { on: false, from: null, start: null, run: false, auto: false, hel
 function camZoomV(v) { return CAMED.on && CAMED.peek > 0 ? 300 / 3.6 : v; }
 
 // the key set of the camera in use
-function camEdKind() { return CAM.mode === 'low' ? 'low' : 'tilt'; }
+function camEdKind() { return CAM.mode === 'low' || CAM.mode === 'rider' ? CAM.mode : 'tilt'; }
 // edit mode can be used: a session or a replay, a camera with sliders, not on a touch screen
 function camEdCan() { return (UI.state === 'play' || UI.state === 'replay') && camMoves() && !TouchCtl.on; }
 // a setting of the camera in use, display units
-function camEdGet(d) { return CAM.mode === 'low' ? LOW_VAL[d.k] : camGet(d); }
+function camEdGet(d) { return CAM.mode === 'low' || CAM.mode === 'rider' ? lowV()[d.k] : camGet(d); }
 // sets a setting of the camera in use (clamped and saved, as its slider does) and shows it at once; returns the value
 function camEdPut(d, v) {
   if (CAM.mode === 'low') { return lowSet(d, v, true); }
+  if (CAM.mode === 'rider') { return riderSet(d, v, true); }
   v = camSet(d, v, true); if (d.rs) { resize(); } CAM.init = false;
   return v;
 }
@@ -185,7 +188,7 @@ function camEdStep(code, n, fine) {
 // metres of road ahead of the bike before the haze starts: Chase, Haze start of the View distance; Behind and CLOSE,
 // from the bike's row on the ground picture to the haze band, at the current zoom (GDD 11q-b)
 function camEdAhead() {
-  if (CAM.mode === 'low') { return LOW_VAL.range * LOW_VAL.haze / 100; }
+  if (CAM.mode === 'low' || CAM.mode === 'rider') { return lowV().range * lowV().haze / 100; }
   return Math.max(0, Math.min(RH * (1 - TILT.haze), camEdTop()) - tiltBikeH()) / CAM.ppm;
 }
 // the ground depth (canvas px) seen at the top of the screen now, Infinity when the horizon is on screen (GDD 11q-c)
@@ -196,7 +199,7 @@ function camEdTop() {
 // what ends the clear view (GDD 11q-c): Chase its View distance; Behind and CLOSE the top of the screen, the haze (To
 // screen top, or a thick haze), or the Ground depth
 function camEdLimit() {
-  if (CAM.mode === 'low') { return 'view distance'; }
+  if (CAM.mode === 'low' || CAM.mode === 'rider') { return 'view distance'; }
   if (camEdTop() < RH * (1 - TILT.haze)) { return 'screen top'; }
   return tiltAuto() ? 'haze' : 'ground depth';
 }
@@ -276,7 +279,7 @@ function camEdKey(code, fine) {
 function camEdKeydown(e) {
   if (!CAMED.on) { return e.code === 'KeyV' && !e.repeat && (UI.state === 'play' || UI.state === 'replay') && camEdOpen(); }
   const used = !e.repeat && camEdKey(e.code, e.shiftKey);
-  if (used || GAME_KEYS.has(e.code) || e.code in CAMED_KEYS.tilt || e.code in CAMED_KEYS.low) { e.preventDefault(); }
+  if (used || GAME_KEYS.has(e.code) || e.code in CAMED_KEYS.tilt || e.code in CAMED_KEYS.low || e.code in CAMED_KEYS.rider) { e.preventDefault(); }
   return true;
 }
 // every frame in edit mode: held keys keep moving the camera after a short delay (8 steps a second), the panel is

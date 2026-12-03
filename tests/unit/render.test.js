@@ -9,6 +9,12 @@ const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''}
 const DEG = Math.PI / 180;
 const def = (G, k) => G.CAM_SET.find(d => d.k === k);
 // the player riding on the Hangar Straight at a set speed, camera settled
+// a renderer stand-in so Chase can be used (as in chase3d.test.js)
+function stubRenderer(G) {
+  const r = { render() { }, clear() { }, setClearColor() { }, setPixelRatio() { }, setSize() { }, capabilities: { getMaxAnisotropy: () => 8 }, localClippingEnabled: true };
+  Object.assign(G.GL3D, { ok: true, renderer: r, cam: new G.THREE.Camera(), scene: new G.THREE.Scene(), canvas: { style: {}, width: 1, height: 1 } });
+  G.GL3D.lights = G.gl3DAddLights(G.GL3D.scene);
+}
 function riding(kmh, cam = 'behind', lo) {
   const g = load(lo); const { G } = g;
   G.UI.opts.cam = cam; G.UI.launch('practice', {});
@@ -24,12 +30,13 @@ const all = () => true, none = () => false;
 test('camGet: TILT value in display units', () => {
   const { G } = load(); assert.equal(G.camGet(def(G, 'a')), 40); assert.equal(G.camGet(def(G, 'bike')), 20); assert.equal(G.camGet(def(G, 'zs')), 1.4);
 });
-test('camSet: clamps, applies, keeps blur speeds 10 km/h apart, saves on request', () => {
+test('camSet, visPair: clamps, applies, keeps the vision speeds 10 km/h apart, saves on request', () => {
   const { G, env } = load();
   assert.equal(G.camSet(def(G, 'a'), 99, false), 70); near(G.TILT.a, 70 * DEG, 1e-12); assert.equal(env.ls.getItem('sgp_cam'), null);
   assert.equal(G.camSet(def(G, 'a'), 'x', true), 40, 'not a number: the default'); assert.equal(JSON.parse(env.ls.getItem('sgp_cam')).a, 40);
-  G.camSet(def(G, 'bv0'), 330, false); assert.equal(G.TILT.bv1, 340);
-  G.camSet(def(G, 'bv1'), 200, false); assert.equal(G.TILT.bv0, 190);
+  G.camSet(def(G, 'vv0'), 300, false); assert.equal(G.TILT.vv1, 330); G.camSet(def(G, 'vv1'), 305, false); G.camSet(def(G, 'vv0'), 300, false); assert.equal(G.TILT.vv1, 310); assert.equal(G.CAM_VAL.behind.vv1, 310);
+  G.camSet(def(G, 'vv1'), 200, false); assert.equal(G.TILT.vv0, 190);
+  const V = { vv0: 150, vv1: 330 }; G.visPair('vv0', 100, V); assert.equal(V.vv1, 330, 'far enough apart: kept');
 });
 test('camSave: the values of one camera in its own key', () => {
   const { G, env } = load(); G.CAM_VAL.close.zMax = 22; G.camSave('close');
@@ -401,7 +408,7 @@ test('getTile: rendered on demand, cached, least recently used dropped', () => {
   G.tileFrame = 10; G.getTile(L, 1, 0, true); G.getTile(L, 2, 0, true); G.tileFrame = 11; G.getTile(L, 0, 0, false); G.getTile(L, 3, 0, true);
   assert.equal(L.map.size, 3); assert.equal(G.getTile(L, 1, 0, false), null, 'oldest gone'); assert.equal(G.getTile(L, 0, 0, false), a);
 });
-test('drawWorld: every layer drawn, then projected and blurred when tilted', () => {
+test('drawWorld: every layer drawn, then projected when tilted', () => {
   const { G } = riding(150); const f = G.tileFrame, m = G.mainCtx; m.calls.length = 0;
   for (const Ly of G.LAYERS) Ly.g.calls.length = 0;
   G.drawWorld();
@@ -454,6 +461,8 @@ test('drawBikeShadow: one shadow with tyre contact patches, two after a crash, n
   let c = rec(G); G.drawBikeShadow(b, all); assert.equal(n(c), 1); assert.equal(ops(c, 'ellipse').length, 2, 'tyre contact patches');
   G.crashBike(b, G.W, 'lowside'); c = rec(G); G.drawBikeShadow(b, all); assert.equal(n(c), 2);
   b.crashed = false; b.dnf = true; c = rec(G); G.drawBikeShadow(b, all); assert.equal(n(c), 0);
+  b.dnf = false; const on = G.gl3DOn; G.gl3DOn = () => true; c = rec(G); G.drawBikeShadow(b, all); G.gl3DOn = on;
+  assert.equal(c.calls.length, 0, 'a 3D bike draws its own shadow (GDD 11r)');
 });
 test('drawBike: the drawing of the camera in use, stretched, brake light, the rider posed live, knee out, crashed bike and rider apart', () => {
   const { G, b } = riding(100); const spr = G.bikeSprite(b.team, b.num, 'behind');
@@ -476,29 +485,71 @@ test('drawParticles: sparks, smoke, dust and grass', () => {
 });
 
 // --- speed blur and speed effects (GDD 11f, 11h) ----------------------------
-test('blurStrength: none below the start speed, full above the full speed', () => {
-  const { G } = riding(340); G.CAM.v = 340 / 3.6; assert.equal(G.blurStrength(), 1);
-  G.CAM.v = 250 / 3.6; assert.equal(G.blurStrength(), 0); G.CAM.v = 295 / 3.6; assert.ok(G.blurStrength() > 0.3 && G.blurStrength() < 0.7);
-  G.CAM.v = 340 / 3.6; G.UI.opts.blur = 'off'; assert.equal(G.blurStrength(), 0); G.UI.opts.blur = 'on';
-  G.TILT.q = 0.8; assert.equal(G.blurStrength(), 0, 'slow machine'); G.TILT.q = 1;
-  G.setCamMode('chase'); assert.equal(G.blurStrength(), 0);
+test('visionBikeSpots, visionChaseSpot: an ellipse around each bike, two for a crash; in Chase from its projected size', () => {
+  const { G, b } = riding(340); assert.equal(G.visionBikeSpots().length, 1);
+  const [x, y] = G.visionBikeSpots()[0], [sx, sy] = G.worldToScreen(b.x, b.y); near(x, sx, 2); near(y, sy, 30);
+  G.crashBike(b, G.W, 'lowside'); assert.equal(G.visionBikeSpots().length, 2);
+  const c = riding(340, 'low', {}); stubRenderer(c.G); c.G.setCamMode('low'); c.G.CAM.init = false; c.G.updateCamera(1 / 60); c.G.drawWorld();
+  const sp = c.G.visionBikeSpots(); assert.equal(sp.length, 1, 'Chase');
+  const [cx, cy, rx, ry] = sp[0]; assert.ok(cx > 0.3 * c.G.VW && cx < 0.7 * c.G.VW, 'the bike in the middle'); assert.ok(cy > 0.4 * c.G.VH, 'low on the screen'); assert.ok(rx > 20 && ry > 20, `big: ${rx} x ${ry}`);
+  assert.equal(c.G.visionChaseSpot(c.b.x - 50 * Math.cos(c.b.h), c.b.y - 50 * Math.sin(c.b.h), c.b.h), null, 'behind the camera');
 });
-test('speedBlur: a quarter-size zoom blur over the screen at top speed', () => {
-  const { G } = riding(340); const m = G.mainCtx; m.calls.length = 0;
-  G.speedBlur(); assert.equal(G.BLUR.a.width, Math.ceil(G.VW / 4)); assert.ok(ops(m, 'drawImage').some(o => o[1] === G.BLUR.b));
-  assert.ok(G.BLUR.gb.calls.some(o => o[0] === '=globalCompositeOperation' && o[1] === 'destination-out'), 'road cut out');
-  const s = riding(200); s.G.mainCtx.calls.length = 0; s.G.speedBlur(); assert.equal(ops(s.G.mainCtx, 'drawImage').length, 0);
+
+// --- speed vision (GDD 11s) ------------------------------------------------------------------------------------
+test('visionStrength: 0 below the start speed (150 km/h), 1 at the full speed (330), times Vision strength; off, slow machine, Top-down: 0', () => {
+  const { G } = riding(340); G.CAM.v = 340 / 3.6; assert.equal(G.visionStrength(), 1);
+  G.CAM.v = 140 / 3.6; assert.equal(G.visionStrength(), 0); G.CAM.v = 240 / 3.6; near(G.visionStrength(), 0.5, 1e-9);
+  G.CAM.v = 180 / 3.6; near(G.visionStrength(), 0.074, 0.001, 'light through fast corners');
+  G.CAM.v = 340 / 3.6; G.camSet(def(G, 'vs'), 50, false); near(G.visionStrength(), 0.5, 1e-9); G.camSet(def(G, 'vs'), 0, false); assert.equal(G.visionStrength(), 0); G.camSet(def(G, 'vs'), 100, false);
+  G.UI.opts.blur = 'off'; assert.equal(G.visionStrength(), 0); G.UI.opts.blur = 'on';
+  G.TILT.q = 0.8; assert.equal(G.visionStrength(), 0, 'slow machine'); G.TILT.q = 1;
+  G.setCamMode('chase'); assert.equal(G.visionStrength(), 0, 'Top-down');
 });
-test('blurRoadRuns: the road on screen as closed polygons', () => {
-  const { G } = riding(340); const runs = G.blurRoadRuns();
-  assert.ok(runs.length >= 1); assert.ok(runs.every(r => r.length % 2 === 0 && r.length >= 8));
-  const [bx, by] = G.worldToScreen(G.W.player.x, G.W.player.y);
-  assert.ok(runs.some(r => { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (let k = 0; k < r.length; k += 2) { x0 = Math.min(x0, r[k]); x1 = Math.max(x1, r[k]); y0 = Math.min(y0, r[k + 1]); y1 = Math.max(y1, r[k + 1]); } return bx > x0 && bx < x1 && by > y0 && by < y1; }), 'covers the bike position');
+test('visionStrength: Chase uses its own vision sliders', () => {
+  const { G } = riding(340, 'low'); stubRenderer(G); G.setCamMode('low'); G.CAM.v = 340 / 3.6; assert.equal(G.visionStrength(), 1);
+  G.lowSet(G.LOW_SET.find(d => d.k === 'vs'), 40, false); near(G.visionStrength(), 0.4, 1e-9);
+  G.lowSet(G.LOW_SET.find(d => d.k === 'vv0'), 340, false); assert.equal(G.LOW_VAL.vv0, 300, 'clamped'); G.lowSet(G.LOW_SET.find(d => d.k === 'vv1'), 160, false); assert.equal(G.LOW_VAL.vv0, 150, '10 km/h below');
 });
-test('blurBikeSpots: an ellipse around each bike, two for a crash', () => {
-  const { G, b } = riding(340); assert.equal(G.blurBikeSpots().length, 1);
-  const [x, y] = G.blurBikeSpots()[0], [sx, sy] = G.worldToScreen(b.x, b.y); near(x, sx, 2); near(y, sy, 30);
-  G.crashBike(b, G.W, 'lowside'); assert.equal(G.blurBikeSpots().length, 2);
+test('visionTarget: the track 2.5 s ahead (40 m at least); the apex of the next corner when that comes first', () => {
+  const { G } = load(); const T = G.T, at = s => T.pt(Math.round((((s % T.L) + T.L) % T.L) / T.DS) % T.N, 0);
+  const hs = T.corners.find(c => c.name === 'Hangar Straight'), stowe = T.corners.find(c => c.name === 'Stowe');
+  assert.deepEqual(G.visionTarget(hs.s + 10, 300 / 3.6), at(hs.s + 10 + 2.5 * 300 / 3.6), '2.5 s ahead on the straight');
+  assert.deepEqual(G.visionTarget(hs.s + 10, 0), at(hs.s + 50), '40 m when slow');
+  assert.deepEqual(G.visionTarget(stowe.s - 100, 300 / 3.6), at(stowe.s), 'the apex comes first');
+  assert.deepEqual(G.visionTarget(stowe.s - 5, 20), at(stowe.s - 5 + 50), 'within 10 m of the apex: on ahead');
+  assert.deepEqual(G.visionTarget(T.L - 3, 0), at(37), 'across the line');
+});
+test('visionFocus, visionProject: eased like the eye, snapped after a jump, kept 10 % inside the screen', () => {
+  const { G, b } = riding(300); G.VIS.at = null;
+  const p = G.visionFocus(b, 1 / 60); assert.ok(p[0] >= 0.1 * G.VW && p[0] <= 0.9 * G.VW && p[1] >= 0.1 * G.VH && p[1] <= 0.9 * G.VH);
+  const t = G.visionTarget(b.s, G.CAM.v); assert.deepEqual(G.VIS.at, [t[0], t[1]], 'first: snapped');
+  G.VIS.at = [t[0] + 30, t[1]]; G.visionFocus(b, 0.3); near(G.VIS.at[0], t[0] + 30 * Math.exp(-1), 1e-6, 'eased over 0.3 s');
+  G.VIS.at = [t[0] + 500, t[1]]; G.visionFocus(b, 1 / 60); near(G.VIS.at[0], t[0], 1e-9, 'jump: snapped');
+  const [bx, by] = G.worldToScreen(b.x, b.y); assert.deepEqual(G.visionProject(b.x, b.y), [bx, by]);
+  const ahead = G.visionProject(b.x + 5000 * Math.cos(b.h), b.y + 5000 * Math.sin(b.h)); assert.ok(ahead[1] < by, 'far ahead: towards the horizon');
+  const far = [b.x - 5000 * Math.cos(b.h), b.y - 5000 * Math.sin(b.h)]; assert.equal(G.visionProject(far[0], far[1]), null, 'behind the camera');
+  G.VIS.at = far.slice(); G.visionTarget = () => far; // not on screen: straight ahead, a third of the way down
+  assert.deepEqual(G.visionFocus(b, 0), [G.VW / 2, G.VH * 0.35]);
+});
+test('visionRadius: the sharp oval covers the screen at 0 and is 25 % of the width at full strength', () => {
+  const { G } = riding(300); const fx = G.VW / 2, fy = G.VH * 0.4;
+  const a = G.visionRadius(fx, fy, 0), c = G.visionRadius(fx, fy, 1);
+  near(a.r, a.r0, 1e-9); near(a.r0, Math.hypot(G.VW / 2, (G.VH * 0.6) / 0.6), 1e-9, 'the farthest corner, in the oval\'s frame'); near(c.r, 0.25 * G.VW, 1e-9);
+  near(G.visionRadius(fx, fy, 0.5).r, (a.r0 + 0.25 * G.VW) / 2, 1e-9);
+  assert.ok(c.r < a.r, 'narrower at full strength');
+});
+test('visionSize, speedVision: on the HUD canvas at speed from a 1/4 copy, oval and bikes cut out; nothing when slow or off', () => {
+  const { G } = riding(340); const g = G.hudCtx; g.calls.length = 0;
+  assert.equal(G.speedVision(g, 1 / 60), 1); assert.equal(G.VIS.s, 1);
+  assert.equal(G.VIS.a.width, Math.ceil(G.VW / 4)); assert.equal(G.VIS.c.width, Math.ceil(G.VW / 8));
+  assert.ok(ops(g, 'drawImage').some(o => o[1] === G.VIS.b), 'drawn on the HUD canvas');
+  const gb = G.VIS.gb.calls, cops = gb.filter(o => o[0] === '=globalCompositeOperation').map(o => o[1]);
+  assert.ok(cops.includes('saturation') && cops.includes('destination-out'), 'less colour; oval cut out');
+  assert.equal(gb.filter(o => o[0] === 'ellipse').length, 1, 'the bike cut out');
+  G.visionSize(10, 6); assert.equal(G.VIS.c.width, 5); assert.equal(G.VIS.c.height, 3);
+  const s = riding(140); s.G.hudCtx.calls.length = 0; assert.equal(s.G.speedVision(s.G.hudCtx, 1 / 60), 0); assert.equal(ops(s.G.hudCtx, 'drawImage').length, 0);
+  G.UI.opts.blur = 'off'; g.calls.length = 0; assert.equal(G.speedVision(g, 1 / 60), 0); assert.equal(ops(g, 'drawImage').length, 0);
+  G.W.player = null; assert.equal(G.speedVision(g, 1 / 60), 0);
 });
 test('fxLive: only while the session or the replay runs, with Speed effects On', () => {
   const { G } = riding(100); assert.equal(G.fxLive(), true);

@@ -9,7 +9,8 @@ up +Z, metres, scaled so the bike is BIKE_LEN long, lowest point on the road (z 
 in its posed state (the IK pose in the file).
 
 Every object becomes one of four roles, and the game colours each role per team:
-  body   the bodywork (Parts 1, 3, 4, 9)           team colour 1
+  body   the bodywork (Parts 1, 3, 4)              team colour 1
+  rimF, rimR  the front and rear rims (Part 9)      team colour 1, turned by the game (GDD 11t)
   screen the windscreen (Part 2)                    team colour 2
   dark   wheels, stand and small parts             DARK
   rider  the rider body                            RIDER_SUIT
@@ -43,13 +44,26 @@ def role_of(obj):
     name = obj.name
     if name.startswith('Part'):
         num = name.replace('Part', '').split('_')[0]
-        if num in ('1', '3', '4', '9'):
+        if num in ('1', '3', '4'):
             return 'body'
+        if num == '9':           # both rims (GDD 11t): split per triangle into rimF and rimR, budgeted as bodywork
+            return 'rims'
         if num == '2':
             return 'screen'
         if name == 'Part8':       # the front wheel (tyre 11 cm wide, centred on the front axle); it turns with steering.
             return 'wheel'       # Part8_1 is the rear wheel and stays fixed
     return 'dark'
+
+
+def budget_of(role):
+    """The role whose triangle budget an object shares: the rims count as bodywork (GDD 11t)."""
+    return 'body' if role == 'rims' else role
+
+
+def axle_of(name):
+    """The centre of a wheel object's bounding box in the world: its axle."""
+    o = bpy.data.objects[name]
+    return sum(((o.matrix_world @ Vector(c)) for c in o.bound_box), Vector()) / 8
 
 
 def decimated_world_mesh(obj, tris):
@@ -217,31 +231,41 @@ def main():
     lift = Vector((0, 0, -lo_z))
 
     roles = {r: {'pos': [], 'idx': []} for r in TARGET_TRIS}
+    roles['rimF'] = {'pos': [], 'idx': []}
+    roles['rimR'] = {'pos': [], 'idx': []}
     members = {r: [] for r in TARGET_TRIS}
     members['suit'] = []
     for obj in bpy.data.objects:
         if obj.type == 'MESH' and not obj.name.startswith('tmp_'):
-            members[role_of(obj)].append(obj)
+            members[budget_of(role_of(obj))].append(obj)
+    axle_f = axle_of('Part8') + lift      # the front and rear axles (the wheels' centres), in the exported frame
+    axle_r = axle_of('Part8_1') + lift
     for obj in bpy.data.objects:
         if obj.type != 'MESH' or obj.name.startswith('tmp_'):
             continue
         role = role_of(obj)
-        share = max(40, TARGET_TRIS[role] // max(1, len(members[role])))
+        share = max(40, TARGET_TRIS[budget_of(role)] // max(1, len(members[budget_of(role)])))
         verts, tri, normals = decimated_world_mesh(obj, share)
         if obj.name == 'Human':   # the rider is exported after the bike, with its lean poses (export_rider)
             continue
+        verts = [v + lift for v in verts]
+        if role == 'rims':        # each triangle goes to the rim of the nearer axle (GDD 11t)
+            mid = (axle_f.x + axle_r.x) / 2
+            front = [t for t in tri if sum(verts[i].x for i in t) / 3 > mid]
+            rear = [t for t in tri if sum(verts[i].x for i in t) / 3 <= mid]
+            add_mesh(roles['rimF'], verts, normals, front, Vector(), 0.0)
+            add_mesh(roles['rimR'], verts, normals, rear, Vector(), 0.0)
+            continue
         base = len(roles[role]['pos']) // 3
         for v in verts:
-            roles[role]['pos'].extend([v.x + lift.x, v.y + lift.y, v.z + lift.z])
+            roles[role]['pos'].extend([v.x, v.y, v.z])
         roles[role]['idx'].extend(i + base for t in tri for i in t)
 
     export_rider(roles, lift, [o for o in mesh_objs if o.name.startswith('Part')], lo_z)
 
-    # the front wheel's axle, in the exported frame: the pivot for steering (GDD 11l-b, step 4)
-    front = [o for o in bpy.data.objects if o.type == 'MESH' and o.name == 'Part8']
-    fc = sum((sum(((o.matrix_world @ Vector(c)) for c in o.bound_box), Vector()) / 8 for o in front), Vector()) / max(1, len(front))
-    pivot = fc + lift
-    lines = [f"  pivot: [{pivot.x:.5f}, {pivot.y:.5f}, {pivot.z:.5f}],"]
+    # the front wheel's axle: the pivot for steering (GDD 11l-b, step 4); the rear axle turns the rear rim (GDD 11t)
+    lines = [f"  pivot: [{axle_f.x:.5f}, {axle_f.y:.5f}, {axle_f.z:.5f}],",
+             f"  pivotR: [{axle_r.x:.5f}, {axle_r.y:.5f}, {axle_r.z:.5f}],"]
     lines.append(f"  poseLean: [{', '.join(f'{math.radians(d):.5f}' for d in POSE_DEG)}],")
     lines.append(f"  poseScale: {POSE_SCALE},")
     for role, d in roles.items():

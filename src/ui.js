@@ -5,7 +5,7 @@
 const FD = '"Saira Condensed", "Arial Narrow", sans-serif';
 const HUD = {
   m: null, tick: [], shake: 0, secFlash: [], lapFlash: null, mini: null,
-  reset() { this.m = null; this.tick = []; this.secFlash = []; this.lapFlash = null; this.shake = 0; },
+  reset() { this.m = null; this.tick = []; this.secFlash = []; this.lapFlash = null; this.shake = 0; this.gapHist = []; this.gapWho = null; },
   msg(t, sub, col, dur, hold) { this.m = { t, sub, col, dur, age: 0, hold }; }, // hold: stays while the bike waits for the first input
   ticker(t) { this.tick.unshift({ t, age: 0 }); this.tick = this.tick.slice(0, 3); },
   sector(k, t, best) { this.secFlash[k] = { t, best, age: 0, pb: !best || t < best }; },
@@ -103,6 +103,78 @@ function drawPhoneDash(b) {
   if (b.slip > 0.08) txt('SLIDE', dx + dw - 10, dy + 80, 10, '#e3312a', 800, 'right');
 }
 // phone HUD (GDD 11g): stopwatch top left, next corner top centre with the gaps under it
+// the top HUD in use (GDD 11v): the option's, or with Auto, Compact in the Rider camera and Full in the others
+function hudMode() {
+  const o = UI.opts.hud;
+  if (o === 'full' || o === 'compact') { return o; }
+  return CAM.mode === 'rider' ? 'compact' : 'full';
+}
+// the rider to measure the gap to (GDD 11v): in a race the one a place ahead (in the lead the one behind, dir -1);
+// otherwise the nearest bike or shown ghost ahead on the track within 1 km. Returns { o, dir, s (seconds), m (metres) }
+// or null
+function gapTarget(b, st, pos) { return W.mode === 'race' ? gapRace(b, st, pos) : gapRoad(b); }
+// the race gap: to the rider a place ahead, or in the lead to the rider behind; null before the start
+function gapRace(b, st, pos) {
+  if (W.phase !== 'run') { return null; }
+  const ahead = st[pos - 2], behind = st[pos], g0 = gapOf(b);
+  if (ahead && !ahead.dnf) { return { o: ahead, dir: 1, s: Math.max(0, g0 - gapOf(ahead)), m: Math.max(0, ahead.progress - b.progress) }; }
+  if (behind && !behind.dnf && !b.finished) { return { o: behind, dir: -1, s: Math.max(0, gapOf(behind) - g0), m: Math.max(0, b.progress - behind.progress) }; }
+  return null;
+}
+// the gap on the road (practice, qualifying): the nearest bike or shown ghost ahead within 1 km, the time at your speed
+function gapRoad(b) {
+  let best = null;
+  for (const o of W.bikes.concat(W.ghosts.filter(g => g.show))) {
+    const ds = (((o.s - b.s) % T.L) + T.L) % T.L;
+    if (o !== b && !o.dnf && !o.crashed && ds > 0.5 && ds < 1000 && (!best || ds < best.m)) { best = { o, dir: 1, m: ds }; }
+  }
+  if (best) { best.s = best.m / Math.max(b.v, 20 / 3.6); }
+  return best;
+}
+// the gap's trend over the last 2 s for target g (seconds), kept in HUD.gapHist: +1 growing (losing ground to the rider
+// ahead, or the rider behind closing in), -1 shrinking, 0 steady (within 0.02 s). A new target starts afresh
+function gapTrend(g) {
+  if (!g) { HUD.gapHist = []; HUD.gapWho = null; return 0; }
+  if (HUD.gapWho !== g.o) { HUD.gapHist = []; HUD.gapWho = g.o; }
+  const H = HUD.gapHist || (HUD.gapHist = []); H.push([W.time, g.s]);
+  while (H.length > 2 && W.time - H[1][0] >= 2) { H.shift(); }
+  if (W.time - H[0][0] < 1) { return 0; }
+  const d = (g.s - H[0][1]) * g.dir;
+  if (Math.abs(d) < 0.02) { return 0; }
+  return d > 0 ? 1 : -1;
+}
+// the compact top HUD (GDD 11v): one line at the top edge, the lap time (for 3 s after the line the lap just
+// finished) and the gap in seconds and metres to the rider ahead, red while it grows, green while it shrinks; in
+// practice with nobody near, the live delta to the best lap. Returns the gap target
+function drawCompactTop(b, st, pos) {
+  const w = 300, h = 28, x = VW / 2 - w / 2, y = 6;
+  panel(x, y, w, h, 0.7);
+  const [t, col] = compactLap(b);
+  txt(t, x + 12, y + 20, 17, col, 800, 'left', true);
+  const g = gapTarget(b, st, pos), tr = gapTrend(g), right = g ? compactGap(g, tr) : compactDelta(b);
+  if (right) { txt(right[0], x + w - 12, y + 20, 15, right[1], 700, 'right'); }
+  if (W.mode === 'race' && pos === 1 && g) { txt('P1', x + w / 2 + 20, y + 20, 13, '#ffcf1f', 800, 'center'); }
+  return g;
+}
+// the strip's lap time and colour: the running lap (red when invalid), or for 3 s after the line the lap just finished
+function compactLap(b) {
+  const f = HUD.lapFlash && HUD.lapFlash.age < 3 ? HUD.lapFlash : null;
+  if (f) { return [fmtTime(f.t), flashCol(f)]; }
+  const cur = (b.outLap || b.trainHold || (W.mode === 'race' && W.phase !== 'run')) ? 0 : W.time - b.lapStartT;
+  return [b.outLap ? '–:––.–––' : fmtTime(cur), b.lapInv && W.mode !== 'race' ? '#e3312a' : '#fff'];
+}
+// the strip's gap text and colour: ▲ (ahead) or ▼ (behind), seconds and metres, red growing, green shrinking
+function compactGap(g, tr) {
+  return [(g.dir > 0 ? '▲ ' : '▼ ') + g.s.toFixed(2) + ' s · ' + Math.round(g.m) + ' m', { 1: '#e3312a', '-1': '#3ad17a', 0: '#e9edf0' }[tr]];
+}
+// the strip's delta to the best lap with nobody near, or null
+function compactDelta(b) {
+  if (!W.bestTrace || b.outLap) { return null; }
+  const bin = Math.floor(b.s / 10), bt = W.bestTrace[bin], ct = W.curTrace[bin];
+  if (!(bt > 0 && ct > 0)) { return null; }
+  const dlt = ct - bt;
+  return [(dlt >= 0 ? '+' : '−') + Math.abs(dlt).toFixed(2) + ' BEST', dlt <= 0 ? '#3ad17a' : '#e3312a'];
+}
 function drawPhoneTop(b, st, pos) {
   const PAD = 16, x = PAD, w = 168, race = W.mode === 'race';
   panel(x, PAD, w, 58);
@@ -159,6 +231,7 @@ function drawHUD(dt) {
   ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(lx, ly, lr, Math.PI, TAU); ctx.stroke();
   ctx.strokeStyle = leanCol(b.slip, ld); ctx.lineWidth = 3;
   ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx + Math.sin(b.lean) * lr, ly - Math.cos(b.lean) * lr); ctx.stroke();
+  if (steerMode() === 'set' && !TouchCtl.on) { const T = clamp(b.ctl.leanSet ?? b.ctl.leanT, -b.leanMax, b.leanMax) || 0; ctx.fillStyle = '#ffd21f'; ctx.beginPath(); ctx.arc(lx + Math.sin(T) * (lr + 6), ly - Math.cos(T) * (lr + 6), 3.5, 0, TAU); ctx.fill(); } // the set lean (GDD 5c)
   txt(ld + '°', lx, ly + 2 - 30 - 4, 15, '#e9edf0', 700, 'center');
   txt('LEAN', lx + lr + 8, ly, 11, '#8d9aa4', 600);
   if (b.slip > 0.08) txt('SLIDE', lx, ly + 18, 13, '#e3312a', 800, 'center');
@@ -183,7 +256,7 @@ function drawHUD(dt) {
   }
   if (ph) drawTags(b, VW - PAD - 170, VH - 100, 170);
   // ---- top centre: lap / position / timing
-  if (ph) drawPhoneTop(b, st, pos); else {
+  if (ph) drawPhoneTop(b, st, pos); else if (hudMode() === 'compact') { drawCompactTop(b, st, pos); } else {
   const cw = small ? 300 : 380, cx = VW / 2 - cw / 2;
   panel(cx, cy, cw, 80);
   if (W.mode === 'race') {
@@ -537,11 +610,13 @@ window.addEventListener('keydown', e => {
   if (PERF.on && e.code === 'Digit8') perfRows();
   if (PERF.on && e.code === 'Digit9') perfNo3D();
 });
+// the camera base is drawn in Chase's 3D world: Chase or Rider (GDD 11o phase 6, 11u)
+function cam3D(base) { return base === 'low' || base === 'rider'; }
 // C and the replay Camera button: Behind -> CLOSE -> Chase -> own cameras -> Top-down -> Behind; also sets the
 // start-screen option (GDD 11a, 11q)
 function camCycle() {
   const order = camOrder(); let m = order.includes(CAM.id) ? CAM.id : CAM.mode;
-  do { m = order[(order.indexOf(m) + 1) % order.length]; } while (camBase(m) === 'low' && !lowAvail()); // Chase and own cameras made from it are skipped where Chase cannot be used (GDD 11o phase 6)
+  do { m = order[(order.indexOf(m) + 1) % order.length]; } while (cam3D(camBase(m)) && !lowAvail()); // Chase, Rider and own cameras made from them are skipped where Chase cannot be used (GDD 11o phase 6, 11u)
   setCamMode(m);
   UI.opts.cam = CAM.id; UI.sync();
   if (UI.state === 'play' && W.paused && !CAMED.on) UI.camIn(camTuned());
@@ -622,13 +697,16 @@ const TouchCtl = {
 };
 const $ = id => document.getElementById(id);
 const UI = {
-  state: 'menu', opts: { mode: 'sprint', trans: 'manual', controls: 'auto', side: 'brk', tilt: 'low', aids: 'on', ai: 'pro', cam: 'behind', guide: 'on', blur: 'on', fx: 'on', gfx: '3d', train: 'on', trainS: -1, trainV: -1, fuel: 100, grid: 'mid', name: 'Petr', num: 25, team: 2 },
+  state: 'menu', opts: { mode: 'sprint', trans: 'manual', controls: 'auto', side: 'brk', tilt: 'low', aids: 'on', ai: 'pro', cam: 'behind', guide: 'on', steer: 'auto', hud: 'auto', steerRate: 90, steerSmooth: 0.07, blur: 'on', fx: 'on', gfx: '3d', train: 'on', trainS: -1, trainV: -1, fuel: 100, grid: 'mid', name: 'Petr', num: 25, team: 2 },
   init() {
-    try { const s = JSON.parse(localStorage.getItem('sgp_opts') || 'null'); if (s) { if (!camOrder().includes(s.cam)) { delete s.cam; } if (!s.trainDef) { delete s.train; } Object.assign(this.opts, s); } this.opts.trainDef = 1; } catch { /* saved options unreadable or storage blocked: the defaults are used */ }
+    // steerDef: a Steering saved before Auto (GDD 5c-c) was the old default, so it moves to Auto once
+    try { const s = JSON.parse(localStorage.getItem('sgp_opts') || 'null'); if (s) { if (!camOrder().includes(s.cam)) { delete s.cam; } if (!s.trainDef) { delete s.train; } if (!s.steerDef) { delete s.steer; } Object.assign(this.opts, s); } this.opts.trainDef = 1; this.opts.steerDef = 1; } catch { /* saved options unreadable or storage blocked: the defaults are used */ }
     const sel = $('optTeam'); TEAMS.forEach((t, k) => { const o = document.createElement('option'); o.value = k; o.textContent = t.name; sel.appendChild(o); });
     document.querySelectorAll('.mode').forEach(m => m.addEventListener('click', () => { this.opts.mode = m.dataset.mode; this.sync(); }));
-    for (const [id, key] of [['optTrans', 'trans'], ['optAids', 'aids'], ['optAI', 'ai'], ['optCam', 'cam'], ['optGuide', 'guide'], ['optBlur', 'blur'], ['optFx', 'fx'], ['optGfx', 'gfx'], ['optTrain', 'train'], ['optCtl', 'controls'], ['optSide', 'side'], ['optTilt', 'tilt']]) $(id).querySelectorAll('button').forEach(bt => bt.addEventListener('click', () => { this.opts[key] = bt.dataset.v; this.sync(); }));
+    for (const [id, key] of [['optTrans', 'trans'], ['optAids', 'aids'], ['optAI', 'ai'], ['optCam', 'cam'], ['optGuide', 'guide'], ['optSteer', 'steer'], ['optHud', 'hud'], ['optBlur', 'blur'], ['optFx', 'fx'], ['optGfx', 'gfx'], ['optTrain', 'train'], ['optCtl', 'controls'], ['optSide', 'side'], ['optTilt', 'tilt']]) $(id).querySelectorAll('button').forEach(bt => bt.addEventListener('click', () => { this.opts[key] = bt.dataset.v; this.sync(); }));
     $('optFuel').addEventListener('input', e => { this.opts.fuel = +e.target.value; this.sync(); });
+    $('optSteerRate').addEventListener('input', e => { this.opts.steerRate = +e.target.value; this.sync(); }); // Set lean steering (GDD 5c)
+    $('optSteerSmooth').addEventListener('input', e => { this.opts.steerSmooth = +e.target.value; this.sync(); }); // GDD 5c-b
     $('optGrid').addEventListener('change', e => { this.opts.grid = e.target.value; });
     $('optTeam').addEventListener('change', e => { this.opts.team = +e.target.value; });
     $('optName').addEventListener('input', e => { this.opts.name = e.target.value.trim() || 'Rider'; });
@@ -676,9 +754,10 @@ const UI = {
     const o = this.opts;
     document.querySelectorAll('.mode').forEach(m => m.setAttribute('aria-pressed', String(m.dataset.mode === o.mode)));
     this.camOpts();
-    for (const [id, key] of [['optTrans', 'trans'], ['optAids', 'aids'], ['optAI', 'ai'], ['optCam', 'cam'], ['optGuide', 'guide'], ['optBlur', 'blur'], ['optFx', 'fx'], ['optGfx', 'gfx'], ['optTrain', 'train'], ['optCtl', 'controls'], ['optSide', 'side'], ['optTilt', 'tilt']]) $(id).querySelectorAll('button').forEach(bt => bt.setAttribute('aria-pressed', String(bt.dataset.v === o[key])));
-    const lowBtn = document.querySelector('#optCam [data-v="low"]'); if (lowBtn) lowBtn.hidden = !lowAvail(); // Chase only where it can be used (GDD 11o phase 6)
-    for (const bt of $('optCam').querySelectorAll('button')) if (bt.dataset.own) bt.hidden = camBase(bt.dataset.v) === 'low' && !lowAvail(); // and own cameras made from it (GDD 11q)
+    for (const [id, key] of [['optTrans', 'trans'], ['optAids', 'aids'], ['optAI', 'ai'], ['optCam', 'cam'], ['optGuide', 'guide'], ['optSteer', 'steer'], ['optHud', 'hud'], ['optBlur', 'blur'], ['optFx', 'fx'], ['optGfx', 'gfx'], ['optTrain', 'train'], ['optCtl', 'controls'], ['optSide', 'side'], ['optTilt', 'tilt']]) $(id).querySelectorAll('button').forEach(bt => bt.setAttribute('aria-pressed', String(bt.dataset.v === o[key])));
+    for (const bt of $('optCam').querySelectorAll('button')) bt.hidden = cam3D(camBase(bt.dataset.v)) && !lowAvail(); // Chase, Rider and own cameras made from them only where they can be used (GDD 11o phase 6, 11q, 11u)
+    $('optSteerRate').value = o.steerRate; $('optSteerRateV').textContent = o.steerRate + '°/s'; $('optSteerRateWrap').hidden = o.steer === 'hold';
+    $('optSteerSmooth').value = o.steerSmooth; $('optSteerSmoothV').textContent = o.steerSmooth > 0 ? o.steerSmooth.toFixed(2) + ' s' : 'off'; $('optSteerSmoothWrap').hidden = o.steer === 'hold';
     $('optFuel').value = o.fuel; $('optGrid').value = o.grid; $('optTeam').value = o.team; $('optName').value = o.name; $('optNum').value = o.num;
     const laps = o.mode === 'gp' ? 20 : 10; const L = PHYS.tank * o.fuel / 100; const range = L / PHYS.lapFuel;
     $('optFuelV').textContent = L.toFixed(1) + ' L';
@@ -852,12 +931,12 @@ const UI = {
         const o = ownDelete(CAM.id); if (o) { setCamMode(o.base); this.opts.cam = CAM.id; this.sync(); HUD.msg('CAMERA DELETED', o.name, '#4cc3ff', 1.5); }
         this.camSync();
       });
-      chip('camReset', 'Reset to defaults', () => { ({ low: lowReset, chase: topReset }[CAM.mode] || (() => { camReset(); resize(); }))(); if (W.paused) { CAM.init = false; } this.camSync(); }); // this camera only; an own camera: back to its saved values
+      chip('camReset', 'Reset to defaults', () => { ({ low: lowReset, rider: riderReset, chase: topReset }[CAM.mode] || (() => { camReset(); resize(); }))(); if (W.paused) { CAM.init = false; } this.camSync(); }); // this camera only; an own camera: back to its saved values
       P.appendChild(act);
       let kind = null, rows = [];
       this.camSync = () => {
         const own = !!ownGet(CAM.id), top = CAM.mode === 'chase'; // added cameras (GDD 11q-e) cannot be renamed or deleted
-        const now = { low: 'low', chase: 'top' }[CAM.mode] || 'tilt'; // Top-down: zoom out at speed and Zoom only (GDD 11q-f)
+        const now = { low: 'low', rider: 'rider', chase: 'top' }[CAM.mode] || 'tilt'; // Top-down: zoom out at speed and Zoom only (GDD 11q-f); Rider its own (GDD 11u)
         if (kind !== now) { for (const r of rows) { r.el.remove(); } rows = this.camRows(now); for (const r of rows) { act.before(r.el); } kind = now; }
         $('camTitle').textContent = 'Camera tuning (' + camName(CAM.id) + ')'; rows.forEach(r => r.refresh());
         $('camAdjust').hidden = TouchCtl.on || top; $('camSaveNew').hidden = top; $('camCopy').hidden = top; $('camRename').hidden = !own; $('camDelete').hidden = !own;
@@ -944,13 +1023,14 @@ const UI = {
     if (CAMED.on) { CAMED.start = Object.assign({}, camValues(CAM.id)); this.camEdShow(true); } else if (this.camSync) { this.camSync(); }
     return res;
   },
-  camRows(kind) { // the sliders of the tuning panel: 'tilt' the tilted camera's (CAM_SET into TILT), 'low' Chase's (LOW_SET, GDD 11o phase 6), 'top' Top-down's (TOP_SET, GDD 11q-f)
+  camRows(kind) { // the sliders of the tuning panel: 'tilt' the tilted camera's (CAM_SET into TILT), 'low' Chase's (LOW_SET, GDD 11o phase 6), 'rider' Rider's (RIDER_SET, GDD 11u), 'top' Top-down's (TOP_SET, GDD 11q-f)
     const refresh = {}, IO = {
       top: { set: TOP_SET, id: 'camtop_', get: d => TOP_VAL[d.k], put: topSet, after: (d, save) => { if (save && W.paused) { CAM.init = false; } } },
-      low: { set: LOW_SET, id: 'camlow_', get: d => LOW_VAL[d.k], put: lowSet, after() { /* the Chase camera is placed each frame */ } },
+      low: { set: LOW_SET, id: 'camlow_', get: d => LOW_VAL[d.k], put: lowSet, after: (d, save) => { const pk = { vv0: 'vv1', vv1: 'vv0' }[d.k]; if (save && pk) { refresh[pk](); } } }, // Chase is placed each frame; vision speeds keep 10 km/h apart
+      rider: { set: RIDER_SET, id: 'camrider_', get: d => RIDER_VAL[d.k], put: riderSet, after: (d, save) => { const pk = { vv0: 'vv1', vv1: 'vv0' }[d.k]; if (save && pk) { refresh[pk](); } } },
     };
     const io = IO[kind] || { set: CAM_SET, id: 'cam_', get: camGet, put: camSet, after: (d, save) => { if (d.rs && save) { resize(); } if (save && W.paused) CAM.init = false; // paused: the camera barely moves, so snap it to the new zoom/framing
-        const pk = { bv0: 'bv1', bv1: 'bv0' }[d.k]; if (save && pk) refresh[pk](); } }; // blur start and full speed keep 10 km/h apart
+        const pk = { vv0: 'vv1', vv1: 'vv0' }[d.k]; if (save && pk) refresh[pk](); } }; // vision start and full speed keep 10 km/h apart
     return io.set.map(d => {
       const w = document.createElement('div'); w.className = 'opt';
       const id = io.id + d.k, lb = document.createElement('label'); lb.htmlFor = id; lb.textContent = d.lbl + (d.unit ? ' (' + d.unit + ')' : '');
@@ -1094,6 +1174,7 @@ function frame(now) {
     tp = performance.now();
     ctx = hudCtx; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, hcv.width, hcv.height);
     try {
+      speedVision(hudCtx, (UI.state === 'play' && !W.paused) || UI.state === 'replay' ? dt : 0); perfAdd('vision', tp); tp = performance.now(); // speed vision under the HUD (GDD 11s)
       drawSpeedLines(dt);
       if (UI.state === 'play') { drawHUD(dt); } else if (UI.state === 'replay') { drawReplayHUD(); }
       perfAdd('hud', tp); drawPerf();
@@ -1115,5 +1196,5 @@ function boot() {
   requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
   setInterval(() => { if (UI.state === 'menu') { for (let k = 0; k < 4; k++) simStep(SUB); } }, 1000 / 30);
 }
-window.__sgp = { CAMED, OWN, ADDED, TOP_VAL, speedZoom, addLoad, camCode, CAM_VAL, camValues, camEdAhead, tiltAuto, camSetX: (k, v) => camSet(CAM_SET.find(d => d.k === k), v, false), RHX: () => RH, layersX: () => LAYERS.length, LOW, LOW_VAL, LOW_DEF, LOW_FIX, lowEye, lowAvail, lowOn, lowProjectPt, GL3D, gl3DDraw, gl3DOn, gl3DMesh, gl3DBikeFrame, gl3DPoseWeights, worldToScreen, gl3DPlanePoint, gl3DProjection, tiltP, Touch: TouchCtl, bikeStyleNames: () => BIKE_STYLES.map(st => st && st.name), setBikeStyleX: n => { BIKE_STYLE = n; for (const k in SPRITES) { delete SPRITES[k]; } }, bikeStyleCount: () => BIKE_STYLES.length - 1, bikeSpriteX: (t, n, v) => bikeSprite(t, n, v), tiltProjectX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } projectTilted(); return { VW, VH, RW, RH }; }, tiltProject3DX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } drawSky(mainCtx); const on = gl3DDraw([]); mainCtx.setTransform(1, 0, 0, 1, 0, 0); if (on) { mainCtx.drawImage(GL3D.canvas, 0, 0); } return { VW, VH, RW, RH, on }; }, ground3DOn, walls3DOn, wallKinds, WALLS3D, WALL_KIND, PERF, TILE_WALLS, SCN, TEAMS, EST, GROUND, SKY, SUN, SIDE3D, sunShadows, walls3DFog, horizonYX: () => { const P = tiltP(), a = tiltA(); return VH - RH * Math.cos(a) * P / (P + RH * Math.sin(a)); }, screenX: () => { const o = document.createElement('canvas'); o.width = cv.width; o.height = cv.height; const g = o.getContext('2d'); g.drawImage(cv, 0, 0); if (GL3D.canvas && GL3D.shown) { g.drawImage(GL3D.canvas, 0, 0, o.width, o.height); } return o; }, worldToScreenX: (x, y) => worldToScreen(x, y), worldToCanvasX: (x, y) => worldToCanvas(x, y), frameX: t => frame(t), setCamModeX: m => setCamMode(m), CAM, RP, Rec, Lib, Ghost, W, T, PHYS, Input, FX, Records, completeLapX: b => completeLap(b), trackLimitsX: b => trackLimits(b), longLapX: b => longLap(b), applyDropX: b => applyDrop(b), limitRefX: (s0, s1) => limitRef(s0, s1), stepBikeX: (b, dt) => stepBike(b, dt, W), SURF, drawWorldX: () => drawWorld(), speedBlurX: () => speedBlur(), speedVibX: () => speedVib(), SPL, GEO, resizeX: () => resize(), drawSpeedLinesX: dt => { ctx = hudCtx; try { drawSpeedLines(dt); } finally { ctx = mainCtx; } }, camNameX: () => TILT_CAM, setupSession, simStep, standings, UI, SUB, TILT, setAIReal: v => { AI_REAL = v; } };
+window.__sgp = { CAMED, OWN, ADDED, RIDER, RIDER_VAL, COCKPIT, riderEye, riderOn, THREE, TOP_VAL, speedZoom, addLoad, camCode, CAM_VAL, camValues, camEdAhead, tiltAuto, camSetX: (k, v) => camSet(CAM_SET.find(d => d.k === k), v, false), RHX: () => RH, layersX: () => LAYERS.length, LOW, LOW_VAL, LOW_DEF, LOW_FIX, lowEye, lowAvail, lowOn, lowProjectPt, GL3D, gl3DDraw, gl3DOn, gl3DMesh, gl3DBikeFrame, gl3DPoseWeights, GL3D_WHEEL, worldToScreen, gl3DPlanePoint, gl3DProjection, tiltP, Touch: TouchCtl, bikeStyleNames: () => BIKE_STYLES.map(st => st && st.name), setBikeStyleX: n => { BIKE_STYLE = n; for (const k in SPRITES) { delete SPRITES[k]; } }, bikeStyleCount: () => BIKE_STYLES.length - 1, bikeSpriteX: (t, n, v) => bikeSprite(t, n, v), tiltProjectX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } projectTilted(); return { VW, VH, RW, RH }; }, tiltProject3DX: draw => { for (const Ly of LAYERS) { const g = Ly.g; g.setTransform(Ly.dpr, 0, 0, Ly.dpr, 0, 0); g.translate(-Ly.x0, -Ly.y0); draw(g, RW, RH); } drawSky(mainCtx); const on = gl3DDraw([]); mainCtx.setTransform(1, 0, 0, 1, 0, 0); if (on) { mainCtx.drawImage(GL3D.canvas, 0, 0); } return { VW, VH, RW, RH, on }; }, ground3DOn, walls3DOn, wallKinds, WALLS3D, WALL_KIND, PERF, TILE_WALLS, SCN, TEAMS, EST, GROUND, SKY, SUN, SIDE3D, sunShadows, walls3DFog, horizonYX: () => { const P = tiltP(), a = tiltA(); return VH - RH * Math.cos(a) * P / (P + RH * Math.sin(a)); }, screenX: () => { const o = document.createElement('canvas'); o.width = cv.width; o.height = cv.height; const g = o.getContext('2d'); g.drawImage(cv, 0, 0); if (GL3D.canvas && GL3D.shown) { g.drawImage(GL3D.canvas, 0, 0, o.width, o.height); } return o; }, worldToScreenX: (x, y) => worldToScreen(x, y), worldToCanvasX: (x, y) => worldToCanvas(x, y), frameX: t => frame(t), setCamModeX: m => setCamMode(m), CAM, RP, Rec, Lib, Ghost, W, T, PHYS, Input, FX, Records, completeLapX: b => completeLap(b), trackLimitsX: b => trackLimits(b), longLapX: b => longLap(b), applyDropX: b => applyDrop(b), limitRefX: (s0, s1) => limitRef(s0, s1), stepBikeX: (b, dt) => stepBike(b, dt, W), SURF, drawWorldX: () => drawWorld(), speedVisionX: dt => speedVision(hudCtx, dt || 0), VIS, speedVibX: () => speedVib(), SPL, GEO, resizeX: () => resize(), drawSpeedLinesX: dt => { ctx = hudCtx; try { drawSpeedLines(dt); } finally { ctx = mainCtx; } }, camNameX: () => TILT_CAM, setupSession, simStep, standings, UI, SUB, TILT, setAIReal: v => { AI_REAL = v; } };
 if (document.fonts && document.fonts.ready) { Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1500))]).then(boot).catch(e => { console.error("boot failed", e && e.stack); }); } else boot();

@@ -1,6 +1,6 @@
 # Silverstone GP — Game Design Document
 
-**Version:** 1.30.0 · **Last updated:** 2026-12-02 · **Owner:** Petr
+**Version:** 1.31.0 · **Last updated:** 2026-12-02 · **Owner:** Petr
 
 This document is the source of truth for how the game should work. Every
 change starts here: update the GDD on a feature branch first, then change the
@@ -55,7 +55,8 @@ Before 1.16.0 normal practice started in the pit box, and the player had to ride
 |---|---|
 | W | Throttle (also leaves the pit box after a pit stop) |
 | S | Brake |
-| A / D | Lean left / right |
+| A / D | Steering Hold (default except in Rider): lean left / right while held. Set lean (default in Rider, §5c-c): lean more left / right, the lean stays when let go |
+| Space | Steering Set lean: stand the bike up (§5c) |
 | O / L | Shift up / down (ignored in automatic) |
 | M | Mute / unmute sound |
 | C | Switch camera: Behind → CLOSE → Top-down → Behind (§11a) |
@@ -110,7 +111,7 @@ Stored in `localStorage` key `sgp_opts`. The camera choice is remembered for all
 | Curve training (practice only) | Off / On toggle, plus spot on track and start speed 0–300 km/h | **On** (since 1.10.0), spot 350 m before Abbey, guide speed |
 | Starting fuel (races) | 25–100 % of tank, step 5. Since 1.22.0 the race has no refuelling (§7), so this must cover the whole race | 100 % |
 | Starting position (10 lap race and, since 1.16.0, Practice with Curve training Off) | Pole / Front row / Mid-pack / Back. One setting shared by both modes | Mid-pack |
-| Speed blur (since 1.17.0) | On / Off. Blurs the surroundings at top speed in the Behind and CLOSE cameras (§11f) | On |
+| Speed vision (Speed blur 1.17.0 to 1.30) | On / Off. At speed the view narrows to where the rider looks; the edges go soft, greyer and darker, in Behind, CLOSE and Chase (§11s; the speed blur of §11f before) | On |
 | Speed effects (since 1.24.0) | On / Off. Wider view, speed lines and camera vibration at speed (§11h). Off keeps the 1.24.0 zoom and the trackside details, which are part of the world | On |
 | Sync ghosts to (since 1.16.0) | One of the selected ghosts (§11c) | The first selected ghost |
 | Rider name, number, team | up to 14 chars / 1–99 / 11 teams | Petr, 25, Arancia Tech |
@@ -207,6 +208,70 @@ Asked by Petr (2026-11-20), riding the Onboard camera (§11p): "When acceleratin
 2. Aids off: wheelspin and highside above the cap? **Yes**, it gives the throttle control real meaning. Alternative: only the cap, no highside.
 3. Old saved laps and ghosts: keep them as they are? **Yes**; a note in the CHANGELOG at release.
 4. The lap is 3.9 s slower (ideal 2:12.0). Keep the shape, or soften it (for example the fall starting at 30° instead of 25°, or the floor at 0.3 g instead of 0.2 g)? **Keep it** (Petr rode it, 2026-11-20: "5b is okay").
+
+## 5c. Set-lean steering: A/D change the lean, Space stands the bike up (approved 2026-12-02, questions as recommended; built, ridden by Petr and merged into dev 2026-12-02; version set at Release)
+
+Asked by Petr (2026-12-02), after lean hold and roll inertia were tried and reverted ("really hard to control bike at all"): "define key to reset lean into upright position... steering control will move increase/decrease lean".
+
+*Today:* A and D set a lean **target**: held, it ramps to full lean (64°) in 0.35 s; let go, it ramps back to upright (§5, steering ramp). The keyboard can only ask for upright or full lean, so a corner that needs 40° is ridden by tapping, and the bike swings about 11° four times a second between taps (measured 2026-12-02, 150 km/h).
+
+*Proposal: the steering keys move the lean, and the lean stays where you leave it.*
+- **D** moves the lean target to the right, **A** to the left, at a steady **90°/s** while held: a 50 ms tap moves it about 4.5°, 100 ms about 9°, a held key goes from upright to full lean in 0.7 s. The rate is the same every moment of a press (no slow start, no speed-up), so a press always does the same thing.
+- **Let go: the target stays.** No drift and no timer: the bike holds that lean until you change it.
+- **The other key** takes lean off at the same rate and carries on through upright to the other side, so A taps fine-tune a right-hander and a held A swings the bike over for the next corner.
+- **Space: stand up.** One press sets the target to upright; the bike rolls up at its normal roll rate (92°/s up to about 230 km/h, the same as today). Holding A or D after Space moves the lean again from upright.
+- **The target never runs ahead of the bike:** it is kept within what the bike can lean now (the grip limiter and the lean cap at speed, §11m). Holding D in a corner where the grip allows 48° leaves the target at 48°, so A starts taking lean off at once.
+- **Automatic upright:** the target goes to upright when the bike stops (below 5 km/h), after a crash or a reset (R), and at the start of a session.
+- **HUD:** the lean gauge gets a small marker for the target lean, so you can see where the bike is going while it rolls there.
+- **Unchanged:** the bike's roll rate and physics (no roll inertia), phone tilt (§3a), the AI and the autopilot.
+- **Option** on the start screen: **Steering: Set lean / Hold** (Hold is today's steering), saved in `sgp_opts`. On this branch the default is **Set lean**, so you ride it first; the default for everyone is chosen before it is merged.
+- **Controls table (§3):** A / D "Lean more left / right (Set lean), lean left / right while held (Hold)"; Space "Stand the bike up (Set lean)".
+
+*Risk:* on a corner exit you now press Space (or A/D) to stand the bike up; forgetting it keeps the bike turning. That is the main change of habit; to be judged by riding.
+
+*Built (2026-12-02), measured in the physics (150 km/h, Hangar Straight):*
+- 100 ms taps of D every 250 ms: the lean steps up 9° a tap (18° at 0.5 s, 36° at 1 s, 57° at 2 s) and never swings back.
+- D held 0.4 s → 36°; let go → stays 36°; three 50 ms taps → 49.5° in steps; one 50 ms A tap → 45°; Space → upright in about 0.5 s (the bike's roll rate).
+- A held key reaches 50° in **0.55 s** (0.46 s with Hold).
+- The lean the bike can reach is kept by `stepBike` in `b.leanMax`; the target is clamped to it only while a key is held, so a target set at a higher speed is not cut when the bike slows (the bike limits its own lean).
+- Lean gauge: a yellow dot marks the set lean (`shots/set_lean_gauge.png`); hidden with Hold and on touch screens.
+- Browser tests mobile_controls, track_limits, gravel_exit, practice_start and race_result_order pass; 587 unit tests.
+
+*Implementation sketch.* `playerControl`: with Steering Set lean, `c.leanT += st · 90°/s · dt`, clamped to `±|b.leanTc|` (the reachable target `stepBike` stores, as in the reverted lean hold) and to ±64°; Space (on keydown, not held) sets `c.leanT = 0`; `c.leanT = 0` below 5 km/h; `UI.opts.steer`. Space is taken in `GAME_KEYS` already (no page scroll). The HUD lean gauge draws the target marker.
+
+*Tests (§13b).* Unit tests: 100 ms of D adds 9°; let go, the target stays for 5 s; A takes lean off and goes through upright; Space sets upright and the bike rolls up at its roll rate; the target is held within the reachable lean; upright below 5 km/h and after R; Steering Hold gives today's steering; phone tilt unchanged; the HUD marker. Measured again: the tapping of the table above (the lean should change in steps and not swing back).
+
+*Questions*
+1. **Space** to stand up? **Recommended: Space** (thumb on it while the fingers are on W A S D). E or Q are free too.
+2. Steering speed **90°/s** (a 100 ms tap ≈ 9°, full lean in 0.7 s)? **Recommended: 90°/s**, with a **Steering speed** slider in the options (40–180°/s) so you can tune it while riding.
+3. No automatic stand-up at all (only Space, the other key, or stopping)? **Recommended: yes**, so the bike does only what you ask.
+4. Keep today's steering as the option **Hold**, default Set lean on this branch? **Recommended: yes.**
+
+**5c-b. Smoother lean changes when tapping (approved 2026-12-02, as recommended; built, merged into dev 2026-12-02)**
+
+Petr, riding Set lean: "motion of leaning should be more smoothing when tapping".
+
+*Why it is jerky:* a tap moves the set lean by 9° at once, and the bike rolls to it at its full roll rate (92°/s), starting and stopping in one physics step: each tap is a 0.1 s snap.
+
+*Proposal: the bike follows a smoothed copy of the set lean (Set lean steering only).*
+- The lean target the physics uses eases towards the set lean (the yellow dot) like a soft spring with no bounce (critically damped, response time **0.07 s**). A 9° tap then plays out as an S-curve over about 0.3 s, peaking at about 50°/s, instead of a snap at 92°/s. Several quick taps blend into one smooth movement.
+- The yellow dot still jumps with the keys; the needle and the bike glide after it.
+- **Cost:** a held key follows about 0.13 s behind, so 50° comes at about **0.68 s** (0.55 s now). Space stands the bike up just as smoothly.
+- **Slider:** **Steering smoothing** in the options, 0–0.2 s (0 = today's snap), so you can tune it while riding.
+- The bike's roll rate limit, the physics, Hold steering, phone tilt and the AI are unchanged (no roll inertia for the whole bike, which was the part of the reverted lean hold that made the turn-in heavy).
+
+*Built (2026-12-02), measured at 150 km/h:* one 100 ms tap → 9.7°, half of it at 0.16 s, 95 % at 0.39 s, peak roll **47°/s** (92°/s before, in a snap); taps of 100 ms every 250 ms: 15.5° at 0.5 s, 33° at 1 s, 57° at 2 s, no swing back; D held → 50° at **0.69 s**; Space → upright as before (from 45° to 26° in 0.2 s, upright by 1 s). The set lean is `c.leanSet` (the gauge's dot), the physics follows `c.leanT` (`setLeanSmooth`). Option **Steering smoothing** 0–0.2 s, default 0.07.
+
+*Tests:* a 9° step reaches 50 % in about 0.12 s and 95 % in about 0.3 s with no overshoot; smoothing 0 gives today's behaviour; held D to 50° in about 0.68 s; the tap table measured again.
+
+*Questions*
+1. Response 0.07 s with the Steering smoothing slider (0–0.2 s)? **Recommended: yes.**
+
+**5c-c. Steering Auto: Hold by default, Set lean in the Rider camera (Petr 2026-12-02: "Hold should be default for all cameras but rider"; merged into dev 2026-12-02)**
+- The Steering option gets a third choice, **Auto**, the new default: **Set lean** in the Rider camera (and own or added cameras made from it), **Hold** in every other camera. Set lean and Hold stay as fixed choices for every camera.
+- Switching camera with C while riding switches the steering at once. Into Set lean, the set lean starts from the lean being asked for, so the bike carries on; into Hold, the keys decide again (no key: the bike stands up, as Hold does).
+- The lean gauge's yellow dot shows whenever Set lean is in use. The Steering speed and Steering smoothing sliders stay shown with Auto (they apply in Rider).
+- A Steering saved while Set lean was the default (only on `dev`, never released) is moved to Auto once (`steerDef` in `sgp_opts`); a choice saved after that stays.
 
 ## 6. Collisions, crashes and damage
 
@@ -382,7 +447,7 @@ Three cameras (since 1.14.0): **Behind**, **CLOSE** and **Top-down**. Chosen on 
   - Ground area: width 2.3 / 3.5 × screen (1.5–3.5), depth 2.6 / 6 × screen (1.5–6).
   - Image quality: near band 0.75 / 1.5 (0.4–2.0), far band 0.45 / 0.7 (0.25–0.8), fade zone 30 / 30 % (0–60).
   - Minimum bike length: 40 / 40 px, 20–80.
-  - Speed blur (since 1.17.0, §11f): start speed 260 / 260 km/h (150–340, step 5), full speed 330 / 330 km/h (160–345, step 5, always at least 10 above the start speed), strength 20 / 24 px (0–40; 0 turns it off for that camera).
+  - Speed vision (§11s; the speed blur's sliders of §11f before): Vision start speed 150 km/h (100–300, step 5), Vision full speed 330 km/h (160–345, step 5, always at least 10 above the start speed), Vision strength 100 % (0–100, step 5; 0 turns it off for that camera). The same three in Chase.
 - **Reset to defaults** button: returns the current camera (only) to its own defaults above.
 - Saved in the browser and kept after a reload: Behind in `localStorage` key `sgp_cam` (as before), CLOSE in `sgp_cam_close`.
 - The **Profile** list of 1.13.0 (Standard / Close / Custom) is removed: Close is now its own camera, and Standard is what Reset to defaults gives on Behind, so the list had nothing left to choose.
@@ -573,7 +638,9 @@ Watch one recording, or several together for comparison. Any recording in the li
 - Keys: **Space** play/pause, **←/→** jump 5 s, **↓/↑** slower/faster (through the list above, through 0 into rewind), **[ / ]** previous/next lap (Session start alignment), **Tab** followed bike, **C** camera, **Esc** exit to the menu (or back to the results screen).
 - At the end of the recording playback pauses; rewinding to the start pauses there too.
 
-## 11f. Speed blur (since 1.17.0)
+## 11f. Speed blur (since 1.17.0; replaced by speed vision, §11s)
+
+*Replaced by §11s (speed vision) after 1.30.0. Kept here as the record of what was built.*
 
 Asked by Petr (2026-10-28): "Create blur effect in high speeds. High speed - blur just perspective view in Top speed only road with borders should be sharp."
 
@@ -1464,6 +1531,299 @@ Asked by Petr (2026-12-01): "allow to adjust zooming out when speeding up for ea
 1. One "× at 300 km/h" setting plus a start speed, the same in every camera, replacing Zoom speed factor and Zoom base in Behind/CLOSE? **Recommended: yes**; the old sliders are hard to read and do the same job.
 2. Top-down gets a small tuning panel (zoom out at speed, start speed, Zoom)? **Recommended: yes**, it is the only way to adjust it there.
 3. Chase zooms out by widening the view (not by moving back)? **Recommended: yes**; moving back is already Widen at speed.
+
+## 11r. The bike sits on the road: its own shadow and tyre contact (approved 2026-12-02, questions as recommended; version set at Release)
+
+Asked by Petr (2026-12-02): "it looks like it's floating on track". Petr suggested spinning wheels with a pattern; the assessment found that the shadow and the tyre contact matter more, and Petr chose this first (wheels that read as wheels may follow later as their own section).
+
+*Why spinning wheels come later.* The player's bike is about 40 × 80 px at 2000 px wide in Behind, so a wheel is about 10 px; Behind, CLOSE and Chase look at the tyre from behind, where a turning tyre looks the same as a still one; and at 300 km/h the wheel turns about 45 times a second against 60 frames, so a sharp pattern would seem to stand or run backwards. Only the front wheel is its own mesh (`wheel`); the rear one is part of `dark`.
+
+*Today* (3D bikes, Bike graphics not Classic):
+- **Behind, CLOSE (tilted cameras):** the 2D drawing's shadow lies under the 3D bike (`drawBikeShadow`): a soft oval 2.4 × 0.9 m at 0.7 × a 55 % centre, so about 38 % black at its middle, fading out; moved 0.25 m / 0.35 m towards +x, +y and to the inside by 0.55 m × sin(lean). On the dark asphalt it can hardly be seen. The two darker tyre patches (35 % black, 0.56 × 0.2 m) lie under the 3D bike and are mostly hidden by it. It is drawn in the 2D world layer, so the road warp and the speed blur move it, but not the bike.
+- **Chase:** one soft oval 2.2 × 0.9 m, centred under the bike along its heading (`lowShadows`). It does not move with the lean: at 50° the bike and rider hang 0.5 m inside while the shadow stays on the centre line. No tyre patches.
+- The scenery's shadows (§11o phase 5) fall away from one sun fixed in the world (north-west, 40° high, 1.19 × the height). The bike's oval does not follow its shape or that sun.
+
+*Proposal* (3D bikes in Behind, CLOSE, own and added cameras, and Chase):
+1. **The bike's own shadow.** The bike's meshes are drawn a second time, flattened onto the road along the sun (the same direction and 1.19 × height as the scenery, `sunShadowDir`; heights as drawn, so the 1.35 × drawing scale and the camera boost make the shadow as long as the bike drawn).
+   - It is the bike's real outline: it leans with the bike, pitches with the suspension, turns with the front wheel, and carries the rider (only the player's bike has one, §11l, so the other bikes' shadows are bike only).
+   - Points on the road stay where they are, so the shadow always starts at the tyres and the bike stands on it.
+   - Colour: black at 30 % (the scenery's shadows are about 28 %), each pixel darkened once, so the overlapping parts of the model do not make darker patches. Hard-edged, as the scenery's shadows at this size.
+   - The sun is fixed in the world, so the shadow swings round the bike as the track turns, as the stands' and trees' shadows do.
+   - Drawn on the bikes' 3D canvas just before the bikes, so it moves exactly with the bike (no speed blur or road warp offset).
+2. **Tyre contact.** Under each tyre a small soft dark spot: 0.30 m long, 0.16 m wide (wider than the 0.11 m tyre, so it shows on both sides), 60 % black at the middle, fading out. It stays at the contact point while the bike leans (the bike rolls about that line, §11l-b). Under braking the front spot grows by up to 30 %, under acceleration the rear one (as the 2D patches, §11j).
+3. **A faint soft patch under the bike** stays, as ambient darkening of the road (light from the whole sky): the current oval, made smaller (1.8 × 0.6 m), 15 % black, centred between the tyres, moving to the inside with the lean like the bike's centre of mass. It keeps the shadow side of the bike from looking cut out.
+4. **What goes:** for bikes drawn in 3D, the 2D shadow and tyre patches (`drawBikeShadow`) and Chase's oval (`lowShadows`) are replaced by 1–3.
+5. **Unchanged:** Classic bike graphics, Top-down, crashed and retired bikes (2D, with today's 2D shadow), ghosts, and the bikes' own light (§11o question 1: the bikes keep their light from the viewer's side; only the shadow follows the world sun).
+6. **Far bikes:** bikes further than 60 m from the camera keep only 2 and 3, to keep the frame cost down; at that distance the shadow is a few pixels.
+
+*Performance limit.* The shadow draws the bike once more (fewer parts: the screen, visor, trim, stripes and tail light are inside the outline and left out). Target: at most 5 % frame time in Behind and in Chase on a full race grid at Club, and the speed blur check holds.
+
+*Found while building.*
+- **Each pixel once through the stencil**, not the depth trick first planned: flat triangles at the same depth can let some pixels through twice and speckle. The renderer is now made with a stencil buffer (three.js r187 makes none by default); the shadow draws where the stencil is 0 and counts it up. Our bundle does not export the stencil names, so the WebGL numbers are used (514 equal, 7682 increment).
+- **The cost was the number of draws.** One shadow mesh per bike and part (9 per bike) cost 25–35 % of the world's drawing time with 22 bikes (Apple M4); the three tiny spot and patch quads alone cost as much as the outlines. Now all bikes' shades are 5 draws whatever the number of bikes: the bikes' shadows, their front wheels' shadows, the tyre spots and the patches as instances (up to 40 bikes), and the player's rider's shadow as one posed mesh.
+- **A coarse model for the shadow:** the outline parts are joined by frame (body and dark parts; front wheel; rider, suit and helmet with the six lean poses) and their vertices merged on a 4 cm grid, 7 000 triangles instead of 43 000.
+- **The rider's shadow takes the lean pose** like the rider (the poses are carried into the coarse model).
+- **Measured** (`tools/shadow_cost.js`, 30-frame blocks in pairs, shades on and off, GPU Chromium on the M4; headless software rendering is 50× slower and does not show what a GPU does): all 22 bikes bunched within 60 m at Club, the worst case (the start grid), +1 to +16 % of the world's drawing time over four runs, about +8 % typical: 0.2–0.35 ms on a world drawing of 2.1–4.5 ms (the base moves between runs, the added time much less), about 2 % of a 60 fps frame; of that, the placing in JavaScript is 0.1 ms. Mid-race only a few bikes are within 60 m. **The 5 % target is not met in this worst case.**
+- In the tilted cameras the bikes' shadows lie along the world sun, so at the start they fall to the lower right of every bike, and in Chase they swing round as the track turns. The other bikes' shadows have no rider (they have none in 3D, §11l).
+
+*Implementation.* `gl3DFlatten(f, b, map)` moves a bike frame (`gl3DBikeFrame` or `gl3DWheelFrame`) onto the road along `sunShadowDir` (without the scenery's height scale; heights as drawn), through `gl3DGroundBasis` and `gl3DDet` (Cramer's rule), so it works for the tilted cameras' plane and Chase's mirrored frame. `gl3DContactSpots(b, map, VS)` gives the frames of the two spots and the patch; `updateBikeMotion` now also runs for 3D bikes (fork and squat). `gl3DShade` builds the five meshes once per scene, `gl3DShadeGeometry` / `gl3DShadeJoin` the coarse models, `gl3DShadeMaterial` the materials (hazed like the bikes, `gl3DSoftTexture` for the spots and the patch). `gl3DDraw` and `lowDraw` wrap the bikes' placing in `gl3DShadeBegin` / `gl3DShadeEnd`; `gl3DPlaceBike` takes `near` (`gl3DShadeNear`, 60 m from the camera) and calls `gl3DPlaceShade`, which adds the instances with `gl3DShadeAdd`. `drawBikeShadow` returns early for a 3D bike; Chase's `lowShadows` and `lowShadowTexture` are gone. Test switch `PERF.noShade` hides every shade.
+
+*Tests (§13b).* Unit tests for every new function: the flattened bike lies on the road, points on the road stay, a point 1 m up moves 1.19 × the drawn scale away from the sun (Chase and tilted); the lean moves the rider's shadow to the inside, the steering turns the wheel's, the pitch moves it; the spots sit under the axles and grow with fork and squat, the patch moves inside with the lean; the coarse model has a sixth of the triangles and keeps the poses; the five shade meshes and their drawing order; instances counted, capped and written column by column; a far bike keeps only the spots and the patch; only the player's bike has a rider shadow; `drawBikeShadow` draws nothing for a 3D bike. Browser test `tests/bike_shadow.test.js` (6 checks): in Chase and Behind the road where the rider's shadow falls is darker with the shades on (53 → 37 and 62 → 44 brightness) and the road on the sun side unchanged; at 42° lean in Copse the shadow lies 47 px further to the inside than upright; Chase has no oval of its own. The frame cost is measured with `tools/shadow_cost.js`, not in the suite (software rendering). Before/after screenshots in `shots/bike-grounding/` (`cmp-*.png`, the race grid `*-grid-*.png`).
+
+*Questions*
+1. Shadow along the world sun (it swings round the bike as the track turns, agreeing with the stands and trees), rather than always straight under the bike? **Recommended: yes**; a shadow that agrees with the scenery is what makes the bike belong there.
+2. Hard-edged shadow (one extra draw), rather than soft edges (needs shadow maps or blur, several times the cost)? **Recommended: hard**; at 40–80 px the edge reads as soft anyway, and the soft patch (3) softens it.
+3. Keep the faint soft patch (3) under the bike as well? **Recommended: yes**; without it the side of the bike away from the sun looks cut out on the road.
+4. Other riders' bikes get the full shadow too (within 60 m), not only the player's? **Recommended: yes**; bikes running close ahead are where floating shows most after your own.
+
+## 11s. Speed vision: what a rider sees at speed (approved 2026-12-02, questions as recommended; version set at Release)
+
+Asked by Petr (2026-12-02): "improve blur effect, it should simulate that rider high speed can't see everything sharp and I think that blur effect is not really right thing for that? What would be better?"
+
+*Today (§11f)* the speed blur is a camera effect: from 260 km/h everything beside the road smears into streaks from the horizon point, as if the camera zoomed forward; the whole road stays sharp. A rider sees something else:
+- **Tunnel vision.** At speed the eyes lock onto a point far ahead (the braking marker, the turn-in point, the apex). That spot is sharp and the field of clear vision narrows with speed; outside it detail, contrast and some colour are lost. The edges look soft and dull, not streaked.
+- **Near things blur, far things do not.** What passes close (the kerb beside the bike, the asphalt just ahead, the near grass) crosses the eye fast and blurs; the far road and the next corner stay sharp. Today the near road stays sharp and only the sides smear.
+- **It builds up.** The view narrows steadily with speed, not in one step near top speed.
+
+*Proposal: replace the speed blur with **speed vision**, in every camera except Top-down.*
+
+**1. The focus point: where the rider looks**
+- A point on the track ahead of the bike, **2.5 s ahead at the current speed** (at least 40 m), on the track centre line, pulled towards the **apex of the next corner** when that comes first. At 300 km/h that is about 210 m: the end of the straight or the braking point.
+- On screen it is the projection of that point (`worldToScreen`, or `lowProject` in Chase), kept at least 10 % inside the screen edges (a point above the top of the screen in Behind is moved down to it). It moves smoothly (eased over 0.3 s), like the eye: when the straight ends it swings towards the corner.
+
+**2. The sharp area**
+- An oval around the focus point, wider than tall (height 0.6 × width). Its half width shrinks with the strength `s`: from beyond the screen corners at `s` = 0 (nothing changes) to **25 % of the screen width at `s` = 1**. Between sharp and soft there is a smooth edge half as wide as the oval.
+- **The player's bike is always sharp** (cut out as today, an oval 1.3 × its drawn length), so are the other bikes, ghosts, name tags and the HUD.
+
+**3. Outside the sharp area**
+- **Soft focus:** the picture loses detail, like an eye that is not looking there: a copy of the screen at ¼ size, softened again at ⅛ size, laid over it and faded in towards the edges. No streaks.
+- **Less colour and contrast:** up to 35 % less colour and 15 % less contrast at the screen edges at full strength.
+- **Slight darkening at the screen corners:** up to 20 % at full strength.
+- **Short streaks very near the edges only** (the outer 20 % of the distance from the focus point to the corners): the same zoom streaks as today, but radiating from the focus point, at most **12 px**, and over the road too, since the near asphalt and kerbs are what flashes past.
+
+**4. Strength with speed**
+- `s = smoothstep((v − start) / (full − start))`, defaults **start 150 km/h, full 330 km/h** (today 260 and 330). It is light through fast corners (about 0.07 at 180 km/h), clear on the straights (about 0.5 at 240 km/h) and full at top speed. `v` is the speed the camera follows, as today (also in replays).
+
+**5. Cameras and settings**
+- **Behind, CLOSE, Chase** and own and added cameras (§11q). Chase has no blur today; it gets the same effect. Top-down: none.
+- The start-screen option **Speed blur** becomes **Speed vision** (On / Off, same saved option, default On).
+- Each camera's tuning panel keeps three sliders, renamed: **Vision start speed** (100–300 km/h, step 5), **Vision full speed** (160–345, step 5, at least 10 above the start), **Vision strength** (0–100 %, default 100 %; it scales the narrowing, colour loss, darkening and streaks together; 0 turns it off for that camera). Chase gets these three sliders too.
+- Saved blur values from before (start, full, strength in px) are dropped once and replaced by the new defaults, because their meaning changes. Copy camera lines (§11q-e) carry the new values.
+
+**6. How it is built (cheap, as today)**
+- Drawn as one layer on the HUD canvas, under the HUD, so it covers both the 2D ground and the 3D canvas (walls, bikes, Chase):
+  1. Copy the finished frame (2D canvas plus 3D canvas, in the same frame) into a ¼-size canvas, and that into a ⅛-size one; draw the ⅛ copy back up over the ¼ one (soft focus).
+  2. Colour and contrast: canvas `saturate` / `contrast` filters where the browser has them (Chrome, Brave, Firefox), else a grey layer at low opacity (Safari).
+  3. Short streaks: the existing three-copy zoom about the focus point, with a smaller factor, kept only in the outer ring by a radial mask.
+  4. Mask: a radial gradient (`destination-out`) for the sharp oval, plus the bike ovals; no road polygon any more (cheaper than today).
+  5. Darkening: a radial gradient fill at the corners.
+- **Performance limit:** the same as today, at most **20 % of the frame time** at full strength (Behind and Chase, 1470 × 830 Retina). On a slow machine (`TILT.q` below 1) it is switched off for the session, as today.
+
+*Found while building.*
+- **Colour and contrast without canvas filters:** less colour is a grey layer drawn in the `saturation` blend mode (every browser has it, Safari too), so there is no filter branch. Less contrast is a grey layer at 15 %, but a mid grey (128) lit up this mostly dark green picture (edges 4–6 % brighter instead of darker); it blends towards a grey about as bright as the scene (90).
+- **Soft focus** goes down to ⅛ size (from the ¼ copy) and back; the streaks are the three zoomed copies of that soft picture about the focus point. Their length grows with the distance from the focus point, so they show only near the screen edges, as planned, without a separate ring mask.
+- **The old blur is gone:** the 2D zoom blur with its road outline and the GPU blur pass of the 3D ground (§11f, §11o) were removed; the 3D ground no longer draws its picture twice at speed.
+- **Behind:** 2.5 s ahead at top speed lies above the top of the screen, so the focus point sits at the top limit (10 % from the top) on the straights: the rider looks to the far end of the road. In Chase it sits on the horizon.
+- **Measured** (`tests/speed_vision.test.js`, headless Chromium, 1470 × 830 @2x, Hangar Straight at 330 km/h): the focus spot and the bike are unchanged (0.0 % pixel difference); at the side edges detail falls by 80–90 % in Behind and about 60 % in Chase, colour by about 48 %, brightness by 1–3 %. Frame cost +7.5 % (Behind) and +2.7 % (Chase), within the 20 % limit.
+
+*Tests (§13b).* Unit tests: the focus point is 2.5 s ahead (40 m minimum) and moves to the apex when a corner comes first; it stays inside the screen; `s` is 0 below the start speed and 1 at the full speed; the sharp oval is 25 % of the width at `s` = 1 and covers the screen at `s` = 0; old blur values are replaced once; Strength 0 and the option Off draw nothing; the slider ranges. Browser tests (replacing `speed_blur.test.js`): at 330 km/h in Behind and Chase the focus spot and the bike are sharp (pixel difference against the frame without the effect under 2 %) while the screen corners are soft and greyer; below 150 km/h the frame is unchanged; the frame cost stays within 20 %.
+
+*Questions*
+1. Replace the speed blur completely with speed vision (no choice between the old and the new)? **Recommended: yes**; one effect, the On/Off option stays.
+2. Start at 150 km/h, so it builds up through fast corners, rather than 260 km/h? **Recommended: yes.**
+3. Less colour and slight darkening at the edges, not only softness? **Recommended: yes, mild** (35 % colour, 20 % darkening at most); say if you want softness only.
+4. Chase gets it too? **Recommended: yes.**
+5. Saved blur slider values reset to the new defaults? **Recommended: yes**; the sliders mean something different now.
+
+## 11t. Wheels that read as wheels: turning rims, blur at speed, tyre sheen (approved 2026-12-02, questions as recommended; version set at Release)
+
+Asked by Petr (2026-12-02): "Go with B now", the second step after §11r: wheels that turn, with a pattern that does not flicker at speed.
+
+*Today.* The tyres are matte dark grey (`#1b1b1b`), the same as the dark parts. Nothing turns: the rims are part of the bodywork mesh (team colour), so their five spokes stand still at any speed. Measured on the source model (`Ducati rider debranded without stand.blend`):
+- **Front:** tyre `Part8` (its own mesh, `wheel`, it steers), radius 0.275 m, axle at x 0.705, z 0.275.
+- **Rear:** tyre `Part8_1` (in `dark`), radius 0.307 m, axle at x −0.673, z 0.310.
+- **Rims:** `Part9`, both rims and nothing else (1 152 vertices inside the front wheel, 1 782 inside the rear), out to 0.207 m, **5 spokes each** (a spoke every 72°). Exported inside `body`, so they take team colour 1.
+- The exporter is deterministic: exported again with today's settings (`--bike-scale 0.1 --rider-scale 0.5`), every mesh comes out identical to `src/bike3dmodel.js`.
+
+*Why a real spin flickers.* At 60 frames a second a 5-spoke rim may turn at most about a third of a spoke gap (25°) between frames before the eye reads it as standing or turning backwards: about 26 km/h on the front wheel and 29 km/h on the rear. At 300 km/h the true turn would be 290° a frame.
+
+*Proposal.*
+1. **The rims turn.** The exporter writes the two rims as their own pieces (`rimF`, `rimR`, from `Part9`, each triangle to the nearer axle) and the rear axle (`pivotR`); `body` keeps everything else. The decimation keeps today's budget (the rims still count as bodywork), so every other mesh stays identical. In the game the rims are joined back into the body's mesh, so **no draw is added** (§11r: the number of draws is what costs). The body's shader turns the rim vertices about their axle by the wheel's angle, and the front rim also with the steering, like the front tyre.
+2. **The angle follows the speed:** the wheel turns by v · dt / radius (front 0.275 m, rear 0.307 m), forward (the top moves forward). The game time: a paused game or a paused replay stands still.
+3. **Blur at speed, no backward spin:**
+   - up to 20 km/h the rims turn at their true speed and the spokes are sharp;
+   - from 20 to 45 km/h a **blur disc** fades in over each rim (from the hub to the rim's barrel, both sides, team colour darkened to 55 %: the spokes and the gaps mixed), up to 75 % cover;
+   - above that the spokes' own turn is held at 25° a frame (so they never seem to run backwards) and show faintly through the disc.
+   - The disc is part of the body's mesh too (no draw added), see-through by a fine screen dither (pixels dropped by a fixed pattern, smoothed by the antialiasing), so the body stays one opaque draw.
+4. **Tyre sheen:** the tyres and the dark parts get a faint sheen (specular `#2a2a2a`, shininess 18) instead of fully matte, so the round tyre shows its curve in the light. The colour stays.
+5. **Unchanged:** the rims' team colour, the 2D bikes (Classic, Top-down), the shadows (§11r: the rims' shadow does not turn; it cannot be seen).
+
+*Performance limit.* No draw added; the body's vertex shader has a few more lines. Target: at most 3 % frame time on the race grid with 22 bikes (`tools/shadow_cost.js` method, GPU).
+
+*Implementation sketch.* `tools/export_bike_models.py`: `role_of` sends `Part9` to `rims`, split per triangle by the axle nearer to its centre into `rimF` and `rimR`, with the share counted as bodywork; writes `pivotR` (the centre of `Part8_1`). The page size stays about the same (the rims move out of `body`). `bike3dgl.js`: `gl3DRoles` leaves out `rimF`, `rimR`; `gl3DBodyGeometry()` joins `body`, the rims and two blur discs (rings 0.06–0.205 m, made in the game) with a vertex attribute `aRim` (0 body, 1/2 front/rear rim, 3/4 front/rear disc); `gl3DMaterial('body')` adds the turning to the vertex shader (about the axle, then the steering for the front, normals too) and the dither for the discs, uniforms per bike (angles, steering, blur); `gl3DWheelSpin(b, now)` moves the angles and gives the blur. `GL3D_FINISH` gets the tyre sheen for `wheel` and `dark`. The shadow's bike part takes the rims from `rimF`, `rimR`.
+
+*Tests (§13b).* Unit tests: the export has `rimF`, `rimR` and `pivotR`, the rims lie inside their wheels (radius under 0.21 m about their axle), and `body` no longer has vertices inside the rims' ring; `gl3DBodyGeometry` marks every vertex (body, rims, discs) and keeps the body's vertices where they were; `gl3DWheelSpin`: the angle grows by v · dt / r, forward, holds while paused, the step is capped at 25°, the blur is 0 up to 20 km/h and 0.75 from 45 km/h; the material's uniforms follow the bike. Browser test (`tests/wheels.test.js`): standing, a rim pixel changes when the wheel angle changes by half a spoke gap (the rim really turns); at 250 km/h the blur discs show (the wheel's area is more uniform than standing); the steered front rim stays inside the front tyre. Before/after screenshots in `shots/wheels/` (standing, 30 km/h, 250 km/h, Chase and Behind), checked by Petr in the browser.
+
+*Found while building.*
+- **Export:** with the rims split out, every other mesh is byte for byte as before, and the old bodywork's 6 000 triangles are exactly the new bodywork's plus the two rims' (683 front, 817 rear). `pivotR` is (−0.673, −0.018, 0.310). The rims lie 3.7–21 cm from their axles.
+- **What stays in the bodywork inside the wheels:** the front brake discs and calipers (at 3.8–4.5 cm beside the wheel's middle) and one vertex near the front caliper at 2.8 cm. They do not turn (plain discs: it cannot be seen).
+- **Discs placed by the spokes:** the spokes lie within 1.6 cm of the front wheel's middle (2.0 cm near the barrel) and 2.5–3.0 cm of the rear's, and the rim's barrel flares out beyond 18 cm. So the discs sit at ±2.4 cm (front) and ±3.4 cm (rear), from 6 to **18 cm** (not 20.5: beyond 18 cm they would cut through the barrel).
+- **The turn follows the distance moved, not a clock:** each wheel turns by the distance the bike moved since the last frame over its radius. That is v · dt / r in game time, and it needs nothing more for pause and replay: a paused game or replay stands still, a slow replay turns slowly, and a respawn jump is held at 25° like any step.
+- **Dither:** a 4 × 4 screen pattern. A gradient noise was tried instead and showed diagonal streaks. At 4× zoom the pattern shows as a fine grid; at real size each dropped pixel is one device pixel.
+- **The player's own rims hardly show:** Behind, CLOSE and Chase look at the player's bike from behind, so its rims are seen edge-on. They show on rivals seen from the side (overtaking, corners) and on the player's bike in tight corners in Chase.
+- **Measured** (in one page, on the GPU (M4), 30-frame blocks in pairs, each bike's new materials swapped with the old ones: turning rims and sheen against plain bodywork and matte tyres; 22 bikes bunched at Club, the worst case): Chase +0.8 to +2.9 % (about +2.4 % typical); Behind +2.7 to +9.1 % over six runs (about +3.5 % typical). That is about 0.1 ms per frame. The run-to-run noise is as large as the effect. The turning and the sheen cost about the same, and leaving out the discs' pixel drop saves less than the noise. **Chase is within 3 %; Behind is a little over it in this worst case.**
+
+*Implementation.* Exporter: `role_of` sends `Part9` to `rims`, `budget_of` counts it as bodywork, `axle_of` gives both axles, and each triangle goes to `rimF` or `rimR` by its centre (before or after the middle between the axles); `pivotR` is written. `bike3dgl.js`: `GL3D_RIMS` (not roles, `gl3DRoles`), `GL3D_WHEEL` (radii, 25° step, 20–45 km/h, 75 % cover, discs), `gl3DWheelSpin(b)` (angles and cover on `b.wheels`), `gl3DDisc` (one ring), `gl3DBodyGeometry` (bodywork, rims, four discs, `aRim`), `gl3DSpinShader` (after `walls3DFog`: `rimTurn` in the vertex shader for positions and normals, the darkening and the pixel drop in the fragment shader; uniforms `uSpin`, `uPivF`, `uPivR` per material), `gl3DSpinSet` (each frame from `gl3DPlaceBike`). `GL3D_FINISH` has `wheel` and `dark`. The shadow's bike part is `body`, `rimF`, `rimR`, `dark`. `GL3D_WHEEL` is in `window.__sgp` for the browser test.
+
+*Tests (§13b), as built.* Unit tests (11 new or changed): the export, under `gl3DBodyGeometry` (rims inside their wheels, no bodywork between the discs, `pivotR`), `gl3DWheelSpin` (distance over radius, forward in any direction, nothing standing or paused, the 25° step also for a jump, the angle within a turn, cover 0 to 20 km/h, 0.375 at 32.5, 0.75 from 45), `gl3DDisc`, `gl3DBodyGeometry` (bodywork first and unchanged, the marks counted), `gl3DSpinShader` (per-material uniforms, the shader lines, the haze kept), `gl3DSpinSet`, `gl3DPlaceBike` (the angle follows a 10 cm move), `gl3DMaterial` (sheen on `wheel` and `dark`), `gl3DRoles` (no rims). Browser test `tests/wheels.test.js` (7 checks, a rival standing side on in front of the Chase camera):
+- the shaders compile;
+- standing, nothing changes between two frames;
+- half a spoke gap changes the rear rim (about 200 px);
+- a whole gap (72°) brings the rim back to a quarter of that change, so it turns about its axle;
+- at 250 km/h the same turn changes the wheel 37 % as much (the discs hide the spokes);
+- with the bike at 45°, steering the front wheel towards and away from the camera changes the rim's width on screen (the tyre hidden) by 15 px against the tyre's 16 px. A build whose rim does not steer fails this check (0 px).
+
+Screenshots in `shots/wheels/`: `side_0`, `side_0_half_gap`, `side_30`, `side_250`, `side_grid.png`, `rear_zoom.png` (standing and 250 km/h, 4×), and the player in Chase and Behind (`chase_*`, `behind_*`).
+
+*Questions*
+1. Rims turning in the body's shader (no draw added, a little shader code), rather than as separate meshes (simpler code, 2 draws more per bike: about 5–8 % frame time with 22 bikes, from §11r's measurements of 9 draws a bike)? **Recommended: in the shader.**
+2. Rims stay in team colour (today's look; the bright spokes against the black tyre are what makes the turning visible), rather than dark grey like many real rims? **Recommended: team colour.**
+3. A light ring or lettering on the tyre sidewall (as real tyres have)? **Recommended: not now**; it needs texture coordinates the model does not export, and at this size it would read as a white-wall. The sheen comes first.
+4. Blur from 20 to 45 km/h, held turn of 25° a frame above? **Recommended: yes**; these are tuning values, easy to change by eye after building.
+
+## 11u. Rider camera: the rider's own view over the cockpit (approved 2026-12-02, questions as recommended; steps 1 to 3 built; version set at Release)
+
+Asked by Petr (2026-12-02): "create rider camera, I have prepared view at Ducati rider debranded without stand - cockpit view.blend".
+
+*Petr's view, measured from the file* (`models/.../Ducati rider debranded without stand - cockpit view.blend`, the Layout viewport; the model's forward is −Y, the road at z = 0). Render: `shots/rider_cam/cockpit_view_0.png`.
+- **Eye:** on the bike's centre line, **0.24 m behind the bike's centre and 1.23 m above the road**, about 7 cm above the top edge of the windscreen (1.16 m): the rider looks over the screen.
+- **Looking** straight ahead, **15° down**.
+- **Lens** 50 mm in the viewport: **71.5° across** the picture. On a 16:9 screen that is 44° up and down; the horizon sits about 16 % from the top and the cockpit fills about the lower half in the middle.
+- **In view:** the top yoke with the two fork caps and the steering nut, the clip-on bars and grips, the left switch block (red, yellow, green buttons), the levers, the dash behind the screen, the top of the tank. The screen itself is see-through in the file.
+- **The file has the bike only, no rider:** no hands on the grips. The scene camera is Blender's default (unused); the view is the viewport's.
+
+*Earlier work to reuse.* The Onboard camera (§11p, branch `feature/onboard-camera`, not merged; Petr 2026-11-20: "feel free to use the code") already built most parts: a camera fixed to the bike with a level horizon (step 1h), the screen as clear glass, the dash with gear, speed and 12 rpm lights (step 1g), and a full-detail export of the cockpit parts (Part3 yoke, Part7 dash). Its camera sat lower, at the yoke (1.01 m), with no bars in view. Chase (§11o phase 6) already draws the whole world in real 3D (ground tiles, walls, trackside, trees, stands, sky, haze).
+
+*Proposal: a new camera, **Rider**, in the C order after Chase* (before added and own cameras), drawn by Chase's 3D world with Petr's eye and the cockpit in front of it.
+
+**1. Camera**
+- **Fixed to the bike** at Petr's eye (0.24 m back, 1.23 m up, 15° down, 71.5° across). It moves with the bike: lean, pitch under braking and acceleration, wheelies, the bike's path.
+- **The horizon stays level, the cockpit rolls** (as Petr chose for Onboard in §11p 1h: "keep view leveled and roll only the bike in a view"). At 50° of lean the bars and yoke tilt 50° in the picture; the road and the horizon stay level. A **Horizon roll** slider (0–100 %, default 0) gives the TV look where the world tilts.
+- The eye rides with the bike, so in a corner it moves to the inside and down as the bike leans (1.23 m up at 0°, about 0.8 m at 50°), the way a rider's head goes down into a corner.
+- In a crash the camera stays where it was and watches the rider, as Chase does.
+
+**2. The cockpit in front of the eye**
+- **Model:** exported from Petr's file by a new `tools/export_cockpit.py`: only what the camera can see at lean from 0 to 64° either side (the parts behind or below the eye's view are cut away), at full detail for the yoke, bars and switches (Part3), the dash face (Part7) and the screen (Part2), and the front of the fairing and tank (Part1, Part4) at half detail. **Estimate 30,000–40,000 triangles**, measured at export. The eye position and view are read from the file's Layout viewport, so moving the view in Blender and exporting again moves it in the game.
+- **Textures:** the bars, yoke, fork caps, switches, levers and carbon parts keep the model's own textures (debranded: no marks), at 1024 px, stored in the page as JPEG.
+- **Colours:** the painted bodywork (tank top, fairing edges) takes the **player's team colours** (GDD 15: fictional teams, not the source livery): the exporter marks the model's red paint as colour 1 and its white stripe as colour 2 in a small paint mask; the shader keeps the texture's shading and replaces the paint colour.
+- **The screen:** clear smoked glass (grey, 20 % opacity), so the road shows through it, as in §11p 1g.
+- **The dash:** a small texture on the dash face with the gear in large digits, the speed in km/h and 12 rpm lights (green, yellow, red, flashing at the limiter), from the game's own numbers, updated 10 times a second (from §11p 1g).
+- **Drawn in its own pass** after the world, with its own near plane (3 cm) and depth range, so the bars a few cm from the eye and the road 1 km away both draw correctly. The player's normal 3D bike and rider are not drawn in this camera (the eye is inside them).
+
+**3. Tuning panel and Camera edit**
+- Sliders: **Eye forward / up / side** (±20 cm, step 1 cm), **Look down** (0–30°, 15), **Field of view** (50–100° across, 71.5), **Horizon roll** (0–100 %, 0), **Vibration**; and the shared ones of Chase: **View distance**, **Haze start**, **Zoom** (§11q-d), **Zoom out at speed** (§11q-f, default ×1), **Speed vision** (§11s).
+- Camera edit (§11q): W/S eye forward/back, R/F up/down, A/D side, Y/H look down, Z/X field of view, T/G zoom, Q/E view distance, I/K haze, U/J zoom out at speed. Own cameras and Copy camera (§11q-e) work for it.
+- Shown as **Rider**; inside the code the id is `rider`. Offered where Chase is (3D graphics, WebGL, not on phones); elsewhere C skips it.
+
+**4. Cost**
+- The cockpit adds about 30,000–40,000 triangles and one extra pass; the player's normal bike (about 8,000) and rider are not drawn. The 21 AI bikes are about 170,000. Textures about 0.3–0.5 MB of GPU memory.
+- The page grows by about **1.0–1.5 MB** (mesh and JPEG textures as base64; now 4.1 MB). Measured at export.
+- **Limit (raised to 30 % for v1.31.0, Petr 2026-12-03):** the release run measured Rider at +28 % over Chase at both places, steadily, in headless Chromium's software graphics; without the cockpit Rider is cheaper than Chase (95–100 ms against 106–112 ms a frame), so the cost is the cockpit itself (about 35 ms a frame there), and the +8 % measured when it was built was a lucky run. **Follow-up:** make the cockpit cheaper (half detail on the yoke, simpler lighting on the tank and frame parts) and bring the limit back to 15 %. Original limit: a frame in Rider at most **15 % slower than Chase** at the same place (1470 × 830 Retina, Hangar Straight and Becketts), measured in the browser test.
+
+**Steps** (each checked in the browser, Petr rides after step 2)
+1. Exporter and cockpit model; the camera at Petr's eye with the level horizon; the cockpit drawn with textures and team colours. Renders from Blender and from the game side by side, to check the view matches the file.
+2. Glass screen, dash, the player's bike hidden, crash view, tuning panel, Camera edit, own cameras.
+3. Tests and the frame cost check.
+
+*Built (2026-12-02).* Side by side, Blender's view and the game's: `shots/rider_cam/compare.png`; riding: `shots/rider_cam/game_straight.png`, `game_lean.png` (46° of lean, horizon level, cockpit rolled).
+- **Exporter** `tools/export_cockpit.py` (run on the cockpit-view file, writes `src/cockpit3d.js`): reads the Layout viewport (eye, look, 50 mm viewport lens = 71.5° across), puts the scene in the bike export's frame (forward +X, scaled to the game's 1.96 m bike, so the eye is 1.15 m up and 0.20 m behind the centre in game metres), keeps the triangles with a corner within 62° of the view and 3 m of the eye, decimates the tank and shell (6,000) and the frame and engine parts (5,000) and keeps the yoke, bars and switches at full detail (24,115). **35,457 triangles; `src/cockpit3d.js` 1.51 MB; the page 4.1 → 5.6 MB.** Positions int16, normals int8, UVs uint16, textures 1024 px JPEG.
+- **Textures:** only texels the kept triangles use are kept (the rest dark grey: smaller files, and no marks left in parts that are never drawn). The debranded tank texture still had a small "brembo" mark in a used corner; the exporter paints it over (`MARKS`).
+- **Colours (question 2):** Part1 (tank, fairing shell) is the only painted part: its red becomes team colour 1 and every light, not-red texel (the stripes and the light blobs of the tank's pattern) team colour 2, in the shader, keeping the texture's shading. Part4 turned out to be the frame, engine and mechanical parts in greys, so it keeps its own texture (the proposal had both as paint). No paint mask is exported; the shader finds the paint from the colour.
+- **Drawing order, found while measuring:** drawn after the world, the cockpit cost **+37 % to +165 %** over Chase in the headless browser (software GPU), the same with unlit materials: the world was drawn under half the screen, then covered. The cockpit is now drawn **first**, at a thousandth of its depth (`riderNearDepth`, `gl_FragDepth`), so the GPU skips the world behind it; the ground quads test depth in Rider (they never write it); the screen glass is drawn last, over the road. Measured (`tests/rider_camera.test.js`, 1470 × 830 @2x, 200 km/h): **+8.0 %** on the Hangar Straight, **−1.7 %** at Becketts, within the 15 % limit.
+- **Checked:** the cockpit covers 85 % of the lower middle of the screen and nothing above 45 % of the height; at 45° of lean the horizon tilts 0.00° and the cockpit 45.0°; C goes Chase → Rider; no page errors. 581 unit tests.
+- The eye in the file is 1.5 cm left of the centre line (kept as Petr set it); the Eye side slider moves it.
+
+*Tests (§13b).* Unit tests for every new function: the eye at the file's position on a bike at rest, and its path with lean (level horizon at ±50° with roll 0, tilted by the lean with roll 1); the cockpit's own pass and near plane; the paint mask turning red to team colour 1; the dash's gear, speed and lit lights; the C order with Rider after Chase and skipped without 3D; the sliders. Browser test (`tests/rider_camera.test.js`): the cockpit in the lower middle of the screen and the road above it; the horizon level at lean; the frame cost limit.
+
+*Questions*
+1. Horizon level with the cockpit rolling (your Onboard choice in §11p 1h), rather than the whole picture tilting? **Recommended: level**, with the Horizon roll slider for the other look.
+2. Team colours on the tank and fairing (from a paint mask), rather than the model's red with the white stripe? **Recommended: team colours** (fictional teams, GDD 15).
+3. No hands on the grips for now, as in your file? **Recommended: no hands in this step**; gloved hands on the grips can be a later step (they need the rider model posed to this view).
+4. Keep your eye height (over the screen) at all speeds, rather than dropping behind the screen in a tuck on the straights? **Recommended: keep it** for now; a tuck at speed can be added later as a slider.
+
+**11u-b. Rider camera motion from a real onboard (approved 2026-12-02, questions as recommended; built; version set at Release)**
+
+Asked by Petr (2026-12-02): "Use video 'Screen Recording 2026-12-02 at 11.42.07' to track movement of camera during race". The video (moved to `shots/reference/`, not in git) is a real road race in the wet: 32 s, 60 fps, portrait 682 × 1056, a camera **on the rider** (chest or helmet; the rider's right arm and suit are in view) looking over the screen at the dash, bars and fork caps, with a pack of riders ahead.
+
+*How it was measured* (OpenCV in a scratch environment; plots and checked frames in `shots/reference/track/`: `motion.png`, `keyframes.jpg`, `track_sheet.jpg`):
+- **The bike in the picture:** every second frame's cockpit band (dash, yoke, caps) matched to a reference frame (ORB features, a RANSAC similarity): the cockpit's turn, size (nearer or further from the eye) and shift. Found in 809 of 916 frames, reliably (150 or more matched points) in 412; lost while the rider looked down and aside (12–15 s).
+- **The world:** the camera's roll from the turn of the distant scene between frames, held to the sky line where that fits well (633 frames). The sky line is fooled by tree lines, so the roll is good to about ±3°.
+- Checked by eye on marked frames (`keyframes.jpg`): at 2.4 s the cockpit is turned 10° and at 16.3 s 22° with the sky line within a few degrees of level. At 9.3 s the cockpit is turned 37° on a straight road: the rider has moved across the bike, the bike is not leaned. So "lean" cannot be taken as cockpit turn minus camera roll, and the roll-to-lean fit (−0.65, correlation −0.88) is an artefact of that subtraction, not used below.
+
+*What the camera does* (straights: cockpit turn under 5°, 276 frames; corners: over 15°, 19 frames, few):
+
+| | Measured | The Rider camera today (§11u) |
+|---|---|---|
+| Horizon | stays level: within ±2° (median) on straights, median 8° in corners, at most about ±15° | level (Horizon roll 0 %): matches on straights, a little too steady in corners |
+| Cockpit turn in the picture | up to ±20° in corners (±42° in two body moves) | the full lean (up to 64°), the bike is fixed to the camera's world |
+| Eye into the corner | the cockpit shifts 0.4 % of the frame width per degree of turn (correlation −0.51): the eye moves to the inside, about 5 cm at 20° (rough: estimated from the dash's size) | none: the eye is fixed to the bike |
+| Eye nearer the dash in corners | the cockpit grows 0.34 % per degree (correlation 0.44): about 7 % nearer at 20°, about 3 cm | none |
+| Tuck | 6.7–10.7 s and 25–27 s: the dash drops 15–19 % of the frame and grows 10–30 %: the eye goes down behind the screen (the screen fills the top of the view), in and out over about 0.5–1 s | none (question 4 of §11u: "keep the eye height for now") |
+| Slow sway | 83 % of the motion is 0.5–3 Hz, strongest at 0.6 Hz; standard deviation 0.6 % of the frame and 0.85° | none |
+| Vibration | above about 6 Hz: 0.17 % of the frame height (rms; 1.8 px of 1056) and 0.3° | shake of a few mm, scaled by the Vibration slider |
+| Head turns | 12–15 s: the rider looks down and aside (the knee in view) | not proposed: the player cannot tell the game where to look |
+
+*Proposal: the eye of the Rider camera rides on the rider's body, not on the bike.* The defaults are the measured ones; each has a slider.
+1. **Body sway into corners:** the eye moves to the inside of the turn by **0.25 cm per degree of lean** (5 cm at 20°, 16 cm at 64°) and **0.15 cm nearer and lower per degree**, following the lean with a lag of **0.3 s** (the 0.6 Hz sway). Slider **Body motion** (0–200 %, 100).
+2. **Horizon:** a little of the lean reaches the picture: **Horizon roll default 15 %** (8° at 50° of lean, within what was measured), was 0 %.
+3. **Tuck on the straights:** above **200 km/h** with the throttle at least 90 % open and lean under 10°, the eye goes **9 cm down and 5 cm forward** (behind the screen, as in the video) over 0.7 s; it comes up over 0.4 s when the rider brakes, leans past 10° or lifts the throttle. Slider **Tuck** (0–100 %, 100; 0 keeps the eye at your Blender height).
+4. **Sway and vibration:** a slow sway of **0.6 % of the screen height and 0.8° at about 0.6 Hz** (smooth noise, not a sine), and a vibration of **0.17 % of the screen height and 0.3°** above 6 Hz, both growing with speed from 0 at rest to full at 250 km/h, and stronger on kerbs (as §11h). These replace today's shake in Rider; the Vibration slider scales both.
+5. **The cockpit turn** then follows from 1–2: the cockpit rolls by the lean less the horizon roll (85 %), as today, plus the body sway.
+
+*Built (2026-12-02).* `riderBody`, `riderNoise`, `riderSway` in `src/rider3d.js`; sliders Body motion and Tuck; Horizon roll default 15 %. Screenshots side by side (upright at 150 km/h, tuck at 260 km/h, Becketts at 46° of lean): `shots/rider_cam/motion_compare.jpg`.
+- **Horizon:** 15 % blends the camera's up between the world's and the bike's, which is not linear in angle: the horizon tilts **6.9° at 50°** of lean (the proposal said 8°), 6.5° measured at 45° in the browser.
+- **Tuck:** measured in the browser at 250 km/h on full throttle: the dash moves 100 px up the screen (1470 × 830) against 150 km/h, as the eye goes 9 cm down and 5 cm forward.
+- **Corner:** at 46° the eye is 11 cm inside and 7 cm nearer and lower; the cockpit fills the inside half of the view (as in the video at 16.3 s).
+- **Sway and vibration** run only while the game runs (not paused) and with Speed effects on; in Rider they replace the tilted cameras' random shake (crash shake stays).
+- **Frame cost:** the change adds a few sums a frame and nothing drawn. Measured with another session's browser test running on the same machine (its Chromium at 420 % CPU), Rider against Chase: Hangar Straight +8.2 %; Becketts +13 to +44 % over six runs, and the version before this change (`dev`) +13 to +20 % at Becketts under the same load. The §11u limit (15 %) is passed on the Hangar Straight and not reliably at Becketts while the machine is loaded; to be measured again on a quiet machine at Release.
+
+*Implementation sketch.* `riderBody(b, dt)` keeps the lagged lean and the tuck state (eased) and returns the eye's offset in bike metres, added in `riderEye` before the frame is applied; `riderSway(t, v)` gives the sway and vibration offsets (two noise channels each); new sliders in `RIDER_SET` (`body`, `tuck`), `roll` default 15. The cockpit is still placed by the bike's frame, so it moves in the view as the eye moves.
+
+*Tests (§13b).* Unit tests: the eye shifts 5 cm to the inside at 20° after the lag and not at once; the tuck goes in above 200 km/h on full throttle and comes out under braking, with the times given; Body motion 0 and Tuck 0 give today's eye; the sway's size and frequency (standard deviation over 10 s, zero crossings); Horizon roll 15 % tilts the horizon 7.5° at 50°. Browser test: in Rider at 250 km/h on the Hangar Straight the dash sits lower on screen after 1 s than at 150 km/h (the tuck), and the frame cost stays as in §11u.
+
+*Questions*
+1. The eye moves with the rider's body (into corners, sway, vibration), rather than staying fixed to the bike? **Recommended: yes**, it is the main difference between the video and the game.
+2. Horizon roll 15 % by default (the video's horizon tilts a few degrees in corners), rather than 0 %? **Recommended: 15 %**; 0 % stays on the slider.
+3. Tuck on the straights now (the video shows it clearly), changing your answer to §11u question 4? **Recommended: yes**, with the Tuck slider to switch it off.
+4. Leave out the head turns (looking down and aside)? **Recommended: leave out.**
+
+## 11v. Compact top HUD: lap time and the gap to the rider ahead (approved 2026-12-02, questions as recommended; merged into dev 2026-12-02; version set at Release)
+
+Asked by Petr (2026-12-02): "redesign top HUD showing times... in rider mode when braking it blocks sight - please make them as compact as possible showing only lap time and indicator of how much you're losing to reach next opponent in front of you - time and meters".
+
+*Today* the top centre is a stack about 170–220 px tall on a 830 px screen: the timing panel (position or session, lap, running lap time, live delta, LAST / BEST / PB, sector strip; 88 px), the RECOMMENDED speed panel in practice (54 px), the corner countdown (44 px), the corner name, the gaps ahead / behind and the lap flash. In the Rider camera the horizon is about 15–20 % from the top, so the stack covers the road where the eye looks when braking for a corner.
+
+*Proposal: a compact top strip.*
+- **One line at the very top edge, about 28 px tall and 300 px wide**, on a dark see-through bar, over the sky:
+  `1:23.456   ▲ 0.42 s · 18 m`
+  - **Lap time:** the running lap time (red when the lap is invalid, as today). For 3 s after the line it shows the lap just finished instead, in the colour of the lap flash (purple for a best lap).
+  - **Gap to the rider ahead:** time and metres to the next rider in front:
+    - **Race:** the rider one place ahead (the time gap as today's ▲ line, `gapOf`; metres from the race distance, `progress`).
+    - **Practice and qualifying:** the nearest bike or shown ghost ahead on the track within 1 km (time = metres / your speed, with a floor of 20 km/h); with none ahead, the live delta to your best lap instead (`+0.31 BEST`).
+  - **Losing or gaining:** the gap's colour follows its change over the last 2 s: **red** while it grows (you are losing), **green** while it shrinks, white when steady (within 0.02 s). In the lead: `P1` and the gap to the rider behind (▼).
+- **Hidden in the compact HUD:** position and lap counter panel, LAST / BEST / PB, the sector strip, the RECOMMENDED speed panel, the corner countdown, the corner name, the gaps behind, the large lap flash. The timing tower (left), track map (right), dashboard and status panels stay as they are (they are at the sides and the bottom).
+- **Option** on the start screen: **Top HUD: Auto / Full / Compact**, default **Auto = Compact in the Rider camera, Full in the others** (as Steering Auto, §5c-c). Saved in `sgp_opts`.
+- Phones keep their own top HUD (§11g).
+
+*Built (2026-12-02).* `hudMode`, `gapTarget`, `gapTrend`, `drawCompactTop` in `src/ui.js`. In a race in the Rider camera, braking at 188 km/h in 12th: the strip `1:22.233   ▲ 0.73 s · 41 m` (green, closing) at the top edge, the road ahead clear (`shots/compact_hud_rider.png`). Everything drawn in the middle of the screen is within the top 40 px (unit test). The HUD messages (CAMERA, CURVE TRAINING...) still show in the middle of the screen as before.
+
+*Tests (§13b).* Unit tests: the strip shows the running lap time and, for 3 s after the line, the lap just finished; the race gap in seconds and metres to the rider one place ahead, ▼ in the lead; practice: the nearest bike or ghost ahead within 1 km, else the delta to best; the colour red when the gap grows, green when it shrinks; Auto gives Compact in Rider and Full elsewhere; nothing of the full stack is drawn in Compact. Browser test: in Rider at 250 km/h braking the HUD covers no more than the top 40 px of the screen.
+
+*Questions*
+1. Compact in the Rider camera by default (Top HUD Auto), Full in the others? **Recommended: yes.**
+2. Practice and qualifying: nearest rider or ghost ahead within 1 km, else the delta to your best lap? **Recommended: yes.**
+3. Show the lap just finished in the strip for 3 s after the line? **Recommended: yes** (it replaces the big lap flash).
+4. Hide the RECOMMENDED speed panel and corner countdown in Compact (they are training aids)? **Recommended: yes**; Full brings them back.
 
 ## 12. Track and graphics
 
